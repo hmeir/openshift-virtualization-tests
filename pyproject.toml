@@ -184,6 +184,7 @@ dev = [
 ]
 
 [tool.uv.sources]
+openshift-python-wrapper = { git = "https://github.com/hmeir/openshift-python-wrapper", rev = "28bbacfbdb0fca323e97b7e1b0764ba519e2d164" }
 
 
 # Coverage configuration for utilities unit tests
