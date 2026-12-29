@@ -1353,7 +1353,7 @@ sdist = { url = "https://files.pythonhosted.org/packages/11/8c/5a03b7c28670dd355
 [[package]]
 name = "openshift-python-wrapper"
 version = "11.0.157"
-source = { registry = "https://pypi.org/simple" }
+source = { git = "https://github.com/hmeir/openshift-python-wrapper?rev=28bbacfbdb0fca323e97b7e1b0764ba519e2d164#28bbacfbdb0fca323e97b7e1b0764ba519e2d164" }
 dependencies = [
     { name = "authlib" },
     { name = "cloup" },
@@ -1372,7 +1372,6 @@ dependencies = [
     { name = "timeout-sampler" },
     { name = "xmltodict" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/11/3a/d7a00a3ff19a6ae3ab074b6e52b0a252bd7d248b888b4ca1257c32fe162b/openshift_python_wrapper-11.0.157.tar.gz", hash = "sha256:d2df947227dfe0274bbb3306bad09d4d6bc24c2904dd336d8d788290eee76822", size = 8293615, upload-time = "2026-12-11T17:16:16.04Z" }
 
 [[package]]
 name = "openshift-python-wrapper-data-collector"
@@ -1475,7 +1474,7 @@ requires-dist = [
     { name = "kubernetes", specifier = ">=34.1.0" },
     { name = "netaddr", specifier = ">=1.3.0" },
     { name = "openshift-python-utilities", specifier = ">=6.0.0" },
-    { name = "openshift-python-wrapper", specifier = ">=11.0.156" },
+    { name = "openshift-python-wrapper", git = "https://github.com/hmeir/openshift-python-wrapper?rev=28bbacfbdb0fca323e97b7e1b0764ba519e2d164" },
     { name = "openstacksdk", specifier = ">=4.1.0" },
     { name = "pexpect", specifier = ">=4.9.0" },
     { name = "podman", specifier = ">=5.2.0" },
