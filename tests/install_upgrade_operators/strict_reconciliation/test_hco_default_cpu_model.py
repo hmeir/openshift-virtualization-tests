@@ -1,5 +1,6 @@
 import pytest
 from ocp_resources.kubevirt import KubeVirt
+from ocp_utilities.infra import cluster_resource
 
 from utilities.hco import ResourceEditorValidateHCOReconcile
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
@@ -14,28 +15,33 @@ pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 def assert_updated_hco_default_cpu_model(hco_resource, expected_cpu_model):
     hco_cpu_model = hco_resource.instance.spec.get(HCO_CPU_MODEL_KEY)
     assert hco_cpu_model == expected_cpu_model, (
-        f"HCO CPU model: '{hco_cpu_model}' doesn't match " f"with expected CPU model: '{expected_cpu_model}"
+        f"HCO CPU model: '{hco_cpu_model}' doesn't match "
+        f"with expected CPU model: '{expected_cpu_model}"
     )
 
 
 def assert_vmi_cpu_model(vmi_resource, expected_cpu_model):
     vmi_cpu_model = vmi_resource.vmi.instance.spec.domain.cpu.get("model")
     assert vmi_cpu_model == expected_cpu_model, (
-        f"VMI CPU model '{vmi_cpu_model}' doesn't match with " f"expected CPU model: '{expected_cpu_model}'"
+        f"VMI CPU model '{vmi_cpu_model}' doesn't match with "
+        f"expected CPU model: '{expected_cpu_model}'"
     )
 
 
 def assert_kubevirt_cpu_model(kubevirt_resource, hco_resource):
     hco_cpu_model = hco_resource.instance.spec.get(HCO_CPU_MODEL_KEY)
-    kubevirt_cpu_model = kubevirt_resource.instance.spec.configuration.get(KUBEVIRT_CPU_MODEL_KEY)
+    kubevirt_cpu_model = kubevirt_resource.instance.spec.configuration.get(
+        KUBEVIRT_CPU_MODEL_KEY
+    )
     assert kubevirt_cpu_model == hco_cpu_model, (
-        f"Kubevirt CPU model '{kubevirt_cpu_model}' doesn't match with the " f"expected CPU model '{hco_cpu_model}'"
+        f"Kubevirt CPU model '{kubevirt_cpu_model}' doesn't match with the "
+        f"expected CPU model '{hco_cpu_model}'"
     )
 
 
 def create_vm(client, namespace):
     name = "fedora-vm-for-test"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
         body=fedora_vm_body(name=name),
@@ -94,7 +100,10 @@ def test_default_value_for_cpu_model(
         f"HCO is not expected to contain default value for '{HCO_CPU_MODEL_KEY}', "
         f"HCO spec values are: {hco_spec_scope_module}"
     )
-    assert KUBEVIRT_CPU_MODEL_KEY not in kubevirt_hyperconverged_spec_scope_module["configuration"], (
+    assert (
+        KUBEVIRT_CPU_MODEL_KEY
+        not in kubevirt_hyperconverged_spec_scope_module["configuration"]
+    ), (
         f"Kubevirt is not expected to default value for '{KUBEVIRT_CPU_MODEL_KEY}', "
         f"kubevirt spec values are: {kubevirt_hyperconverged_spec_scope_module}"
     )

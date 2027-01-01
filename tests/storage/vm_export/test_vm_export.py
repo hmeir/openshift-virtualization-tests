@@ -6,11 +6,11 @@ import pytest
 from kubernetes.client import ApiException
 from ocp_resources.resource import Resource
 from ocp_resources.virtual_machine_export import VirtualMachineExport
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 
-from tests.storage.vm_export.constants import VM_EXPORT_TEST_FILE_CONTENT, VM_EXPORT_TEST_FILE_NAME
-from utilities.constants import QUARANTINED, Images
-from utilities.storage import run_command_on_vm_and_check_output
+from tests.storage.vm_export.utils import get_pvc_sha256sum
+from utilities.constants import Images
 from utilities.virt import running_vm
 
 VIRTUALMACHINEEXPORTS = "virtualmachineexports"
@@ -44,7 +44,7 @@ def test_fail_to_vmexport_with_unprivileged_client_no_permissions(
         ApiException,
         match=ERROR_MSG_USER_CANNOT_CREATE_VM_EXPORT,
     ):
-        with VirtualMachineExport(
+        with cluster_resource(VirtualMachineExport)(
             name="vmexport-unprivileged",
             namespace=data_volume_scope_function.namespace,
             client=unprivileged_client,
@@ -55,16 +55,36 @@ def test_fail_to_vmexport_with_unprivileged_client_no_permissions(
             assert not vmexport, "VMExport created by unprivileged client"
 
 
-@pytest.mark.xfail(
-    reason=f"{QUARANTINED}: Timeout exceeded during DataVolume import from VMExport. Tracked in CNV-80547",
-    run=False,
+@pytest.mark.parametrize(
+    "cirros_vm_name, cirros_snapshots_with_content",
+    [
+        pytest.param(
+            {"vm_name": "vm-cnv-9903"},
+            {"number_of_snapshots": 1},
+            marks=(
+                pytest.mark.polarion("CNV-9903"),
+                pytest.mark.gating(),
+            ),
+        ),
+    ],
+    indirect=True,
 )
-@pytest.mark.polarion("CNV-9903")
-@pytest.mark.gating()
 def test_vmexport_snapshot_manifests(
+    namespace,
+    vmexport_from_vmsnapshot,
     vm_from_vmexport,
 ):
-    running_vm(vm=vm_from_vmexport)
-    run_command_on_vm_and_check_output(
-        vm=vm_from_vmexport, command=f"cat {VM_EXPORT_TEST_FILE_NAME}", expected_result=VM_EXPORT_TEST_FILE_CONTENT
+    pvc_name = vm_from_vmexport.instance.to_dict()["spec"]["dataVolumeTemplates"][0][
+        "metadata"
+    ]["name"]
+    source_pvc_sha256sum = get_pvc_sha256sum(
+        pvc_name=f"{vmexport_from_vmsnapshot.name}-{pvc_name}",
+        pvc_namespace=namespace.name,
     )
+    target_pvc_sha256sum = get_pvc_sha256sum(
+        pvc_name=pvc_name, pvc_namespace=vm_from_vmexport.namespace
+    )
+    running_vm(vm=vm_from_vmexport, wait_for_interfaces=False)
+    assert (
+        source_pvc_sha256sum == target_pvc_sha256sum
+    ), f"Source sha256sum: '\n'{source_pvc_sha256sum} is not equal to the target: '\n'{target_pvc_sha256sum}"

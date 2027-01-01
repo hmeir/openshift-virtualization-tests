@@ -29,16 +29,22 @@ LOGGER = logging.getLogger(__name__)
 
 
 def get_template_dict_with_updated_annotation(template, updated_value):
-    custom_template_dict = benedict(deepcopy(template), keypath_separator=KEY_PATH_SEPARATOR)
+    custom_template_dict = benedict(
+        deepcopy(template), keypath_separator=KEY_PATH_SEPARATOR
+    )
     custom_template_dict[DATA_IMPORT_CRON_ENABLE] = updated_value
     return custom_template_dict
 
 
 @pytest.fixture()
-def editor_hyperconverged_custom_template(common_templates_scope_session, hyperconverged_resource_scope_function):
+def editor_hyperconverged_custom_template(
+    common_templates_scope_session, hyperconverged_resource_scope_function
+):
     template = deepcopy(common_templates_scope_session[0])
     del template["status"]
-    custom_template_dict = get_template_dict_with_updated_annotation(template=template, updated_value="none")
+    custom_template_dict = get_template_dict_with_updated_annotation(
+        template=template, updated_value="none"
+    )
     return ResourceEditor(
         patches={
             hyperconverged_resource_scope_function: {
@@ -87,7 +93,9 @@ def test_custom_template_no_disable(
 
 
 @pytest.mark.polarion("CNV-8709")
-def test_disable_template_annotation_value(admin_client, hco_namespace, editor_hyperconverged_custom_template):
+def test_disable_template_annotation_value(
+    admin_client, hco_namespace, editor_hyperconverged_custom_template
+):
     try:
         with pytest.raises(
             ForbiddenError,

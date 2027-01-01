@@ -24,12 +24,16 @@ LOGGER = logging.getLogger(__name__)
 
 @pytest.fixture()
 def cnv_pods_by_type(cnv_pod_matrix__function__, cnv_pods, sno_cluster):
-    if (sno_cluster or not get_hostpath_provisioner()) and cnv_pod_matrix__function__ == HOSTPATH_PROVISIONER_CSI:
+    if (
+        sno_cluster or not get_hostpath_provisioner()
+    ) and cnv_pod_matrix__function__ == HOSTPATH_PROVISIONER_CSI:
         pytest.skip(
             f"{cnv_pod_matrix__function__} test won't be run against SNO cluster or cluster "
             f"without {HOSTPATH_PROVISIONER}"
         )
-    pod_list = [pod for pod in cnv_pods if pod.name.startswith(cnv_pod_matrix__function__)]
+    pod_list = [
+        pod for pod in cnv_pods if pod.name.startswith(cnv_pod_matrix__function__)
+    ]
     assert pod_list, f"Pod {cnv_pod_matrix__function__} not found"
     return pod_list
 
@@ -37,11 +41,15 @@ def cnv_pods_by_type(cnv_pod_matrix__function__, cnv_pods, sno_cluster):
 @pytest.fixture()
 def skip_host_path_provisioner_priority_class(cnv_pod_matrix__function__):
     if re.match(rf"{HOSTPATH_PROVISIONER}|{HPP_POOL}.*", cnv_pod_matrix__function__):
-        pytest.skip(f"PriorityClassName test is not valid for {cnv_pod_matrix__function__} pods")
+        pytest.skip(
+            f"PriorityClassName test is not valid for {cnv_pod_matrix__function__} pods"
+        )
 
 
 @pytest.mark.polarion("CNV-7262")
-def test_pods_priority_class_value(skip_host_path_provisioner_priority_class, cnv_pods_by_type):
+def test_pods_priority_class_value(
+    skip_host_path_provisioner_priority_class, cnv_pods_by_type
+):
     validate_cnv_pods_priority_class_name_exists(pod_list=cnv_pods_by_type)
     validate_priority_class_value(pod_list=cnv_pods_by_type)
 
@@ -60,4 +68,6 @@ def test_pods_resource_request(
 @pytest.mark.polarion("CNV-8267")
 def test_cnv_pod_container_image(cnv_pods_by_type):
     assert_cnv_pod_container_image_not_in_upstream(cnv_pods_by_type=cnv_pods_by_type)
-    assert_cnv_pod_container_env_image_not_in_upstream(cnv_pods_by_type=cnv_pods_by_type)
+    assert_cnv_pod_container_env_image_not_in_upstream(
+        cnv_pods_by_type=cnv_pods_by_type
+    )

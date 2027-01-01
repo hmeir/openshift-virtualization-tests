@@ -2,8 +2,6 @@
 Test networkInterfaceMultiqueue feature with cpu core/socket/thread combinations.
 """
 
-import os
-
 import pytest
 from ocp_resources.resource import ResourceEditor
 from ocp_resources.template import Template
@@ -13,11 +11,11 @@ from tests.compute.ssp.constants import VIRTIO
 from tests.os_params import (
     RHEL_LATEST,
     RHEL_LATEST_OS,
-    WINDOWS_2019,
-    WINDOWS_2019_OS,
-    WINDOWS_2019_TEMPLATE_LABELS,
+    WINDOWS_LATEST,
+    WINDOWS_LATEST_LABELS,
+    WINDOWS_LATEST_OS,
 )
-from utilities.constants import TIMEOUT_2MIN, Images
+from utilities.constants import TIMEOUT_2MIN
 from utilities.virt import restart_vm_wait_for_running_vm, vm_instance_from_template
 
 RHEL_TESTS_CLASS_NAME = "TestLatestRHEL"
@@ -27,25 +25,28 @@ pytestmark = pytest.mark.post_upgrade
 
 
 def update_cpu_spec(vm, network_multiqueue=True, cores=1, sockets=1, threads=1):
-    ResourceEditor({
-        vm: {
-            "spec": {
-                "template": {
-                    "spec": {
-                        "domain": {
-                            "cpu": {
-                                "cores": cores,
-                                "sockets": sockets,
-                                "threads": threads,
-                                "maxSockets": sockets,
-                            },
-                            "devices": {"networkInterfaceMultiqueue": network_multiqueue},
+    ResourceEditor(
+        {
+            vm: {
+                "spec": {
+                    "template": {
+                        "spec": {
+                            "domain": {
+                                "cpu": {
+                                    "cores": cores,
+                                    "sockets": sockets,
+                                    "threads": threads,
+                                },
+                                "devices": {
+                                    "networkInterfaceMultiqueue": network_multiqueue
+                                },
+                            }
                         }
                     }
                 }
             }
         }
-    }).update()
+    ).update()
 
 
 def validate_vm_cpu_spec(vm, cores=1, sockets=1, threads=1):
@@ -56,7 +57,9 @@ def validate_vm_cpu_spec(vm, cores=1, sockets=1, threads=1):
     assert int(cpu_topology_xml["@threads"]) == cpu_spec.threads == threads
 
 
-def update_validate_cpu_in_vm(vm, network_multiqueue=True, cores=1, sockets=1, threads=1):
+def update_validate_cpu_in_vm(
+    vm, network_multiqueue=True, cores=1, sockets=1, threads=1
+):
     update_cpu_spec(
         vm=vm,
         network_multiqueue=network_multiqueue,
@@ -123,7 +126,9 @@ class TestLatestRHEL:
             tcp_timeout=TIMEOUT_2MIN
         )
 
-    @pytest.mark.dependency(depends=[f"{RHEL_TESTS_CLASS_NAME}::rhel_default_cpu_values"])
+    @pytest.mark.dependency(
+        depends=[f"{RHEL_TESTS_CLASS_NAME}::rhel_default_cpu_values"]
+    )
     @pytest.mark.polarion("CNV-8892")
     def test_feature_disabled(self, network_interface_multiqueue_vm):
         update_validate_cpu_in_vm(
@@ -131,12 +136,16 @@ class TestLatestRHEL:
             network_multiqueue=False,
         )
 
-    @pytest.mark.dependency(depends=[f"{RHEL_TESTS_CLASS_NAME}::rhel_default_cpu_values"])
+    @pytest.mark.dependency(
+        depends=[f"{RHEL_TESTS_CLASS_NAME}::rhel_default_cpu_values"]
+    )
     @pytest.mark.polarion("CNV-8893")
     def test_four_cores(self, network_interface_multiqueue_vm):
         update_validate_cpu_in_vm(vm=network_interface_multiqueue_vm, cores=4)
 
-    @pytest.mark.dependency(depends=[f"{RHEL_TESTS_CLASS_NAME}::rhel_default_cpu_values"])
+    @pytest.mark.dependency(
+        depends=[f"{RHEL_TESTS_CLASS_NAME}::rhel_default_cpu_values"]
+    )
     @pytest.mark.polarion("CNV-8894")
     def test_four_sockets(self, network_interface_multiqueue_vm):
         update_validate_cpu_in_vm(
@@ -144,7 +153,9 @@ class TestLatestRHEL:
             sockets=4,
         )
 
-    @pytest.mark.dependency(depends=[f"{RHEL_TESTS_CLASS_NAME}::rhel_default_cpu_values"])
+    @pytest.mark.dependency(
+        depends=[f"{RHEL_TESTS_CLASS_NAME}::rhel_default_cpu_values"]
+    )
     @pytest.mark.polarion("CNV-8895")
     def test_four_threads(self, network_interface_multiqueue_vm):
         update_validate_cpu_in_vm(
@@ -152,7 +163,9 @@ class TestLatestRHEL:
             threads=4,
         )
 
-    @pytest.mark.dependency(depends=[f"{RHEL_TESTS_CLASS_NAME}::rhel_default_cpu_values"])
+    @pytest.mark.dependency(
+        depends=[f"{RHEL_TESTS_CLASS_NAME}::rhel_default_cpu_values"]
+    )
     @pytest.mark.polarion("CNV-8896")
     def test_two_cores_two_sockets_two_threads(self, network_interface_multiqueue_vm):
         update_validate_cpu_in_vm(
@@ -168,14 +181,14 @@ class TestLatestRHEL:
     [
         (
             {
-                "dv_name": WINDOWS_2019_OS,
-                "image": os.path.join(Images.Windows.HA_DIR, Images.Windows.WIN2k19_HA_IMG),
-                "dv_size": WINDOWS_2019["dv_size"],
+                "dv_name": WINDOWS_LATEST_OS,
+                "image": WINDOWS_LATEST["image_path"],
+                "dv_size": WINDOWS_LATEST["dv_size"],
                 "storage_class": py_config["default_storage_class"],
             },
             {
-                "vm_name": WINDOWS_2019_OS,
-                "template_labels": WINDOWS_2019_TEMPLATE_LABELS,
+                "vm_name": WINDOWS_LATEST_OS,
+                "template_labels": WINDOWS_LATEST_LABELS,
                 "network_model": VIRTIO,
                 "network_multiqueue": True,
             },
@@ -189,7 +202,9 @@ class TestLatestWindows:
     Test networkInterfaceMultiqueue on latest Windows with different cpu core/socket/thread combinations.
     """
 
-    @pytest.mark.dependency(name=f"{WINDOWS_TESTS_CLASS_NAME}::windows_default_cpu_values")
+    @pytest.mark.dependency(
+        name=f"{WINDOWS_TESTS_CLASS_NAME}::windows_default_cpu_values"
+    )
     @pytest.mark.polarion("CNV-8897")
     def test_default_cpu_values(
         self,
@@ -199,7 +214,9 @@ class TestLatestWindows:
             tcp_timeout=TIMEOUT_2MIN
         )
 
-    @pytest.mark.dependency(depends=[f"{WINDOWS_TESTS_CLASS_NAME}::windows_default_cpu_values"])
+    @pytest.mark.dependency(
+        depends=[f"{WINDOWS_TESTS_CLASS_NAME}::windows_default_cpu_values"]
+    )
     @pytest.mark.polarion("CNV-8898")
     def test_four_cores_two_sockets_two_threads(
         self,

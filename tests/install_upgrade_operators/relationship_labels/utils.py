@@ -6,7 +6,7 @@ from tests.install_upgrade_operators.relationship_labels.constants import (
     KUBEVIRT_APISERVER_PROXY,
     VIRITO_WIN_STORAGE,
 )
-from utilities.constants import POD_STR, ROLEBINDING_STR, VIRTIO_WIN
+from utilities.constants import ROLEBINDING_STR, VIRTIO_WIN
 
 LOGGER = logging.getLogger(__name__)
 
@@ -32,16 +32,12 @@ def verify_component_labels_by_resource(component, expected_component_labels):
         expected_labels = expected_component_labels.get(KUBEVIRT_APISERVER_PROXY)
     elif component.name == VIRTIO_WIN and component.kind == ROLEBINDING_STR:
         expected_labels = expected_component_labels.get(VIRITO_WIN_STORAGE)
-    elif component.kind == POD_STR:
-        expected_labels = next(
-            labels
-            for component_name, labels in expected_component_labels.items()
-            if component.name.startswith(component_name)
-        )
     else:
         expected_labels = expected_component_labels.get(component.name)
 
-    assert expected_labels, f"Missing component {component.name} in {expected_component_labels}"
+    assert (
+        expected_labels
+    ), f"Missing component {component.name} in {expected_component_labels}"
 
     assert_expected_vs_actual_labels_and_values_get_mismatches(
         actual_labels=actual_labels,

@@ -15,6 +15,7 @@ from ocp_resources.template import Template
 from ocp_resources.virtual_machine_instance_migration import (
     VirtualMachineInstanceMigration,
 )
+from ocp_utilities.must_gather import run_must_gather
 from pyhelper_utils.shell import run_command
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
@@ -36,11 +37,11 @@ from utilities.constants import (
 )
 from utilities.infra import (
     cleanup_artifactory_secret_and_config_map,
+    cluster_resource,
     create_ns,
     get_artifactory_config_map,
     get_artifactory_secret,
 )
-from utilities.must_gather import run_must_gather
 from utilities.storage import generate_data_source_dict, get_images_server_url
 from utilities.virt import (
     VirtualMachineForTestsFromTemplate,
@@ -70,7 +71,9 @@ def log_nodes_load_data(vms=None):
         vms (list): List of vms to log statistics on
     """
     nodes_load_distribute = Counter([vm.vmi.node.name for vm in vms or []])
-    LOGGER.info(f"Nodes vm load distribution: {nodes_load_distribute or 'no scale VMs running'}")
+    LOGGER.info(
+        f"Nodes vm load distribution: {nodes_load_distribute or 'no scale VMs running'}"
+    )
     cmd_succeeded, nodes_load_statistics, _ = run_command(
         command=shlex.split("oc adm top nodes --use-protocol-buffers")
     )
@@ -121,19 +124,23 @@ def failure_finalizer(vms_list, must_gather_image_url):
     log_nodes_load_data(vms=vms_list)
     logs_folders = save_must_gather_logs(must_gather_image_url=must_gather_image_url)
     pytest.fail(
-        reason=f"Test failed, keeping the test environment. the must-gather logs are saved under {logs_folders}"
+        msg=f"Test failed, keeping the test environment. the must-gather logs are saved under {logs_folders}"
     )
 
 
 def start_live_migration(vm):
-    with VirtualMachineInstanceMigration(name=vm.name, namespace=vm.namespace, vmi=vm.vmi, teardown=False) as migration:
+    with cluster_resource(VirtualMachineInstanceMigration)(
+        name=vm.name, namespace=vm.namespace, vmi=vm.vmi, teardown=False
+    ) as migration:
         return migration
 
 
 @pytest.fixture(scope="class")
 def fail_if_param_vms_zero(expected_num_of_vms):
     if expected_num_of_vms == 0:
-        pytest.fail(f"The sum of the VMs number in the scale_params.yaml file is {expected_num_of_vms}")
+        pytest.fail(
+            f"The sum of the VMs number in the scale_params.yaml file is {expected_num_of_vms}"
+        )
 
 
 @pytest.fixture(scope="class")
@@ -144,14 +151,18 @@ def keep_resources(scale_test_param):
 @pytest.fixture()
 def skip_if_keep_resources(keep_resources):
     if keep_resources:
-        pytest.skip(f"Skipping scale test resources deletion, keep_resources parameter = {keep_resources}")
+        pytest.skip(
+            f"Skipping scale test resources deletion, keep_resources parameter = {keep_resources}"
+        )
 
 
 @pytest.fixture()
 def skip_if_not_run_live_migration(scale_test_param):
     run_live_migration = scale_test_param["run_live_migration"]
     if not run_live_migration:
-        pytest.skip(f"Skipping live migration part, run_live_migration parameter = {run_live_migration}")
+        pytest.skip(
+            f"Skipping live migration part, run_live_migration parameter = {run_live_migration}"
+        )
 
 
 @pytest.fixture(scope="class")
@@ -165,13 +176,18 @@ def expected_num_of_vms(scale_test_param):
     Returns:
         int: amount of total vms that should start
     """
-    return sum([
-        sum([
-            os_vms[storage_type_key]["vms_per_batch"] * os_vms[storage_type_key]["number_of_batches"]
-            for storage_type_key in SCALE_STORAGE_TYPES
-        ])
-        for os_vms in scale_test_param["vms"].values()
-    ])
+    return sum(
+        [
+            sum(
+                [
+                    os_vms[storage_type_key]["vms_per_batch"]
+                    * os_vms[storage_type_key]["number_of_batches"]
+                    for storage_type_key in SCALE_STORAGE_TYPES
+                ]
+            )
+            for os_vms in scale_test_param["vms"].values()
+        ]
+    )
 
 
 @pytest.fixture(scope="class")
@@ -211,14 +227,16 @@ def dvs_os_info():
 def dvs_info(scale_test_param, dvs_os_info):
     dvs_info = {}
     for os_name in dvs_os_info:
-        dvs_info.update({
-            os_name: {
-                OCS: scale_test_param["vms"][os_name][OCS]["vms_per_batch"]
-                and scale_test_param["vms"][os_name][OCS]["number_of_batches"],
-                NFS: scale_test_param["vms"][os_name][NFS]["vms_per_batch"]
-                and scale_test_param["vms"][os_name][NFS]["number_of_batches"],
+        dvs_info.update(
+            {
+                os_name: {
+                    OCS: scale_test_param["vms"][os_name][OCS]["vms_per_batch"]
+                    and scale_test_param["vms"][os_name][OCS]["number_of_batches"],
+                    NFS: scale_test_param["vms"][os_name][NFS]["vms_per_batch"]
+                    and scale_test_param["vms"][os_name][NFS]["number_of_batches"],
+                }
             }
-        })
+        )
         dvs_info[os_name].update(dvs_os_info[os_name])
     return dvs_info
 
@@ -233,17 +251,25 @@ def vms_info(scale_test_param):
     for os_name in vms_info_dict:
         for storage_type_key in SCALE_STORAGE_TYPES:
             vms_info_dict[os_name][storage_type_key] = {
-                "vms_per_batch": scale_test_param["vms"][os_name][storage_type_key]["vms_per_batch"],
-                "number_of_batches": scale_test_param["vms"][os_name][storage_type_key]["number_of_batches"],
+                "vms_per_batch": scale_test_param["vms"][os_name][storage_type_key][
+                    "vms_per_batch"
+                ],
+                "number_of_batches": scale_test_param["vms"][os_name][storage_type_key][
+                    "number_of_batches"
+                ],
             }
         vms_info_dict[os_name]["cores"] = int(scale_test_param["vms"][os_name]["cores"])
         vms_info_dict[os_name]["memory"] = scale_test_param["vms"][os_name]["memory"]
-        vms_info_dict[os_name]["run_strategy"] = scale_test_param["vms"][os_name]["run_strategy"]
+        vms_info_dict[os_name]["run_strategy"] = scale_test_param["vms"][os_name][
+            "run_strategy"
+        ]
     return vms_info_dict
 
 
 @pytest.fixture(scope="class")
-def golden_images_scale_dvs(request, keep_resources, admin_client, golden_images_namespace, dvs_info):
+def golden_images_scale_dvs(
+    request, keep_resources, admin_client, golden_images_namespace, dvs_info
+):
     dvs_list = []
 
     def _delete_resources():
@@ -253,12 +279,18 @@ def golden_images_scale_dvs(request, keep_resources, admin_client, golden_images
         request.addfinalizer(_delete_resources)
 
     artifactory_secret = get_artifactory_secret(namespace=golden_images_namespace.name)
-    artifactory_config_map = get_artifactory_config_map(namespace=golden_images_namespace.name)
+    artifactory_config_map = get_artifactory_config_map(
+        namespace=golden_images_namespace.name
+    )
 
     for os_name, dv_info in dvs_info.items():
-        storage_types_used = [storage_type_key for storage_type_key in SCALE_STORAGE_TYPES if dv_info[storage_type_key]]
+        storage_types_used = [
+            storage_type_key
+            for storage_type_key in SCALE_STORAGE_TYPES
+            if dv_info[storage_type_key]
+        ]
         for storage_type in storage_types_used:
-            golden_images_scale_dv = DataVolume(
+            golden_images_scale_dv = cluster_resource(DataVolume)(
                 name=f"{os_name}-{storage_type}-dv",
                 namespace=golden_images_namespace.name,
                 storage_class=SCALE_STORAGE_TYPES[storage_type],
@@ -277,7 +309,8 @@ def golden_images_scale_dvs(request, keep_resources, admin_client, golden_images
     yield dvs_list
 
     cleanup_artifactory_secret_and_config_map(
-        artifactory_secret=artifactory_secret, artifactory_config_map=artifactory_config_map
+        artifactory_secret=artifactory_secret,
+        artifactory_config_map=artifactory_config_map,
     )
 
 
@@ -293,7 +326,7 @@ def data_sources(request, keep_resources, admin_client, golden_images_scale_dvs)
 
     for dv in golden_images_scale_dvs:
         data_source_name = re.sub(r"-dv$", r"-datasource", dv.name)
-        data_source = DataSource(
+        data_source = cluster_resource(DataSource)(
             name=data_source_name,
             namespace=dv.namespace,
             client=admin_client,
@@ -334,14 +367,16 @@ def scale_vms(
                 vms_in_batch_list = []
                 for vm_index in range(num_of_vms_per_batch):
                     vms_in_batch_list.append(
-                        VirtualMachineForTestsFromTemplate(
+                        cluster_resource(VirtualMachineForTestsFromTemplate)(
                             name=f"vm-{vm_base_name}-b{batch_number}-{vm_index}",
                             namespace=scale_namespace.name,
                             client=unprivileged_client,
                             cpu_cores=vm_info["cores"],
                             memory_requests=vm_info["memory"],
                             data_source=data_sources[f"{vm_base_name}-datasource"],
-                            labels=Template.generate_template_labels(**vm_info["latest_labels"]),
+                            labels=Template.generate_template_labels(
+                                **vm_info["latest_labels"]
+                            ),
                             run_strategy=vm_info["run_strategy"],
                         )
                     )
@@ -388,7 +423,9 @@ class TestScale:
         depends=["test_create_vms"],
     )
     @pytest.mark.polarion("CNV-8448")
-    def test_start_vms(self, scale_test_param, scale_vms, all_vms_objects, must_gather_image_url):
+    def test_start_vms(
+        self, scale_test_param, scale_vms, all_vms_objects, must_gather_image_url
+    ):
         for batch in scale_vms:
             for vm in batch:
                 if vm.instance.spec.runStrategy == vm.RunStrategy.ALWAYS:
@@ -401,14 +438,18 @@ class TestScale:
                     vm.vmi.wait(timeout=TIMEOUT_30MIN)
                     vm.vmi.wait_until_running()
                 except TimeoutExpiredError:
-                    LOGGER.error("Could not start new VM, running must-gather, check cluster capacity.")
+                    LOGGER.error(
+                        "Could not start new VM, running must-gather, check cluster capacity."
+                    )
                     failure_finalizer(
                         vms_list=all_vms_objects,
                         must_gather_image_url=must_gather_image_url,
                     )
 
     # TODO check the os internally to see if it didn't reboot
-    @pytest.mark.dependency(name="test_scale_vms_running_stability", depends=["test_start_vms"])
+    @pytest.mark.dependency(
+        name="test_scale_vms_running_stability", depends=["test_start_vms"]
+    )
     @pytest.mark.polarion("CNV-8449")
     def test_scale_vms_running_stability(
         self,
@@ -427,7 +468,9 @@ class TestScale:
             )
             for vms_are_ready in sampler:
                 if not vms_are_ready:
-                    LOGGER.error("VMs check failed, running must gather to collect data.")
+                    LOGGER.error(
+                        "VMs check failed, running must gather to collect data."
+                    )
                     failure_finalizer(
                         vms_list=all_vms_objects,
                         must_gather_image_url=must_gather_image_url,
@@ -468,5 +511,9 @@ class TestScale:
         all_vms_objects,
     ):
         # TODO record time for the deletion of VMs and the cloned DVs
-        delete_resources(resources=list(data_sources.values()) + golden_images_scale_dvs + all_vms_objects)
+        delete_resources(
+            resources=list(data_sources.values())
+            + golden_images_scale_dvs
+            + all_vms_objects
+        )
         scale_namespace.clean_up()

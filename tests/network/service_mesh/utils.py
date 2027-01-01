@@ -38,7 +38,9 @@ def assert_traffic_management_request(vm, server, destination):
     request_response = traffic_management_request(
         vm=vm, server=server, destination=destination, expected_output=expected_output
     )
-    assert_service_mesh_request(expected_output=expected_output, request_response=request_response)
+    assert_service_mesh_request(
+        expected_output=expected_output, request_response=request_response
+    )
 
 
 def inbound_request(vm, destination_address, destination_port):
@@ -50,4 +52,6 @@ def inbound_request(vm, destination_address, destination_port):
         expected_output=expected_output,
     )
     with pytest.raises(AssertionError):
-        assert_service_mesh_request(expected_output=expected_output, request_response=request_response)
+        assert_service_mesh_request(
+            expected_output=expected_output, request_response=request_response
+        )

@@ -4,6 +4,7 @@ import shlex
 
 import pytest
 from ocp_resources.template import Template
+from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 from pytest_testconfig import config as py_config
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
@@ -55,9 +56,12 @@ def enable_bitlocker(vm):
         try:
             for sample in sampler:
                 if sample:
-                    if all([
-                        True if msg in sample[0] else False for msg in ["100.0%", "Fully Encrypted", "Protection On"]
-                    ]):
+                    if all(
+                        [
+                            True if msg in sample[0] else False
+                            for msg in ["100.0%", "Fully Encrypted", "Protection On"]
+                        ]
+                    ):
                         return
         except TimeoutExpiredError:
             LOGGER.error("Failed to encrypt disk")
@@ -70,7 +74,9 @@ def enable_bitlocker(vm):
         )
         restart_vm_wait_for_running_vm(vm=vm)
 
-    run_ssh_commands(host=vm.ssh_exec, commands=shlex.split('powershell -c "initialize-tpm"'))
+    run_ssh_commands(
+        host=vm.ssh_exec, commands=shlex.split('powershell -c "initialize-tpm"')
+    )
     run_ssh_commands(host=vm.ssh_exec, commands=shlex.split("manage-bde -on c: -s"))
     _wait_encryption_finish(vm=vm)
 
@@ -85,7 +91,7 @@ def windows_vtpm_vm(
 ):
     windows_version = request.param["windows_version"]
     presistent_enabled = {"persistent": True}
-    with VirtualMachineForTestsFromTemplate(
+    with cluster_resource(VirtualMachineForTestsFromTemplate)(
         name=f"{windows_version}-vtpm-vm",
         labels=Template.generate_template_labels(
             **get_windows_os_dict(windows_version=windows_version)["template_labels"]
@@ -146,7 +152,9 @@ class TestBitLockerVTPM:
     def test_persistent_tpm(self, windows_vtpm_vm):
         xml_dict_tpm = windows_vtpm_vm.vmi.xml_dict["domain"]["devices"]["tpm"]
         assert xml_dict_tpm["@model"] == "tpm-crb", "TPM model should be tpm-crb!"
-        assert xml_dict_tpm["backend"].get("@persistent_state") == "yes", "TPM is not peristent state in dumpxml!"
+        assert (
+            xml_dict_tpm["backend"].get("@persistent_state") == "yes"
+        ), "TPM is not peristent state in dumpxml!"
 
     @pytest.mark.dependency(
         name=f"{TESTS_CLASS_NAME}::bitlocker_encryption",
@@ -162,7 +170,7 @@ class TestBitLockerVTPM:
         self,
         skip_when_one_node,
         skip_if_no_common_modern_cpu,
-        skip_access_mode_rwo_scope_function,
+        skip_rwo_default_access_mode,
         migrated_encrypted_vm,
     ):
         restart_vm_wait_for_running_vm(vm=migrated_encrypted_vm)

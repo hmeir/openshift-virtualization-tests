@@ -7,6 +7,7 @@ Network Migration - masquerade connectivity after migration
 import logging
 
 import pytest
+from ocp_utilities.infra import cluster_resource
 from timeout_sampler import TimeoutSampler
 
 from utilities import console
@@ -28,7 +29,7 @@ def running_vm_static(
     namespace,
 ):
     name = "vm-static"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
         body=fedora_vm_body(name=name),
@@ -45,7 +46,7 @@ def running_vm_for_migration(
     namespace,
 ):
     name = "vm-for-migration"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
         body=fedora_vm_body(name=name),
@@ -59,16 +60,20 @@ def running_vm_for_migration(
 @pytest.fixture()
 def migrated_vmi(running_vm_for_migration):
     LOGGER.info(
-        f"Migrating {running_vm_for_migration.name}. Current node: " f"{running_vm_for_migration.vmi.node.name}"
+        f"Migrating {running_vm_for_migration.name}. Current node: "
+        f"{running_vm_for_migration.vmi.node.name}"
     )
 
     ip_before = running_vm_for_migration.vmi.interfaces[0]["ipAddress"]
-    migrated_vmi = migrate_vm_and_verify(vm=running_vm_for_migration, wait_for_migration_success=False)
+    migrated_vmi = migrate_vm_and_verify(
+        vm=running_vm_for_migration, wait_for_migration_success=False
+    )
 
     for sample in TimeoutSampler(
-        wait_timeout=180,
+        wait_timeout=60,
         sleep=1,
-        func=lambda: ip_before != running_vm_for_migration.vmi.interfaces[0]["ipAddress"],
+        func=lambda: ip_before
+        != running_vm_for_migration.vmi.interfaces[0]["ipAddress"],
     ):
         if sample:
             break
@@ -105,7 +110,10 @@ def test_connectivity_after_migration(
     the ping command include '-c 10 -w 10' so that in case there is a packet
     loss the exit code will be 1 and not 0.
     """
-    LOGGER.info(f"pinging from migrated {running_vm_for_migration.name} to " f"{running_vm_static.name}")
+    LOGGER.info(
+        f"pinging from migrated {running_vm_for_migration.name} to "
+        f"{running_vm_static.name}"
+    )
     static_vm_ip = running_vm_static.vmi.interfaces[0]["ipAddress"]
 
     vm_console_run_commands(

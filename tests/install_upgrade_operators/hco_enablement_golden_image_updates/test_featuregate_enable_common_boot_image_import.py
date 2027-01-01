@@ -32,7 +32,9 @@ def test_enable_and_delete_featuregate_enable_common_boot_image_import_hco_cr(
     disabled_common_boot_image_import_feature_gate_scope_function,
     hyperconverged_resource_scope_function,
 ):
-    wait_for_auto_boot_config_stabilization(admin_client=admin_client, hco_namespace=hco_namespace)
+    wait_for_auto_boot_config_stabilization(
+        admin_client=admin_client, hco_namespace=hco_namespace
+    )
     assert not hyperconverged_resource_scope_function.instance.spec["featureGates"][
         ENABLE_COMMON_BOOT_IMAGE_IMPORT
     ], f"FeatureGate {ENABLE_COMMON_BOOT_IMAGE_IMPORT} was not disabled."

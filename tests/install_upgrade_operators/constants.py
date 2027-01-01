@@ -1,16 +1,4 @@
-from ocp_resources.resource import Resource
-
-from utilities.constants import ENABLE_COMMON_BOOT_IMAGE_IMPORT, VERSION_LABEL_KEY
-
-MANAGED_BY_LABEL_KEY = f"{Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by"
-COMPONENT_LABEL_KEY = f"{Resource.ApiGroup.APP_KUBERNETES_IO}/component"
-PART_OF_LABEL_KEY = f"{Resource.ApiGroup.APP_KUBERNETES_IO}/part-of"
-ALL_LABEL_KEYS = [
-    MANAGED_BY_LABEL_KEY,
-    VERSION_LABEL_KEY,
-    COMPONENT_LABEL_KEY,
-    PART_OF_LABEL_KEY,
-]
+from utilities.constants import ENABLE_COMMON_BOOT_IMAGE_IMPORT
 
 SECTION_TITLE = "section_title"
 FILE_SUFFIX = "file_suffix"
@@ -50,7 +38,7 @@ EXPECTED_KUBEVIRT_HARDCODED_FEATUREGATES = [
     "ExpandDisks",
     "GPU",
     "HostDevices",
-    "CommonInstancetypesDeploymentGate",
+    "DownwardMetrics",
     "NUMA",
     "NetworkBindingPlugins",
     "WithHostModelCPU",
@@ -59,10 +47,8 @@ EXPECTED_KUBEVIRT_HARDCODED_FEATUREGATES = [
     "KubevirtSeccompProfile",
     "DisableCustomSELinuxPolicy",
     "VMPersistentState",
-    "VMLiveUpdateFeatures",
 ]
 EXPECTED_CDI_HARDCODED_FEATUREGATES = [
-    "DataVolumeClaimAdoption",
     "HonorWaitForFirstConsumer",
 ]
 HCO_DEFAULT_FEATUREGATES = {
@@ -78,13 +64,5 @@ HCO_DEFAULT_FEATUREGATES = {
     "autoResourceLimits": FG_DISABLED,
     "alignCPUs": FG_DISABLED,
     "enableApplicationAwareQuota": FG_DISABLED,
-    "downwardMetrics": FG_DISABLED,
 }
 CUSTOM_DATASOURCE_NAME = "custom-datasource"
-WORKLOAD_UPDATE_STRATEGY_KEY_NAME = "workloadUpdateStrategy"
-
-KONFLUX_IDMS_NAME = "zz-cnv-icsp-fallback"
-KONFLUX_MIRROR_BASE_URL = "quay.io/openshift-virtualization/konflux-builds"
-RH_IDMS_SOURCE = "registry.redhat.io/container-native-virtualization"
-KONFLUX_PIPELINE = "Konflux"
-BREW_MIRROR_BASE_URL = "brew.registry.redhat.io/container-native-virtualization"

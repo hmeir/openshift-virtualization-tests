@@ -32,7 +32,9 @@ def upload_file_path(request, tmpdir):
 
 @pytest.fixture()
 def download_specified_image(request, tmpdir_factory):
-    local_path = tmpdir_factory.mktemp("cdi_upload").join(request.param.get("image_file"))
+    local_path = tmpdir_factory.mktemp("cdi_upload").join(
+        request.param.get("image_file")
+    )
     downloaded_image(remote_name=request.param.get("image_path"), local_name=local_path)
     return local_path
 
@@ -47,7 +49,9 @@ def uploaded_dv(
     image_file = request.param.get("image_file")
     dv_name = image_file.split(".")[0].replace("_", "-").lower()
     local_path = f"{tmpdir}/{image_file}"
-    downloaded_image(remote_name=request.param.get("remote_name"), local_name=local_path)
+    downloaded_image(
+        remote_name=request.param.get("remote_name"), local_name=local_path
+    )
     with virtctl_upload_dv(
         namespace=namespace.name,
         name=dv_name,

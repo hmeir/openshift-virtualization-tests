@@ -171,7 +171,9 @@ def _cloud_init_data(
     }
     # Only DHCP server VM (vm-fedora-1) should have IP on eth3 interface
     if vm_name == "vm-fedora-1":
-        network_data_data["ethernets"]["eth3"] = {"addresses": [f"{ip_addresses[2]}/24"]}
+        network_data_data["ethernets"]["eth3"] = {
+            "addresses": [f"{ip_addresses[2]}/24"]
+        }
 
     # DHCP client VM (vm-fedora-2) should be with dhcp=false, will be activated in test 'test_dhcp_broadcast'.
     if vm_name == "vm-fedora-2":
@@ -289,7 +291,9 @@ def bridge_attached_vm(
 
 
 @pytest.fixture(scope="class")
-def l2_bridge_running_vm_a(namespace, worker_node1, l2_bridge_all_nads, unprivileged_client):
+def l2_bridge_running_vm_a(
+    namespace, worker_node1, l2_bridge_all_nads, unprivileged_client
+):
     dhcpd_data = DHCP_SERVER_CONF_FILE.format(
         DHCP_IP_SUBNET="10.200.3",
         DHCP_IP_RANGE_START=DHCP_IP_RANGE_START,
@@ -327,7 +331,9 @@ def l2_bridge_running_vm_a(namespace, worker_node1, l2_bridge_all_nads, unprivil
 
 
 @pytest.fixture(scope="class")
-def l2_bridge_running_vm_b(namespace, worker_node2, l2_bridge_all_nads, unprivileged_client):
+def l2_bridge_running_vm_b(
+    namespace, worker_node2, l2_bridge_all_nads, unprivileged_client
+):
     interface_ip_addresses = [
         "10.200.0.2",
         "10.200.2.2",
@@ -377,7 +383,9 @@ def started_vmb_dhcp_client(l2_bridge_running_vm_b, eth3_nmcli_connection_uuid):
     run_ssh_commands(
         host=l2_bridge_running_vm_b.ssh_exec,
         commands=[
-            shlex.split(f"{nmcli_cmd} modify '{eth3_nmcli_connection_uuid}' ipv4.method auto"),
+            shlex.split(
+                f"{nmcli_cmd} modify '{eth3_nmcli_connection_uuid}' ipv4.method auto"
+            ),
             shlex.split(f"{nmcli_cmd} up '{eth3_nmcli_connection_uuid}'"),
             shlex.split("sudo systemctl restart qemu-guest-agent.service"),
         ],

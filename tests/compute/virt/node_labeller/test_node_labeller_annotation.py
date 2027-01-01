@@ -21,7 +21,11 @@ def worker1_skip_node_annotated(worker_node1):
     with ResourceEditor(
         patches={
             worker_node1: {
-                "metadata": {"annotations": {f"{worker_node1.ApiGroup.NODE_LABELLER_KUBEVIRT_IO}/skip-node": "true"}}
+                "metadata": {
+                    "annotations": {
+                        f"{worker_node1.ApiGroup.NODE_LABELLER_KUBEVIRT_IO}/skip-node": "true"
+                    }
+                }
             }
         }
     ):
@@ -33,11 +37,13 @@ def worker1_supported_cpu_models_labels(worker_node1):
     node_cpu_models_labels = [
         label_name
         for label_name, label_value in worker_node1.labels.items()
-        if label_name.startswith(CPU_MODEL_LABEL_PREFIX) and label_value == ENABLED_CPU_LABEL_VALUE
+        if label_name.startswith(CPU_MODEL_LABEL_PREFIX)
+        and label_value == ENABLED_CPU_LABEL_VALUE
     ]
-    assert (
-        node_cpu_models_labels
-    ), f"Node {worker_node1.name} does not have labels starting with {CPU_MODEL_LABEL_PREFIX}"
+    assert node_cpu_models_labels, (
+        f"Node {worker_node1.name} does not have labels starting "
+        f"with {CPU_MODEL_LABEL_PREFIX}"
+    )
     return node_cpu_models_labels
 
 
@@ -45,16 +51,28 @@ def worker1_supported_cpu_models_labels(worker_node1):
 def labelled_worker_node1(worker1_supported_cpu_models_labels, worker_node1):
     updated_label = worker1_supported_cpu_models_labels[0]
     LOGGER.info(f"Updating node {worker_node1.name} label {updated_label}")
-    with ResourceEditor(patches={worker_node1: {"metadata": {"labels": {updated_label: DISABLED_CPU_LABEL_VALUE}}}}):
+    with ResourceEditor(
+        patches={
+            worker_node1: {
+                "metadata": {"labels": {updated_label: DISABLED_CPU_LABEL_VALUE}}
+            }
+        }
+    ):
         yield {worker_node1: updated_label}
 
 
 class TestNodeLabellerSkipAnnotation:
     @pytest.mark.polarion("CNV-7744")
-    @pytest.mark.dependency(name=f"{TESTS_CLASS_NAME}::test_node_labeller_added_skip_node_annotation")
-    def test_node_labeller_added_skip_node_annotation(self, worker1_skip_node_annotated, labelled_worker_node1):
+    @pytest.mark.dependency(
+        name=f"{TESTS_CLASS_NAME}::test_node_labeller_added_skip_node_annotation"
+    )
+    def test_node_labeller_added_skip_node_annotation(
+        self, worker1_skip_node_annotated, labelled_worker_node1
+    ):
         ((node, label),) = labelled_worker_node1.items()
-        LOGGER.info(f"Verify {label} on {node.name} is not reconciled after {int(RECONCILE_TIMEOUT / 60)} minutes.")
+        LOGGER.info(
+            f"Verify {label} on {node.name} is not reconciled after {int(RECONCILE_TIMEOUT/60)} minutes."
+        )
         try:
             for sample in TimeoutSampler(
                 wait_timeout=RECONCILE_TIMEOUT,
@@ -62,12 +80,16 @@ class TestNodeLabellerSkipAnnotation:
                 func=lambda: node.labels[label] != DISABLED_CPU_LABEL_VALUE,
             ):
                 if sample:
-                    raise ResourceValueError(f"Node {node.name} label {label} was reconciled")
+                    raise ResourceValueError(
+                        f"Node {node.name} label {label} was reconciled"
+                    )
         except TimeoutExpiredError:
             return
 
     @pytest.mark.polarion("CNV-7745")
-    @pytest.mark.dependency(depends=[f"{TESTS_CLASS_NAME}::test_node_labeller_added_skip_node_annotation"])
+    @pytest.mark.dependency(
+        depends=[f"{TESTS_CLASS_NAME}::test_node_labeller_added_skip_node_annotation"]
+    )
     def test_node_labeller_removed_skip_node_annotation(self, labelled_worker_node1):
         ((node, label),) = labelled_worker_node1.items()
         LOGGER.info(f"Verify {label} on {node.name} is reconciled")
@@ -82,7 +104,9 @@ class TestNodeLabellerSkipAnnotation:
         except TimeoutExpiredError as exp:
             raise_multiple_exceptions(
                 exceptions=[
-                    ResourceValueError(f"Node {node.name} label {label} was not reconciled"),
+                    ResourceValueError(
+                        f"Node {node.name} label {label} was not reconciled"
+                    ),
                     exp,
                 ]
             )

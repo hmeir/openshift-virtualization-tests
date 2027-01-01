@@ -7,6 +7,7 @@ Veth interfaces deleted after VMs are removed
 import logging
 
 import pytest
+from ocp_utilities.infra import cluster_resource
 from timeout_sampler import TimeoutSampler
 
 from utilities.constants import LINUX_BRIDGE, TIMEOUT_3MIN
@@ -69,7 +70,7 @@ def remove_veth_bridge_device(worker_node1, remove_veth_br1test_nad):
 def remove_veth_bridge_attached_vma(namespace, unprivileged_client, worker_node1):
     name = "vma"
     networks = {"net1": BR1TEST, "net2": BR2TEST}
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
         networks=networks,

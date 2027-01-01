@@ -3,6 +3,7 @@ from collections import OrderedDict
 
 import pytest
 from ocp_resources.resource import ResourceEditor
+from ocp_utilities.infra import cluster_resource
 from timeout_sampler import TimeoutSampler
 
 from tests.network.utils import (
@@ -44,7 +45,9 @@ def restart_nmstate_handler(admin_client, nmstate_ds, nmstate_namespace):
 
 
 @pytest.fixture(scope="class")
-def nmstate_linux_bridge_device_worker_1(skip_if_no_multinic_nodes, nodes_available_nics, worker_node1):
+def nmstate_linux_bridge_device_worker_1(
+    skip_if_no_multinic_nodes, nodes_available_nics, worker_node1
+):
     with network_device(
         interface_type=LINUX_BRIDGE,
         nncp_name=f"restart-nmstate-{name_prefix(worker_node1.name)}",
@@ -56,7 +59,9 @@ def nmstate_linux_bridge_device_worker_1(skip_if_no_multinic_nodes, nodes_availa
 
 
 @pytest.fixture(scope="class")
-def nmstate_linux_bridge_device_worker_2(skip_if_no_multinic_nodes, nodes_available_nics, worker_node2):
+def nmstate_linux_bridge_device_worker_2(
+    skip_if_no_multinic_nodes, nodes_available_nics, worker_node2
+):
     with network_device(
         interface_type=LINUX_BRIDGE,
         nncp_name=f"restart-nmstate-{name_prefix(worker_node2.name)}",
@@ -102,7 +107,7 @@ def nmstate_linux_bridge_attached_vma(
         network_data=network_data_data,
     )
 
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
         body=fedora_vm_body(name=name),
@@ -136,7 +141,7 @@ def nmstate_linux_bridge_attached_vmb(
         network_data=network_data_data,
     )
 
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
         body=fedora_vm_body(name=name),
@@ -162,7 +167,11 @@ def nmstate_linux_bridge_attached_running_vmb(nmstate_linux_bridge_attached_vmb)
 
 @pytest.fixture(scope="class")
 def vma_src_ip(nmstate_linux_nad, nmstate_linux_bridge_attached_running_vma):
-    return str(get_vmi_ip_v4_by_name(vm=nmstate_linux_bridge_attached_running_vma, name=nmstate_linux_nad.name))
+    return str(
+        get_vmi_ip_v4_by_name(
+            vm=nmstate_linux_bridge_attached_running_vma, name=nmstate_linux_nad.name
+        )
+    )
 
 
 @pytest.fixture(scope="class")
@@ -206,7 +215,9 @@ def restarted_nmstate_handler(admin_client, nmstate_ds, nmstate_namespace):
 
 
 @pytest.fixture()
-def nncp_ready(nmstate_linux_bridge_device_worker_1, nmstate_linux_bridge_device_worker_2):
+def nncp_ready(
+    nmstate_linux_bridge_device_worker_1, nmstate_linux_bridge_device_worker_2
+):
     yield
     for nncp in (
         nmstate_linux_bridge_device_worker_1,
@@ -226,9 +237,9 @@ def modified_nncp(
     nncps = [nmstate_linux_bridge_device_worker_1, nmstate_linux_bridge_device_worker_2]
     for nncp, worker_node in zip(nncps, [worker_node1, worker_node2]):
         interfaces = nncp.desired_state["interfaces"]
-        interfaces[0]["bridge"]["port"][0]["name"] = nodes_available_nics[worker_node.name][
-            -2
-        ]  # NNCP was created with nodes_available_nics[-1]
+        interfaces[0]["bridge"]["port"][0]["name"] = nodes_available_nics[
+            worker_node.name
+        ][-2]  # NNCP was created with nodes_available_nics[-1]
         ResourceEditor(
             patches={
                 nncp: {
@@ -288,7 +299,9 @@ class TestConnectivityAfterNmstateChanged:
         ssh_in_vm_background,
         restarted_nmstate_handler,
     ):
-        assert_ssh_alive(ssh_vm=nmstate_linux_bridge_attached_running_vmb, src_ip=vma_src_ip)
+        assert_ssh_alive(
+            ssh_vm=nmstate_linux_bridge_attached_running_vmb, src_ip=vma_src_ip
+        )
 
     @pytest.mark.gating
     @pytest.mark.polarion("CNV-5839")
@@ -318,5 +331,7 @@ class TestConnectivityAfterNmstateChanged:
                 if sample:
                     return
         except TimeoutError:
-            LOGGER.error(f"Ping from {nmstate_linux_bridge_attached_running_vma.name} to {vmb_dst_ip} failed.")
+            LOGGER.error(
+                f"Ping from {nmstate_linux_bridge_attached_running_vma.name} to {vmb_dst_ip} failed."
+            )
             raise

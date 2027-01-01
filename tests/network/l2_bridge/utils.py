@@ -4,6 +4,7 @@ import re
 import time
 
 from ocp_resources.resource import ResourceEditor
+from ocp_utilities.infra import cluster_resource
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from tests.network.utils import update_cloud_init_extra_user_data
@@ -48,7 +49,9 @@ def check_hot_plugged_interface_in_vmi(vmi, interface_name):
         )
     ) and list(
         filter(
-            lambda hot_plugged_interface: (hot_plugged_interface["name"] == interface_name),
+            lambda hot_plugged_interface: (
+                hot_plugged_interface["name"] == interface_name
+            ),
             vmi_spec.domain.devices.interfaces,
         )
     ):
@@ -103,7 +106,7 @@ def create_vm_with_secondary_interface_on_setup(
         cloud_init_extra_user_data={"runcmd": NETWORK_MANAGER_UNMANAGE_RUNCMD},
     )
 
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=vm_name,
         body=fedora_vm_body(name=vm_name),
@@ -126,17 +129,23 @@ def hot_plug_interface(
     interfaces = vm.get_interfaces()
     interfaces.append({interface_type: {}, "name": hot_plugged_interface_name})
     networks = vm.instance.spec.template.spec.networks
-    networks.append({
-        "multus": {"networkName": net_attach_def_name},
-        "name": hot_plugged_interface_name,
-    })
+    networks.append(
+        {
+            "multus": {"networkName": net_attach_def_name},
+            "name": hot_plugged_interface_name,
+        }
+    )
 
     update_hot_plug_config_in_vm(vm=vm, interfaces=interfaces, networks=networks)
 
 
 def hot_unplug_interface(vm, hot_plugged_interface_name):
     interfaces = vm.get_interfaces()
-    unplugged_interface = next(interface for interface in interfaces if interface["name"] == hot_plugged_interface_name)
+    unplugged_interface = next(
+        interface
+        for interface in interfaces
+        if interface["name"] == hot_plugged_interface_name
+    )
     unplugged_interface.update(dict(state="absent"))
     update_hot_plug_config_in_vm(vm=vm, interfaces=interfaces)
 
@@ -198,7 +207,9 @@ def set_secondary_static_ip_address(vm, ipv4_address, vmi_interface):
     # The function fails on timeout if the interface or its address are not found,
     # so there's no need to check its return code.
     hot_plugged_interface_ip = get_vmi_ip_v4_by_name(vm=vm, name=vmi_interface)
-    LOGGER.info(f"{vm.name}/{vmi_interface} set with IP address {hot_plugged_interface_ip}")
+    LOGGER.info(
+        f"{vm.name}/{vmi_interface} set with IP address {hot_plugged_interface_ip}"
+    )
 
 
 def hot_plug_interface_and_set_address(
@@ -214,7 +225,9 @@ def hot_plug_interface_and_set_address(
         net_attach_def_name=net_attach_def_name,
         sriov=sriov,
     )
-    wait_for_interface_hot_plug_completion(vmi=vm.vmi, interface_name=hot_plugged_interface_name)
+    wait_for_interface_hot_plug_completion(
+        vmi=vm.vmi, interface_name=hot_plugged_interface_name
+    )
     migrate_vm_and_verify(vm=vm)
 
     set_secondary_static_ip_address(
@@ -244,7 +257,7 @@ def create_vm_for_hot_plug(
         cloud_init_extra_user_data={"runcmd": NETWORK_MANAGER_UNMANAGE_RUNCMD},
     )
 
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace_name,
         name=vm_name,
         body=fedora_vm_body(name=vm_name),
@@ -294,7 +307,9 @@ def get_kubemacpool_controller_log(
     # Instead of getting the entire log of the kubemacpool-mac-controller-manager pod, get only the relevant part,
     # with an extra buffer of 10 seconds (to make sure no valid data was missed).
     required_log_duration = round(time.time() - log_start_time + 10)
-    return kmp_controller_pod.log(container="manager", since_seconds=required_log_duration)
+    return kmp_controller_pod.log(
+        container="manager", since_seconds=required_log_duration
+    )
 
 
 def get_primary_and_hot_plugged_mac_addresses(vm, hot_plugged_interface):

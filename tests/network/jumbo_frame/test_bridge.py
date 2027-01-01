@@ -5,6 +5,7 @@ VM to VM connectivity over bridge with custom MTU (jumbo frame)
 from collections import OrderedDict
 
 import pytest
+from ocp_utilities.infra import cluster_resource
 
 from tests.network.utils import assert_no_ping
 from utilities.network import (
@@ -87,14 +88,16 @@ def br1test_bridge_nad(
 
 
 @pytest.fixture(scope="class")
-def bridge_attached_vma(worker_node1, namespace, unprivileged_client, br1test_bridge_nad):
+def bridge_attached_vma(
+    worker_node1, namespace, unprivileged_client, br1test_bridge_nad
+):
     name = "vma"
     networks = OrderedDict()
     networks[br1test_bridge_nad.name] = br1test_bridge_nad.name
     network_data_data = {"ethernets": {"eth1": {"addresses": ["10.200.0.1/24"]}}}
     cloud_init_data = cloud_init_network_data(data=network_data_data)
 
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
         body=fedora_vm_body(name=name),
@@ -109,14 +112,16 @@ def bridge_attached_vma(worker_node1, namespace, unprivileged_client, br1test_br
 
 
 @pytest.fixture(scope="class")
-def bridge_attached_vmb(worker_node2, namespace, unprivileged_client, br1test_bridge_nad):
+def bridge_attached_vmb(
+    worker_node2, namespace, unprivileged_client, br1test_bridge_nad
+):
     name = "vmb"
     networks = OrderedDict()
     networks[br1test_bridge_nad.name] = br1test_bridge_nad.name
     network_data_data = {"ethernets": {"eth1": {"addresses": ["10.200.0.2/24"]}}}
     cloud_init_data = cloud_init_network_data(data=network_data_data)
 
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
         body=fedora_vm_body(name=name),
@@ -146,7 +151,9 @@ class TestJumboFrameBridge:
         ip_header = 20
         assert_ping_successful(
             src_vm=bridge_attached_vma,
-            dst_ip=get_vmi_ip_v4_by_name(vm=bridge_attached_vmb, name=br1test_bridge_nad.name),
+            dst_ip=get_vmi_ip_v4_by_name(
+                vm=bridge_attached_vmb, name=br1test_bridge_nad.name
+            ),
             packet_size=br1test_bridge_nad.mtu - ip_header - icmp_header,
         )
 
@@ -163,6 +170,8 @@ class TestJumboFrameBridge:
         """
         assert_no_ping(
             src_vm=bridge_attached_vma,
-            dst_ip=get_vmi_ip_v4_by_name(vm=bridge_attached_vmb, name=br1test_bridge_nad.name),
+            dst_ip=get_vmi_ip_v4_by_name(
+                vm=bridge_attached_vmb, name=br1test_bridge_nad.name
+            ),
             packet_size=br1test_bridge_nad.mtu + 100,
         )

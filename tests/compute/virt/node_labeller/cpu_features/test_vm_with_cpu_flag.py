@@ -3,6 +3,7 @@ VM with CPU flag
 """
 
 import pytest
+from ocp_utilities.infra import cluster_resource
 from timeout_sampler import TimeoutExpiredError
 
 from utilities.constants import TIMEOUT_1MIN
@@ -14,7 +15,7 @@ pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 @pytest.fixture()
 def cpu_flag_vm_positive(cluster_common_node_cpu, namespace, unprivileged_client):
     name = "vm-cpu-flags-positive"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
         cpu_flags={"model": cluster_common_node_cpu},
@@ -40,7 +41,7 @@ def cpu_flag_vm_positive(cluster_common_node_cpu, namespace, unprivileged_client
 )
 def cpu_flag_vm_negative(request, unprivileged_client, namespace):
     name = f"vm-cpu-flags-negative-{request.param[1]}"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
         cpu_flags=request.param[0],
@@ -68,5 +69,8 @@ def test_vm_with_cpu_flag_positive_case(cpu_flag_vm_positive, cluster_common_nod
     """
     cpu_flag_vm_positive.ssh_exec.executor().is_connective()
     assert (
-        cpu_flag_vm_positive.instance["spec"]["template"]["spec"]["domain"]["cpu"]["model"] == cluster_common_node_cpu
+        cpu_flag_vm_positive.instance["spec"]["template"]["spec"]["domain"]["cpu"][
+            "model"
+        ]
+        == cluster_common_node_cpu
     )

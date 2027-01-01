@@ -12,24 +12,24 @@ from ocp_resources.pod import Pod
 from ocp_resources.resource import Resource
 from ocp_resources.virtual_machine_instance_types import VirtualMachineInstancetype
 from ocp_resources.virtual_machine_preferences import VirtualMachinePreference
+from ocp_utilities.infra import cluster_resource
 
+import utilities.network
 from tests.install_upgrade_operators.constants import FILE_SUFFIX, SECTION_TITLE
 from tests.install_upgrade_operators.must_gather.utils import (
     BRIDGE_COMMAND,
     MUST_GATHER_VM_NAME_PREFIX,
-    clean_up_collected_must_gather,
     get_must_gather_dir,
 )
 from tests.utils import create_vms
-from utilities.constants import LINUX_BRIDGE
+from utilities.constants import CLOUD_INIT_DISK_NAME, LINUX_BRIDGE
 from utilities.exceptions import MissingResourceException
 from utilities.hco import ResourceEditorValidateHCOReconcile
 from utilities.infra import (
     ExecCommandOnPod,
     create_ns,
 )
-from utilities.must_gather import collect_must_gather, run_must_gather
-from utilities.network import network_device, network_nad, wait_for_node_marked_by_bridge
+from utilities.must_gather import collect_must_gather
 from utilities.storage import add_dv_to_vm
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
@@ -41,11 +41,6 @@ def must_gather_tmpdir_scope_module(tmpdir_factory):
     return get_must_gather_dir(directory_name="must_gather_scope_module")
 
 
-@pytest.fixture(scope="module")
-def must_gather_tmpdir_all_images(tmpdir_factory):
-    return get_must_gather_dir(directory_name="must_gather_all_images")
-
-
 @pytest.fixture()
 def must_gather_tmpdir_scope_function(request, tmpdir_factory):
     return get_must_gather_dir(directory_name=f"must_gather_{request.node.callspec.id}")
@@ -53,71 +48,54 @@ def must_gather_tmpdir_scope_function(request, tmpdir_factory):
 
 @pytest.fixture(scope="module")
 def collected_cluster_must_gather(
-    request,
     must_gather_tmpdir_scope_module,
     must_gather_image_url,
 ):
-    before_fail_count = request.session.testsfailed
-    LOGGER.warning(f"Before fixture failures {before_fail_count}")
-    target_path = os.path.join(must_gather_tmpdir_scope_module, "collected_cluster_must_gather_module")
     yield collect_must_gather(
-        must_gather_tmpdir=target_path,
+        must_gather_tmpdir=must_gather_tmpdir_scope_module,
         must_gather_image_url=must_gather_image_url,
     )
-    clean_up_collected_must_gather(failed=(request.session.testsfailed - before_fail_count), target_path=target_path)
 
 
 @pytest.fixture(scope="class")
 def collected_cluster_must_gather_with_vms(
-    request,
     must_gather_tmpdir_scope_module,
     must_gather_image_url,
     must_gather_vm,
 ):
-    before_fail_count = request.session.testsfailed
-    target_path = os.path.join(must_gather_tmpdir_scope_module, "collected_cluster_must_gather_with_vms")
     yield collect_must_gather(
-        must_gather_tmpdir=target_path,
+        must_gather_tmpdir=must_gather_tmpdir_scope_module,
         must_gather_image_url=must_gather_image_url,
     )
-    clean_up_collected_must_gather(failed=(request.session.testsfailed - before_fail_count), target_path=target_path)
 
 
 @pytest.fixture(scope="class")
 def collected_vm_details_must_gather(
-    request,
     must_gather_tmpdir_scope_module,
     must_gather_image_url,
 ):
-    before_fail_count = request.session.testsfailed
-    target_path = os.path.join(must_gather_tmpdir_scope_module, "collected_must_gather_vm_details_class")
     yield collect_must_gather(
-        must_gather_tmpdir=target_path,
+        must_gather_tmpdir=must_gather_tmpdir_scope_module,
         must_gather_image_url=must_gather_image_url,
-        flag_names="vms_details",
+        flag_names=["vms_details"],
     )
-    clean_up_collected_must_gather(failed=(request.session.testsfailed - before_fail_count), target_path=target_path)
 
 
 @pytest.fixture()
 def collected_vm_details_must_gather_function_scope(
-    request,
     must_gather_tmpdir_scope_module,
     must_gather_image_url,
 ):
-    before_fail_count = request.session.testsfailed
-    target_path = os.path.join(must_gather_tmpdir_scope_module, "collected_vm_details_must_gather_function_scope")
     yield collect_must_gather(
-        must_gather_tmpdir=target_path,
+        must_gather_tmpdir=must_gather_tmpdir_scope_module,
         must_gather_image_url=must_gather_image_url,
-        flag_names="vms_details",
+        flag_names=["vms_details"],
     )
-    clean_up_collected_must_gather(failed=(request.session.testsfailed - before_fail_count), target_path=target_path)
 
 
 @pytest.fixture(scope="module")
 def custom_resource_definitions(admin_client):
-    yield list(CustomResourceDefinition.get(dyn_client=admin_client))
+    yield list(cluster_resource(CustomResourceDefinition).get(dyn_client=admin_client))
 
 
 @pytest.fixture(scope="module")
@@ -135,32 +113,34 @@ def kubevirt_crd_names(kubevirt_crd_resources):
 
 
 @pytest.fixture()
-def kubevirt_crd_by_type(cnv_crd_matrix__function__, kubevirt_crd_resources, kubevirt_crd_names):
+def kubevirt_crd_by_type(
+    cnv_crd_matrix__function__, kubevirt_crd_resources, kubevirt_crd_names
+):
     for crd in kubevirt_crd_resources:
         if crd.name == cnv_crd_matrix__function__:
             return crd
-    raise ResourceNotFoundError(f"CRD: {cnv_crd_matrix__function__} not found in kubevirt crds: {kubevirt_crd_names}")
+    raise ResourceNotFoundError(
+        f"CRD: {cnv_crd_matrix__function__} not found in kubevirt crds: {kubevirt_crd_names}"
+    )
 
 
 @pytest.fixture(scope="package")
-def must_gather_nad(must_gather_bridge, node_gather_unprivileged_namespace, worker_node1):
-    with network_nad(
-        nad_type=must_gather_bridge.bridge_type,
-        nad_name=must_gather_bridge.bridge_name,
-        interface_name=must_gather_bridge.bridge_name,
+def must_gather_nad(nodenetworkstate_with_bridge, node_gather_unprivileged_namespace):
+    with utilities.network.network_nad(
+        nad_type=nodenetworkstate_with_bridge.bridge_type,
+        nad_name=nodenetworkstate_with_bridge.bridge_name,
+        interface_name=nodenetworkstate_with_bridge.bridge_name,
         namespace=node_gather_unprivileged_namespace,
     ) as must_gather_nad:
-        wait_for_node_marked_by_bridge(bridge_nad=must_gather_nad, node=worker_node1)
         yield must_gather_nad
 
 
 @pytest.fixture(scope="package")
-def must_gather_bridge(worker_node1):
-    with network_device(
+def nodenetworkstate_with_bridge():
+    with utilities.network.network_device(
         interface_type=LINUX_BRIDGE,
         nncp_name="must-gather-br",
         interface_name="mg-br1",
-        node_selector=worker_node1.hostname,
     ) as br:
         yield br
 
@@ -168,7 +148,9 @@ def must_gather_bridge(worker_node1):
 @pytest.fixture(scope="module")
 def running_hco_containers(admin_client, hco_namespace):
     pods = []
-    for pod in Pod.get(dyn_client=admin_client, namespace=hco_namespace.name):
+    for pod in cluster_resource(Pod).get(
+        dyn_client=admin_client, namespace=hco_namespace.name
+    ):
         for container in pod.instance["status"].get("containerStatuses", []):
             if container["ready"]:
                 pods.append((pod, container))
@@ -187,14 +169,16 @@ def node_gather_unprivileged_namespace(unprivileged_client):
 @pytest.fixture(scope="package")
 def must_gather_vm(
     node_gather_unprivileged_namespace,
-    must_gather_bridge,
+    nodenetworkstate_with_bridge,
     must_gather_nad,
     unprivileged_client,
 ):
     name = f"{MUST_GATHER_VM_NAME_PREFIX}-2"
-    networks = {must_gather_bridge.bridge_name: must_gather_bridge.bridge_name}
+    networks = {
+        nodenetworkstate_with_bridge.bridge_name: nodenetworkstate_with_bridge.bridge_name
+    }
 
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         client=unprivileged_client,
         namespace=node_gather_unprivileged_namespace.name,
         name=name,
@@ -209,14 +193,16 @@ def must_gather_vm(
 @pytest.fixture(scope="class")
 def must_gather_vm_scope_class(
     node_gather_unprivileged_namespace,
-    must_gather_bridge,
+    nodenetworkstate_with_bridge,
     must_gather_nad,
     unprivileged_client,
 ):
     name = f"{MUST_GATHER_VM_NAME_PREFIX}-enabled-guest-console-log"
-    networks = {must_gather_bridge.bridge_name: must_gather_bridge.bridge_name}
+    networks = {
+        nodenetworkstate_with_bridge.bridge_name: nodenetworkstate_with_bridge.bridge_name
+    }
 
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         client=unprivileged_client,
         namespace=node_gather_unprivileged_namespace.name,
         name=name,
@@ -231,7 +217,7 @@ def must_gather_vm_scope_class(
 @pytest.fixture(scope="function")
 def resource_type(request, admin_client):
     resource_type = request.param
-    if not next(resource_type.get(dyn_client=admin_client), None):
+    if not next(cluster_resource(resource_type).get(dyn_client=admin_client), None):
         raise MissingResourceException(resource_type.__name__)
     return resource_type
 
@@ -253,7 +239,12 @@ def config_maps_file(hco_namespace, collected_cluster_must_gather):
 
 @pytest.fixture(scope="session")
 def rhcos_workers(worker_node1, workers_utility_pods):
-    return ExecCommandOnPod(utility_pods=workers_utility_pods, node=worker_node1).release_info["ID"] == "rhcos"
+    return (
+        ExecCommandOnPod(
+            utility_pods=workers_utility_pods, node=worker_node1
+        ).release_info["ID"]
+        == "rhcos"
+    )
 
 
 @pytest.fixture(scope="session")
@@ -311,7 +302,9 @@ def extracted_data_from_must_gather_file(
             base_path,
             f"{virt_launcher.name}.{file_suffix}",
         )
-    assert os.path.exists(gathered_data_path), f"Have not found gathered data file on given path {gathered_data_path}"
+    assert os.path.exists(
+        gathered_data_path
+    ), f"Have not found gathered data file on given path {gathered_data_path}"
 
     with open(gathered_data_path) as _file:
         gathered_data = _file.read()
@@ -353,11 +346,16 @@ def executed_bridge_link_show_command(must_gather_vm):
 
 
 @pytest.fixture()
-def collected_nft_files_must_gather(workers_utility_pods, must_gather_for_test):
+def collected_nft_files_must_gather(
+    workers_utility_pods, collected_cluster_must_gather
+):
     expected_files_dict = {
-        pod.node.name: f"{must_gather_for_test}/nodes/{pod.node.name}/nftables" for pod in workers_utility_pods
+        pod.node.name: f"{collected_cluster_must_gather}/nodes/{pod.node.name}/nftables"
+        for pod in workers_utility_pods
     }
-    files_not_found = [file for file in expected_files_dict.values() if not os.path.exists(file)]
+    files_not_found = [
+        file for file in expected_files_dict.values() if not os.path.exists(file)
+    ]
     assert not files_not_found, f"Missing nftable files: {files_not_found}"
     return expected_files_dict
 
@@ -381,7 +379,6 @@ def collected_vm_details_must_gather_with_params(
     must_gather_alternate_namespace,
     must_gather_vms_from_alternate_namespace,
 ):
-    before_fail_count = request.session.testsfailed
     command = request.param["command"]
     if "vm_name" in command:
         command = command.format(
@@ -396,16 +393,16 @@ def collected_vm_details_must_gather_with_params(
             f"{must_gather_vms_from_alternate_namespace[2].name}",
         )
     else:
-        command = command.format(alternate_namespace=must_gather_alternate_namespace.name)
-    target_path = os.path.join(must_gather_tmpdir_scope_function, "collected_vm_details_must_gather_with_params")
+        command = command.format(
+            alternate_namespace=must_gather_alternate_namespace.name
+        )
 
     yield collect_must_gather(
-        must_gather_tmpdir=target_path,
+        must_gather_tmpdir=must_gather_tmpdir_scope_function,
         must_gather_image_url=must_gather_image_url,
         script_name=f"{command} /usr/bin/gather",
-        flag_names="vms_details",
+        flag_names=["vms_details"],
     )
-    clean_up_collected_must_gather(failed=(request.session.testsfailed - before_fail_count), target_path=target_path)
 
 
 @pytest.fixture(scope="class")
@@ -417,7 +414,9 @@ def must_gather_alternate_namespace(unprivileged_client):
 
 
 @pytest.fixture(scope="class")
-def must_gather_vms_alternate_namespace_base_path(collected_vm_details_must_gather, must_gather_alternate_namespace):
+def must_gather_vms_alternate_namespace_base_path(
+    collected_vm_details_must_gather, must_gather_alternate_namespace
+):
     return f"{collected_vm_details_must_gather}/namespaces/{must_gather_alternate_namespace.name}/"
 
 
@@ -457,34 +456,26 @@ def must_gather_stopped_vms(must_gather_vms_from_alternate_namespace):
 
 @pytest.fixture(scope="class")
 def gathered_images(
-    request,
     must_gather_tmpdir_scope_module,
     must_gather_image_url,
 ):
-    before_fail_count = request.session.testsfailed
-    target_path = os.path.join(must_gather_tmpdir_scope_module, "gathered_images")
-    yield collect_must_gather(
-        must_gather_tmpdir=target_path,
+    return collect_must_gather(
+        must_gather_tmpdir=must_gather_tmpdir_scope_module,
         must_gather_image_url=must_gather_image_url,
-        flag_names="images",
+        flag_names=["images"],
     )
-    clean_up_collected_must_gather(failed=(request.session.testsfailed - before_fail_count), target_path=target_path)
 
 
 @pytest.fixture(scope="class")
 def gathered_instancetypes(
-    request,
     must_gather_tmpdir_scope_module,
     must_gather_image_url,
 ):
-    before_fail_count = request.session.testsfailed
-    target_path = os.path.join(must_gather_tmpdir_scope_module, "gathered_instancetypes")
-    yield collect_must_gather(
-        must_gather_tmpdir=target_path,
+    return collect_must_gather(
+        must_gather_tmpdir=must_gather_tmpdir_scope_module,
         must_gather_image_url=must_gather_image_url,
-        flag_names="instancetypes",
+        flag_names=["instancetypes"],
     )
-    clean_up_collected_must_gather(failed=(request.session.testsfailed - before_fail_count), target_path=target_path)
 
 
 @pytest.fixture(scope="class")
@@ -513,25 +504,23 @@ def resource_types_and_pathes_dict(must_gather_preference, must_gather_instance_
 
 @pytest.fixture(scope="class")
 def gathered_kubevirt_logs(
-    request,
     must_gather_tmpdir_scope_module,
     must_gather_image_url,
 ):
-    before_fail_count = request.session.testsfailed
-    target_path = os.path.join(must_gather_tmpdir_scope_module, "gathered_kubevirt_logs")
-    yield collect_must_gather(
-        must_gather_tmpdir=target_path,
+    return collect_must_gather(
+        must_gather_tmpdir=must_gather_tmpdir_scope_module,
         must_gather_image_url=must_gather_image_url,
-        flag_names="vms_details",
+        flag_names=["vms_details"],
     )
-    clean_up_collected_must_gather(failed=(request.session.testsfailed - before_fail_count), target_path=target_path)
 
 
 @pytest.fixture(scope="class")
 def nftables_ruleset_from_utility_pods(workers_utility_pods):
     return {
         pod.node.name: pod.execute(
-            command=shlex.split(f"bash -c {shlex.quote('nft list ruleset 2>/dev/null')}")
+            command=shlex.split(
+                f"bash -c {shlex.quote('nft list ruleset 2>/dev/null')}"
+            )
         ).splitlines()
         for pod in workers_utility_pods
     }
@@ -540,7 +529,7 @@ def nftables_ruleset_from_utility_pods(workers_utility_pods):
 @pytest.fixture(scope="class")
 def multiple_disks_vm(namespace, unprivileged_client, data_volume_scope_class):
     vm_name = "must-gather-multiple-disks-vm"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         client=unprivileged_client,
         name=vm_name,
         body=fedora_vm_body(name=vm_name),
@@ -577,10 +566,12 @@ def extracted_data_from_must_gather_file_multiple_disks(
 
 @pytest.fixture(scope="class")
 def disks_from_multiple_disks_vm(multiple_disks_vm):
-    disk_names = [name["name"] for name in multiple_disks_vm.instance.spec.template.spec.domain.devices.disks]
-    cloud_init_disk = "cloudinitdisk"
-    if cloud_init_disk in disk_names:
-        disk_names.remove(cloud_init_disk)
+    disk_names = [
+        name["name"]
+        for name in multiple_disks_vm.instance.spec.template.spec.domain.devices.disks
+    ]
+    if CLOUD_INIT_DISK_NAME in disk_names:
+        disk_names.remove(CLOUD_INIT_DISK_NAME)
         disk_names.append(f"{multiple_disks_vm.namespace}/{multiple_disks_vm.name}")
     LOGGER.info(f"Disks in vm: {disk_names}")
     return disk_names
@@ -588,29 +579,25 @@ def disks_from_multiple_disks_vm(multiple_disks_vm):
 
 @pytest.fixture(scope="class")
 def collected_vm_details_must_gather_from_vm_node(
-    request,
     must_gather_tmpdir_scope_module,
     must_gather_image_url,
     must_gather_vm,
 ):
-    before_fail_count = request.session.testsfailed
-    target_path = os.path.join(must_gather_tmpdir_scope_module, "collected_vm_gather_from_vm_node")
     yield collect_must_gather(
-        must_gather_tmpdir=target_path,
+        must_gather_tmpdir=must_gather_tmpdir_scope_module,
         must_gather_image_url=must_gather_image_url,
-        flag_names=f"node-name={must_gather_vm.vmi.node.name},vms_details",
+        flag_names=[f"node-name={must_gather_vm.vmi.node.name}", "vms_details"],
     )
-    clean_up_collected_must_gather(failed=(request.session.testsfailed - before_fail_count), target_path=target_path)
 
 
 @pytest.fixture()
-def must_gather_vm_files_path(collected_vm_details_must_gather, vm_for_migration_test):
+def must_gather_vm_files_path(collected_vm_details_must_gather, vm_for_test):
     return [
         file
         for file in os.listdir(
             os.path.join(
                 collected_vm_details_must_gather,
-                f"namespaces/{vm_for_migration_test.namespace}/vms/{vm_for_migration_test.name}",
+                f"namespaces/{vm_for_test.namespace}/vms/{vm_for_test.name}",
             )
         )
     ]
@@ -622,7 +609,9 @@ def updated_disable_serial_console_log_false(hyperconverged_resource_scope_class
         with ResourceEditorValidateHCOReconcile(
             patches={
                 hyperconverged_resource_scope_class: {
-                    "spec": {"virtualMachineOptions": {"disableSerialConsoleLog": False}}
+                    "spec": {
+                        "virtualMachineOptions": {"disableSerialConsoleLog": False}
+                    }
                 }
             }
         ):
@@ -646,45 +635,3 @@ def extracted_controller_revision_from_must_gather(
     ), f"Have not found gathered data file on given path {path_to_controller_revision_file}"
 
     return path_to_controller_revision_file
-
-
-@pytest.fixture(scope="module")
-def collected_must_gather_all_images(
-    request,
-    must_gather_tmpdir_all_images,
-):
-    before_fail_count = request.session.testsfailed
-    output = run_must_gather(
-        target_base_dir=must_gather_tmpdir_all_images,
-        flag_names="all-images",
-    )
-    with open(os.path.join(must_gather_tmpdir_all_images, "output.log"), "w") as _file:
-        _file.write(output)
-    all_images_dirs = []
-    for item in os.listdir(must_gather_tmpdir_all_images):
-        new_path = os.path.join(must_gather_tmpdir_all_images, item)
-        if os.path.isdir(new_path):
-            all_images_dirs.append(new_path)
-    assert all_images_dirs, f"No log directories was created in '{must_gather_tmpdir_all_images}'"
-    yield all_images_dirs
-    clean_up_collected_must_gather(
-        failed=(request.session.testsfailed - before_fail_count), target_path=must_gather_tmpdir_all_images
-    )
-
-
-@pytest.fixture(scope="module")
-def cnv_image_path_must_gather_all_images(collected_must_gather_all_images):
-    for path in collected_must_gather_all_images:
-        if "container-native-virtualization-cnv-must-gather" in path:
-            return path
-    raise FileNotFoundError("The path for cnv folder not found")
-
-
-@pytest.fixture()
-def must_gather_for_test(
-    cnv_must_gather_matrix__function__, collected_cluster_must_gather, cnv_image_path_must_gather_all_images
-):
-    if cnv_must_gather_matrix__function__ == "cnv-gather":
-        return collected_cluster_must_gather
-    else:
-        return cnv_image_path_must_gather_all_images

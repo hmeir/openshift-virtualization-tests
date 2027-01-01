@@ -3,7 +3,7 @@ import re
 import shlex
 from contextlib import contextmanager
 
-from ocp_resources.resource import Resource, ResourceEditor
+from ocp_resources.resource import Resource
 from pyhelper_utils.shell import run_ssh_commands
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
@@ -13,8 +13,6 @@ from utilities.constants import (
     TCP_TIMEOUT_30SEC,
     TIMEOUT_3MIN,
     TIMEOUT_5SEC,
-    TIMEOUT_10MIN,
-    TIMEOUT_30MIN,
 )
 from utilities.hco import (
     is_hco_tainted,
@@ -23,7 +21,6 @@ from utilities.hco import (
 )
 from utilities.virt import (
     fetch_pid_from_linux_vm,
-    get_created_migration_job,
     migrate_vm_and_verify,
     start_and_fetch_processid_on_linux_vm,
     verify_vm_migrated,
@@ -48,7 +45,9 @@ class NodeMaintenanceException(Exception):
 def running_sleep_in_linux(vm):
     process = "sleep"
     kill_processes_by_name_linux(vm=vm, process_name=process, check_rc=False)
-    pid_orig = start_and_fetch_processid_on_linux_vm(vm=vm, process_name=process, args="1000", use_nohup=True)
+    pid_orig = start_and_fetch_processid_on_linux_vm(
+        vm=vm, process_name=process, args="1000", use_nohup=True
+    )
     yield
     pid_after = fetch_pid_from_linux_vm(vm=vm, process_name=process)
     kill_processes_by_name_linux(vm=vm, process_name=process)
@@ -110,7 +109,9 @@ def migrate_and_verify_multi_vms(vm_list):
         except (AssertionError, TimeoutExpiredError):
             failed_migrations_list.append(vm.name)
 
-    assert not failed_migrations_list, f"Some VMs failed to migrate - {failed_migrations_list}"
+    assert (
+        not failed_migrations_list
+    ), f"Some VMs failed to migrate - {failed_migrations_list}"
 
 
 def get_stress_ng_pid(ssh_exec, windows=False):
@@ -145,7 +146,9 @@ def verify_wsl2_guest_running(vm, timeout=TIMEOUT_3MIN):
         LOGGER.info(guests_status)
         return re.search(r".*(Running).*\n", guests_status) is not None
 
-    sampler = TimeoutSampler(wait_timeout=timeout, sleep=TIMEOUT_5SEC, func=_get_wsl2_running_status)
+    sampler = TimeoutSampler(
+        wait_timeout=timeout, sleep=TIMEOUT_5SEC, func=_get_wsl2_running_status
+    )
     try:
         for sample in sampler:
             if sample:
@@ -160,7 +163,7 @@ def start_stress_on_vm(vm, stress_command):
     if "windows" in vm.name:
         verify_wsl2_guest_running(vm=vm)
         verify_wsl2_guest_works(vm=vm)
-        command = f"wsl nohup bash -c '{stress_command}'"
+        command = f"wsl nohup sh -c '{stress_command}'"
     else:
         command = stress_command
     run_ssh_commands(
@@ -168,37 +171,3 @@ def start_stress_on_vm(vm, stress_command):
         commands=shlex.split(command),
         tcp_timeout=TCP_TIMEOUT_30SEC,
     )
-
-
-def hotplug_resource_and_wait_hotplug_migration_finish(vm, client, sockets=None, memory_guest=None):
-    assert sockets or memory_guest, "No resource for update provided!!!"
-    assert not (sockets and memory_guest), "Hotpluging both cpu and memory at once is not supported!"
-
-    hotplug_resource(vm=vm, sockets=sockets, memory_guest=memory_guest)
-    vmim = get_created_migration_job(vm=vm, client=client)
-    wait_for_migration_finished(vm=vm, migration=vmim, timeout=TIMEOUT_30MIN if "windows" in vm.name else TIMEOUT_10MIN)
-
-    vmi_spec_domain = vm.vmi.instance.spec.domain
-    if sockets:
-        assert (
-            vmi_spec_domain.cpu.sockets == sockets
-        ), f"Hotplug CPU not added to VMI spec! VMI spec {vmi_spec_domain.cpu}"
-    if memory_guest:
-        assert (
-            vmi_spec_domain.memory.guest == memory_guest
-        ), f"Hotplug memory not added to VMI spec! VMI spec: {vmi_spec_domain.memory}"
-
-
-def hotplug_resource(vm, sockets=None, memory_guest=None):
-    patch = {
-        vm: {
-            "spec": {
-                "template": {
-                    "spec": {
-                        "domain": {"cpu": {"sockets": sockets}} if sockets else {"memory": {"guest": memory_guest}}
-                    }
-                }
-            }
-        }
-    }
-    ResourceEditor(patches=patch).update()

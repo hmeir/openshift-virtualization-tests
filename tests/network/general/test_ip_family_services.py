@@ -8,6 +8,7 @@ from ocp_resources.service import Service
 from utilities.constants import SSH_PORT_22
 from utilities.exceptions import MissingResourceException
 from utilities.infra import (
+    cluster_resource,
     run_virtctl_command,
 )
 from utilities.network import compose_cloud_init_data_dict
@@ -69,9 +70,11 @@ def running_vm_for_exposure(
     dual_stack_network_data,
 ):
     vm_name = "exposed-vm"
-    cloud_init_data = compose_cloud_init_data_dict(ipv6_network_data=dual_stack_network_data)
+    cloud_init_data = compose_cloud_init_data_dict(
+        ipv6_network_data=dual_stack_network_data
+    )
 
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=vm_name,
         body=fedora_vm_body(name=vm_name),
@@ -108,16 +111,25 @@ def virtctl_expose_service(
     dual_stack_cluster,
 ):
     ip_family_policy = request.param
-    if ip_family_policy == SERVICE_IP_FAMILY_POLICY_REQUIRE_DUAL_STACK and not dual_stack_cluster:
+    if (
+        ip_family_policy == SERVICE_IP_FAMILY_POLICY_REQUIRE_DUAL_STACK
+        and not dual_stack_cluster
+    ):
         pytest.skip(
             f"{SERVICE_IP_FAMILY_POLICY_REQUIRE_DUAL_STACK} service cannot be created in a non-dual-stack cluster."
         )
 
     svc_name = f"ssh-{ip_family_policy.lower()}-svc"
-    expose_command = basic_expose_command(resource_name=running_vm_for_exposure.name, svc_name=svc_name)
+    expose_command = basic_expose_command(
+        resource_name=running_vm_for_exposure.name, svc_name=svc_name
+    )
     expose_command += [f"--ip-family-policy={ip_family_policy}"]
-    res, output, err = run_virtctl_command(command=expose_command, namespace=running_vm_for_exposure.namespace)
-    assert res, f"virtctl {expose_command} failed with error: {err}\n\tmessage: {output}"
+    res, output, err = run_virtctl_command(
+        command=expose_command, namespace=running_vm_for_exposure.namespace
+    )
+    assert (
+        res
+    ), f"virtctl {expose_command} failed with error: {err}\n\tmessage: {output}"
 
     svc = find_svc(
         dyn_client=admin_client,
@@ -147,7 +159,8 @@ class TestServiceConfigurationViaManifest:
     ):
         assert (
             len(running_vm_for_exposure.custom_service.instance.spec.ipFamilies) == 1
-            and running_vm_for_exposure.custom_service.instance.spec.ipFamilies[0] == SINGLE_STACK_SERVICE_IP_FAMILY
+            and running_vm_for_exposure.custom_service.instance.spec.ipFamilies[0]
+            == SINGLE_STACK_SERVICE_IP_FAMILY
         ), "Wrong ipFamilies set in service"
 
     @pytest.mark.polarion("CNV-5831")
@@ -157,7 +170,8 @@ class TestServiceConfigurationViaManifest:
         default_ip_family_policy_service,
     ):
         assert (
-            running_vm_for_exposure.custom_service.instance.spec.ipFamilyPolicy == SERVICE_IP_FAMILY_POLICY_SINGLE_STACK
+            running_vm_for_exposure.custom_service.instance.spec.ipFamilyPolicy
+            == SERVICE_IP_FAMILY_POLICY_SINGLE_STACK
         ), "Service created with wrong default ipfamilyPolicy."
 
 

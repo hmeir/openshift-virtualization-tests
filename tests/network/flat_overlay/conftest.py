@@ -6,6 +6,7 @@ from kubernetes.dynamic.exceptions import ResourceNotFoundError
 from ocp_resources.multi_network_policy import MultiNetworkPolicy
 from ocp_resources.network import Network
 from ocp_resources.resource import ResourceEditor
+from ocp_utilities.infra import cluster_resource
 
 from tests.network.constants import IPV4_ADDRESS_SUBNET_PREFIX
 from tests.network.flat_overlay.constants import (
@@ -46,7 +47,9 @@ SPECIFIC_HOST_MASK = "32"
 
 @pytest.fixture(scope="module")
 def network_operator():
-    network_resource = Network(name=CLUSTER, api_group=Network.ApiGroup.OPERATOR_OPENSHIFT_IO)
+    network_resource = cluster_resource(Network)(
+        name=CLUSTER, api_group=Network.ApiGroup.OPERATOR_OPENSHIFT_IO
+    )
     if network_resource.exists:
         return network_resource
     raise ResourceNotFoundError("Network operator wasn't found in the cluster")
@@ -54,7 +57,9 @@ def network_operator():
 
 @pytest.fixture(scope="module")
 def enable_multi_network_policy_usage(network_operator):
-    with ResourceEditor(patches={network_operator: {"spec": {"useMultiNetworkPolicy": True}}}):
+    with ResourceEditor(
+        patches={network_operator: {"spec": {"useMultiNetworkPolicy": True}}}
+    ):
         wait_for_multi_network_policy_resources(deploy_mnp_crd=True)
         yield
     wait_for_multi_network_policy_resources(deploy_mnp_crd=False)
@@ -72,7 +77,9 @@ def flat_l2_port(
             65535,  # Pick a random port number from the private range.
         )
         if is_port_number_available(
-            workers_utility_pods=workers_utility_pods, worker_node1=worker_node1, port=flat_l2_port
+            workers_utility_pods=workers_utility_pods,
+            worker_node1=worker_node1,
+            port=flat_l2_port,
         ):
             return flat_l2_port
         else:
@@ -260,12 +267,16 @@ def vmb_jumbo_flat_l2(
 
 @pytest.fixture(scope="module")
 def flat_l2_jumbo_frame_packet_size(cluster_network_mtu):
-    return cluster_network_mtu - GENEVE_HEADER - UDP_HEADER - IPV4_HEADER - ETHERNET_HEADER
+    return (
+        cluster_network_mtu - GENEVE_HEADER - UDP_HEADER - IPV4_HEADER - ETHERNET_HEADER
+    )
 
 
 @pytest.fixture(scope="class")
 def vmc_flat_overlay_ip_address(vmc_flat_overlay, flat_overlay_vmc_vmd_nad):
-    return get_vmi_ip_v4_by_name(vm=vmc_flat_overlay, name=flat_overlay_vmc_vmd_nad.name)
+    return get_vmi_ip_v4_by_name(
+        vm=vmc_flat_overlay, name=flat_overlay_vmc_vmd_nad.name
+    )
 
 
 @pytest.fixture()
@@ -283,12 +294,16 @@ def migrated_vmc_flat_overlay(vmc_flat_overlay):
 
 @pytest.fixture(scope="class")
 def vmb_flat_overlay_ip_address(vmb_flat_overlay, flat_overlay_vma_vmb_nad):
-    return get_vmi_ip_v4_by_name(vm=vmb_flat_overlay, name=flat_overlay_vma_vmb_nad.name)
+    return get_vmi_ip_v4_by_name(
+        vm=vmb_flat_overlay, name=flat_overlay_vma_vmb_nad.name
+    )
 
 
 @pytest.fixture(scope="class")
 def vmd_flat_overlay_ip_address(vmd_flat_overlay, flat_overlay_vmc_vmd_nad):
-    return get_vmi_ip_v4_by_name(vm=vmd_flat_overlay, name=flat_overlay_vmc_vmd_nad.name)
+    return get_vmi_ip_v4_by_name(
+        vm=vmd_flat_overlay, name=flat_overlay_vmc_vmd_nad.name
+    )
 
 
 @pytest.fixture()
@@ -363,19 +378,34 @@ def vmc_domain_label(vmc_flat_overlay):
 
 @pytest.fixture(scope="class")
 def vmd_ingress_ip_block(flat_l2_port, vmd_flat_overlay_ip_address):
-    ingress = create_ip_block(ip_address=f"{vmd_flat_overlay_ip_address}/{SPECIFIC_HOST_MASK}")
+    ingress = create_ip_block(
+        ip_address=f"{vmd_flat_overlay_ip_address}/{SPECIFIC_HOST_MASK}"
+    )
     ingress[0]["ports"] = [{"protocol": "TCP", "port": flat_l2_port}]
     return ingress
 
 
 @pytest.fixture()
 def vmc_nc_connection_initialization(flat_l2_port, vmc_flat_overlay):
-    start_nc_response_on_vm(vm=vmc_flat_overlay, num_connections=CONNECTION_REQUESTS, flat_l2_port=flat_l2_port)
+    start_nc_response_on_vm(
+        vm=vmc_flat_overlay,
+        num_connections=CONNECTION_REQUESTS,
+        flat_l2_port=flat_l2_port,
+    )
 
 
 @pytest.fixture()
-def vmd_connection_response(flat_l2_port, vmd_flat_overlay, vmc_flat_overlay_ip_address, flat_overlay_vmc_vmd_nad):
+def vmd_connection_response(
+    flat_l2_port,
+    vmd_flat_overlay,
+    vmc_flat_overlay_ip_address,
+    flat_overlay_vmc_vmd_nad,
+):
     assert (
-        get_vm_connection_reply(source_vm=vmd_flat_overlay, dst_ip=vmc_flat_overlay_ip_address, port=flat_l2_port)
+        get_vm_connection_reply(
+            source_vm=vmd_flat_overlay,
+            dst_ip=vmc_flat_overlay_ip_address,
+            port=flat_l2_port,
+        )
         == f"{HTTP_SUCCESS_RESPONSE_STR}-1"
     )

@@ -7,6 +7,7 @@ import shlex
 import pytest
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.storage_profile import StorageProfile
+from ocp_utilities.infra import cluster_resource
 
 from tests.os_params import WINDOWS_LATEST, WINDOWS_LATEST_LABELS
 from utilities.constants import HOTPLUG_DISK_SERIAL
@@ -31,12 +32,20 @@ pytestmark = pytest.mark.post_upgrade
 
 
 def is_dv_migratable(dv):
-    return StorageProfile(dv.storage_class).claim_property_sets[0].get("accessModes")[0] == DataVolume.AccessMode.RWX
+    return (
+        cluster_resource(StorageProfile)(dv.storage_class)
+        .claim_property_sets[0]
+        .get("accessModes")[0]
+        == DataVolume.AccessMode.RWX
+    )
 
 
 @pytest.fixture(scope="class")
 def hotplug_volume_windows_scope_class(
-    request, namespace, vm_instance_from_template_multi_storage_scope_class, blank_disk_dv_multi_storage_scope_class
+    request,
+    namespace,
+    vm_instance_from_template_multi_storage_scope_class,
+    blank_disk_dv_multi_storage_scope_class,
 ):
     with virtctl_volume(
         action="add",
@@ -67,7 +76,9 @@ def vm_instance_from_template_multi_storage_scope_class(
         unprivileged_client=unprivileged_client,
         namespace=namespace,
         existing_data_volume=data_volume_multi_storage_scope_class,
-        vm_cpu_model=cpu_for_migration if request.param.get("set_vm_common_cpu") else None,
+        vm_cpu_model=cpu_for_migration
+        if request.param.get("set_vm_common_cpu")
+        else None,
     ) as vm:
         yield vm
 
@@ -100,7 +111,10 @@ def data_volume_multi_storage_scope_class(
 
 @pytest.fixture(scope="class")
 def hotplug_volume_scope_class(
-    request, namespace, fedora_vm_for_hotplug_scope_class, blank_disk_dv_multi_storage_scope_class
+    request,
+    namespace,
+    fedora_vm_for_hotplug_scope_class,
+    blank_disk_dv_multi_storage_scope_class,
 ):
     with virtctl_volume(
         action="add",
@@ -120,9 +134,11 @@ def param_substring_scope_class(storage_class_name_scope_class):
 
 
 @pytest.fixture(scope="class")
-def fedora_vm_for_hotplug_scope_class(namespace, param_substring_scope_class, cpu_for_migration):
+def fedora_vm_for_hotplug_scope_class(
+    namespace, param_substring_scope_class, cpu_for_migration
+):
     name = f"fedora-hotplug-{param_substring_scope_class}"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
         body=fedora_vm_body(name=name),
@@ -138,7 +154,9 @@ def storage_class_name_scope_class(storage_class_matrix__class__):
 
 
 @pytest.fixture(scope="class")
-def blank_disk_dv_multi_storage_scope_class(namespace, param_substring_scope_class, storage_class_name_scope_class):
+def blank_disk_dv_multi_storage_scope_class(
+    namespace, param_substring_scope_class, storage_class_name_scope_class
+):
     with create_dv(
         source="blank",
         dv_name=f"blank-dv-{param_substring_scope_class}",
@@ -180,7 +198,9 @@ class TestHotPlugWithSerial:
         hotplug_volume_scope_class,
     ):
         if is_dv_migratable(dv=blank_disk_dv_multi_storage_scope_class):
-            migrate_vm_and_verify(vm=fedora_vm_for_hotplug_scope_class, check_ssh_connectivity=True)
+            migrate_vm_and_verify(
+                vm=fedora_vm_for_hotplug_scope_class, check_ssh_connectivity=True
+            )
 
 
 @pytest.mark.parametrize(
@@ -202,7 +222,9 @@ class TestHotPlugWithPersist:
         hotplug_volume_scope_class,
     ):
         wait_for_vm_volume_ready(vm=fedora_vm_for_hotplug_scope_class)
-        assert_hotplugvolume_nonexist_optional_restart(vm=fedora_vm_for_hotplug_scope_class, restart=True)
+        assert_hotplugvolume_nonexist_optional_restart(
+            vm=fedora_vm_for_hotplug_scope_class, restart=True
+        )
 
     @pytest.mark.polarion("CNV-11390")
     @pytest.mark.dependency(depends=["test_hotplug_volume_with_persist"])
@@ -213,7 +235,9 @@ class TestHotPlugWithPersist:
         hotplug_volume_scope_class,
     ):
         if is_dv_migratable(dv=blank_disk_dv_multi_storage_scope_class):
-            migrate_vm_and_verify(vm=fedora_vm_for_hotplug_scope_class, check_ssh_connectivity=True)
+            migrate_vm_and_verify(
+                vm=fedora_vm_for_hotplug_scope_class, check_ssh_connectivity=True
+            )
 
 
 @pytest.mark.parametrize(
@@ -236,7 +260,9 @@ class TestHotPlugWithSerialPersist:
     ):
         wait_for_vm_volume_ready(vm=fedora_vm_for_hotplug_scope_class)
         assert_disk_serial(vm=fedora_vm_for_hotplug_scope_class)
-        assert_hotplugvolume_nonexist_optional_restart(vm=fedora_vm_for_hotplug_scope_class, restart=True)
+        assert_hotplugvolume_nonexist_optional_restart(
+            vm=fedora_vm_for_hotplug_scope_class, restart=True
+        )
 
     @pytest.mark.polarion("CNV-6425b")
     @pytest.mark.dependency(depends=["test_hotplug_volume_with_persist"])
@@ -247,7 +273,9 @@ class TestHotPlugWithSerialPersist:
         hotplug_volume_scope_class,
     ):
         if is_dv_migratable(dv=blank_disk_dv_multi_storage_scope_class):
-            migrate_vm_and_verify(vm=fedora_vm_for_hotplug_scope_class, check_ssh_connectivity=True)
+            migrate_vm_and_verify(
+                vm=fedora_vm_for_hotplug_scope_class, check_ssh_connectivity=True
+            )
 
 
 @pytest.mark.parametrize(

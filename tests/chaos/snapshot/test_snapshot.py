@@ -2,6 +2,7 @@ import pytest
 from ocp_resources.daemonset import DaemonSet
 from ocp_resources.deployment import Deployment
 from ocp_resources.virtual_machine_restore import VirtualMachineRestore
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import py_config
 
 from utilities.constants import TIMEOUT_5MIN, TIMEOUT_5SEC, NamespacesNames
@@ -99,7 +100,7 @@ def test_pod_delete_snapshot(
     """
     chaos_vm_rhel9_for_snapshot.stop(wait=True)
     for idx, snapshot in enumerate(chaos_online_snapshots):
-        with VirtualMachineRestore(
+        with cluster_resource(VirtualMachineRestore)(
             name=f"restore-snapshot-{idx}",
             namespace=chaos_vm_rhel9_for_snapshot.namespace,
             vm_name=chaos_vm_rhel9_for_snapshot.name,

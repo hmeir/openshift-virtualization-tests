@@ -8,35 +8,29 @@ import pytest
 from ocp_resources.configmap import ConfigMap
 from ocp_resources.secret import Secret
 from ocp_resources.virtual_machine import VirtualMachine
-from ocp_resources.virtual_machine_cluster_instance_types import (
-    VirtualMachineClusterInstancetype,
-)
-from ocp_resources.virtual_machine_cluster_preferences import (
-    VirtualMachineClusterPreference,
-)
 from ocp_resources.virtual_machine_export import VirtualMachineExport
 from ocp_resources.virtual_machine_snapshot import VirtualMachineSnapshot
+from ocp_utilities.infra import cluster_resource
 
-from tests.storage.vm_export.constants import VM_EXPORT_TEST_FILE_CONTENT, VM_EXPORT_TEST_FILE_NAME
 from tests.storage.vm_export.utils import get_manifest_from_vmexport, get_manifest_url
-from utilities.constants import OS_FLAVOR_RHEL, RHEL10_PREFERENCE, U1_SMALL
+from utilities.constants import OS_FLAVOR_CIRROS
 from utilities.infra import create_ns
-from utilities.storage import data_volume_template_with_source_ref_dict, write_file_via_ssh
-from utilities.virt import VirtualMachineForTests, running_vm
+from utilities.virt import VirtualMachineForTests
 
 
 @pytest.fixture()
 def vmexport_from_vmsnapshot(
     unprivileged_client,
-    rhel_vm_snapshot_with_content,
+    cirros_snapshots_with_content,
 ):
-    with VirtualMachineExport(
+    snapshot = cirros_snapshots_with_content[0]
+    with cluster_resource(VirtualMachineExport)(
         name="vmexport-from-snapshot",
-        namespace=rhel_vm_snapshot_with_content.namespace,
+        namespace=snapshot.namespace,
         client=unprivileged_client,
         source_api_group=VirtualMachineSnapshot.api_group,
         source_kind=VirtualMachineExport.SourceKind.VM_SNAPSHOT,
-        source_name=rhel_vm_snapshot_with_content.name,
+        source_name=snapshot.name,
     ) as vmexport:
         vmexport.wait_for_status(status=VirtualMachineExport.Status.READY)
         yield vmexport
@@ -50,7 +44,9 @@ def vmexport_from_vmsnapshot_external_links(vmexport_from_vmsnapshot):
 @pytest.fixture()
 def token_for_vmexport_from_vmsnapshot(vmexport_from_vmsnapshot):
     secret_name = f"export-token-{vmexport_from_vmsnapshot.name}"
-    secret_object = Secret(name=secret_name, namespace=vmexport_from_vmsnapshot.namespace)
+    secret_object = cluster_resource(Secret)(
+        name=secret_name, namespace=vmexport_from_vmsnapshot.namespace
+    )
     assert secret_object.exists, f"Secret: '{secret_name}' not found"
     token_data = secret_object.instance.get("data", {}).get("token")
     assert token_data, f"No token in Secret {secret_name}"
@@ -58,7 +54,9 @@ def token_for_vmexport_from_vmsnapshot(vmexport_from_vmsnapshot):
 
 
 @pytest.fixture()
-def vmexport_external_cert_file(tmpdir, vmexport_from_vmsnapshot, vmexport_from_vmsnapshot_external_links):
+def vmexport_external_cert_file(
+    tmpdir, vmexport_from_vmsnapshot, vmexport_from_vmsnapshot_external_links
+):
     ca_cert_path = f"{tmpdir}/cacert.crt"
     cert = vmexport_from_vmsnapshot_external_links.get("cert")
     assert cert, f"External cert in vmexport {vmexport_from_vmsnapshot.name} not found"
@@ -85,7 +83,9 @@ def secret_headers_for_vmexport_from_vmsnapshot(
         token=token_for_vmexport_from_vmsnapshot,
         kind=Secret.kind,
     )
-    with Secret(yaml_file=secret_yaml_file, namespace=namespace_vmexport_target.name):
+    with cluster_resource(Secret)(
+        yaml_file=secret_yaml_file, namespace=namespace_vmexport_target.name
+    ):
         yield
 
 
@@ -115,7 +115,9 @@ def configmap_with_vmexport_external_cert_vmsnapshot(
         token=token_for_vmexport_from_vmsnapshot,
         kind=ConfigMap.kind,
     )
-    with ConfigMap(yaml_file=configmap_yaml_file, namespace=namespace_vmexport_target.name) as router_cert_configmap:
+    with cluster_resource(ConfigMap)(
+        yaml_file=configmap_yaml_file, namespace=namespace_vmexport_target.name
+    ) as router_cert_configmap:
         yield router_cert_configmap
 
 
@@ -135,54 +137,10 @@ def vm_from_vmexport(
         kind=VirtualMachine.kind,
         namespace_vmexport_target=namespace_vmexport_target.name,
     )
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name="target-vm",
         namespace=namespace_vmexport_target.name,
-        os_flavor=OS_FLAVOR_RHEL,
+        os_flavor=OS_FLAVOR_CIRROS,
         yaml_file=vm_yaml_file,
     ) as target_vm:
         yield target_vm
-
-
-@pytest.fixture()
-def rhel_vm_for_snapshot_with_content(
-    unprivileged_client,
-    namespace,
-    rhel10_data_source_scope_session,
-    snapshot_storage_class_name_scope_module,
-):
-    dv_template = data_volume_template_with_source_ref_dict(
-        data_source=rhel10_data_source_scope_session,
-        storage_class=snapshot_storage_class_name_scope_module,
-    )
-
-    # Increase the size due to issue CNV-61057, since the fix will not be backported to 4.16 and earlier
-    dv_template["spec"]["storage"]["resources"]["requests"]["storage"] = "34359738368"
-
-    with VirtualMachineForTests(
-        name="rhel-vm-for-snapshot",
-        namespace=namespace.name,
-        client=unprivileged_client,
-        os_flavor=OS_FLAVOR_RHEL,
-        vm_instance_type=VirtualMachineClusterInstancetype(name=U1_SMALL),
-        vm_preference=VirtualMachineClusterPreference(name=RHEL10_PREFERENCE),
-        data_volume_template=dv_template,
-    ) as vm:
-        running_vm(vm=vm)
-        write_file_via_ssh(vm=vm, filename=VM_EXPORT_TEST_FILE_NAME, content=VM_EXPORT_TEST_FILE_CONTENT)
-        yield vm
-
-
-@pytest.fixture()
-def rhel_vm_snapshot_with_content(
-    unprivileged_client,
-    rhel_vm_for_snapshot_with_content,
-):
-    with VirtualMachineSnapshot(
-        name=f"snapshot-{rhel_vm_for_snapshot_with_content.name}",
-        namespace=rhel_vm_for_snapshot_with_content.namespace,
-        vm_name=rhel_vm_for_snapshot_with_content.name,
-        client=unprivileged_client,
-    ) as vm_snapshot:
-        vm_snapshot.wait_snapshot_done()
-        yield vm_snapshot

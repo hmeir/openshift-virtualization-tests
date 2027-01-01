@@ -12,6 +12,7 @@ from ocp_resources.pipelineruns import PipelineRun
 from ocp_resources.resource import Resource
 from ocp_resources.ssp import SSP
 from ocp_resources.virtual_machine import VirtualMachine
+from ocp_utilities.infra import cluster_resource
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from utilities.constants import (
@@ -92,12 +93,19 @@ def enabled_feature_gate_tekton_custom_ns(
             for sample in TimeoutSampler(
                 wait_timeout=TIMEOUT_20SEC,
                 sleep=TIMEOUT_5SEC,
-                func=lambda: [pipelines.name for pipelines in Pipeline.get(namespace=custom_pipeline_namespace.name)],
+                func=lambda: [
+                    pipelines.name
+                    for pipelines in cluster_resource(Pipeline).get(
+                        namespace=custom_pipeline_namespace.name
+                    )
+                ],
             ):
                 if len(sample) == len(AVAILABLE_PIPELINEREF):
                     return sample
         except TimeoutExpiredError:
-            LOGGER.error(f"Expected pipelines: {AVAILABLE_PIPELINEREF} doesn't match actual pipelines {sample}")
+            LOGGER.error(
+                f"Expected pipelines: {AVAILABLE_PIPELINEREF} doesn't match actual pipelines {sample}"
+            )
             raise
 
     with ResourceEditorValidateHCOReconcile(
@@ -159,7 +167,7 @@ def pipelinerun_from_pipeline_template(
     supported_pipelineref,
     params_pipelinerun,
 ):
-    with PipelineRun(
+    with cluster_resource(PipelineRun)(
         name=f"{supported_pipelineref}-{pipeline_dv_name.split('win')[1]}-test",
         namespace=custom_pipeline_namespace.name,
         client=admin_client,
@@ -194,7 +202,9 @@ def final_status_pipelinerun(pipelinerun_from_pipeline_template):
         for sample in TimeoutSampler(
             wait_timeout=TIMEOUT_30MIN,
             sleep=TIMEOUT_30SEC,
-            func=lambda: pipelinerun_from_pipeline_template.instance.status.conditions[0],
+            func=lambda: pipelinerun_from_pipeline_template.instance.status.conditions[
+                0
+            ],
         ):
             if sample and sample["status"] != Resource.Condition.Status.UNKNOWN:
                 # There are 3 conditions.status possible : Unknown, False, True.
@@ -213,7 +223,9 @@ def final_status_pipelinerun(pipelinerun_from_pipeline_template):
 @pytest.mark.polarion("CNV-9562")
 @pytest.mark.dependency(name="test_tekton_feature_gate_enablement")
 def test_tekton_feature_gate_enablement(enabled_feature_gate_tekton_custom_ns):
-    assert sorted(enabled_feature_gate_tekton_custom_ns) == sorted(AVAILABLE_PIPELINEREF), (
+    assert sorted(enabled_feature_gate_tekton_custom_ns) == sorted(
+        AVAILABLE_PIPELINEREF
+    ), (
         f"All the expected tekton pipelines {AVAILABLE_PIPELINEREF} "
         f"are not available in {enabled_feature_gate_tekton_custom_ns}"
     )

@@ -5,6 +5,7 @@ Check VM with Service Account
 import pytest
 from kubernetes.client.rest import ApiException
 from ocp_resources.service_account import ServiceAccount
+from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
@@ -14,14 +15,16 @@ pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 
 @pytest.fixture(scope="module")
 def service_account(namespace):
-    with ServiceAccount(name="sa-test", namespace=namespace.name) as sa:
+    with cluster_resource(ServiceAccount)(
+        name="sa-test", namespace=namespace.name
+    ) as sa:
         yield sa
 
 
 @pytest.fixture()
 def service_account_vm(namespace, service_account, unprivileged_client):
     name = "service-account-vm"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
         service_accounts=[service_account.name],
@@ -53,7 +56,9 @@ def test_vm_with_specified_service_account(service_account_vm):
             ["sudo", "cat", "/mnt/namespace"],
         ],
     )
-    assert output[1] == vm_namespace, f"Wrong ServiceAccount attachment, VM: {vm_namespace}, OS: {output[1]}"
+    assert (
+        output[1] == vm_namespace
+    ), f"Wrong ServiceAccount attachment, VM: {vm_namespace}, OS: {output[1]}"
 
 
 @pytest.mark.polarion("CNV-1001")
@@ -63,7 +68,7 @@ def test_vm_with_2_service_accounts(namespace):
     """
     name = "vm-with-2-sa"
     with pytest.raises(ApiException, match=r".* must have max one serviceAccount .*"):
-        with VirtualMachineForTests(
+        with cluster_resource(VirtualMachineForTests)(
             name=name,
             namespace=namespace.name,
             service_accounts=["sa-1", "sa-2"],

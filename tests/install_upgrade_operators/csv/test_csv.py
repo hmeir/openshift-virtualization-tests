@@ -43,7 +43,10 @@ def test_csv_links(csv_scope_session):
     """
     # links is a list of dicts, with keys of "name" and "url"
     # translate the links list to a single name:url dict
-    csv_link_map = {link_dict.get("name"): link_dict.get("url") for link_dict in csv_scope_session.instance.spec.links}
+    csv_link_map = {
+        link_dict.get("name"): link_dict.get("url")
+        for link_dict in csv_scope_session.instance.spec.links
+    }
     # check that the links list contains all the required name:url pairs
     assert EXPECTED_LINK_MAP == csv_link_map
     # check that there are no duplication in links list

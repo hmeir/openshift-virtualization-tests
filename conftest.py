@@ -4,33 +4,56 @@
 Pytest conftest file for CNV tests
 """
 
-import datetime
 import logging
 import os
 import os.path
 import pathlib
 import re
 import shutil
-import traceback
 
 import pytest
 import shortuuid
-from kubernetes.dynamic.exceptions import ConflictError
+from ocp_resources.datavolume import DataVolume
+from ocp_resources.namespace import Namespace
+from ocp_resources.network_attachment_definition import NetworkAttachmentDefinition
+from ocp_resources.node import Node
+from ocp_resources.node_network_configuration_enactment import (
+    NodeNetworkConfigurationEnactment,
+)
+from ocp_resources.node_network_configuration_policy import (
+    NodeNetworkConfigurationPolicy,
+)
+from ocp_resources.node_network_state import NodeNetworkState
+from ocp_resources.persistent_volume import PersistentVolume
+from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
+from ocp_resources.pod import Pod
+from ocp_resources.pod_disruption_budget import PodDisruptionBudget
 from ocp_resources.resource import get_client
+from ocp_resources.service import Service
 from ocp_resources.storage_class import StorageClass
-from packaging.version import Version
+from ocp_resources.virtual_machine import VirtualMachine
+from ocp_resources.virtual_machine_instance import VirtualMachineInstance
+from ocp_resources.virtual_machine_instance_migration import (
+    VirtualMachineInstanceMigration,
+)
+from ocp_resources.virtual_machine_restore import VirtualMachineRestore
+from ocp_resources.virtual_machine_snapshot import VirtualMachineSnapshot
+from ocp_resources.volume_snapshot import VolumeSnapshot
+from ocp_resources.volume_snapshot_class import VolumeSnapshotClass
+from ocp_utilities.infra import cluster_resource
+from ocp_wrapper_data_collector.data_collector import (
+    collect_pods_data,
+    collect_resources_yaml_instance,
+)
 from pytest_testconfig import config as py_config
 
 import utilities.infra
-from utilities.constants import QUARANTINED, TIMEOUT_1MIN, TIMEOUT_5MIN, StorageClassNames
+from utilities.constants import QUARANTINED, StorageClassNames
 from utilities.data_collector import (
-    collect_default_cnv_must_gather_with_vm_gather,
-    get_data_collector_dir,
-    set_data_collector_directory,
+    get_data_collector_dict,
+    set_collector_directory,
     set_data_collector_values,
 )
-from utilities.database import Database
-from utilities.exceptions import MissingEnvironmentVariableError, StorageSanityError
 from utilities.logger import setup_logging
 from utilities.pytest_utils import (
     config_default_storage_class,
@@ -73,7 +96,26 @@ TEAM_MARKERS = {
     "data_protection": ["data_protection", "deprecated_api"],
 }
 
-MUST_GATHER_IGNORE_EXCEPTION_LIST = [MissingEnvironmentVariableError, StorageSanityError, ConflictError]
+RESOURCES_TO_COLLECT_INFO = [
+    DataVolume,
+    PersistentVolume,
+    PersistentVolumeClaim,
+    VirtualMachine,
+    VirtualMachineInstance,
+    VirtualMachineInstanceMigration,
+    VirtualMachineSnapshot,
+    VirtualMachineRestore,
+    VolumeSnapshot,
+    VolumeSnapshotClass,
+    NetworkAttachmentDefinition,
+    NodeNetworkConfigurationPolicy,
+    NodeNetworkState,
+    Service,
+    Namespace,
+    NodeNetworkConfigurationEnactment,
+    PodDisruptionBudget,
+    Node,
+]
 
 
 def pytest_addoption(parser):
@@ -89,13 +131,13 @@ def pytest_addoption(parser):
     session_group = parser.getgroup(name="Session")
     # Upgrade addoption
     install_upgrade_group.addoption(
-        "--upgrade",
-        choices=["cnv", "ocp", "eus"],
-        help="Run OCP or CNV or EUS upgrade tests",
+        "--upgrade", choices=["cnv", "ocp"], help="Run OCP or CNV upgrade tests"
     )
 
     # CNV upgrade options
-    install_upgrade_group.addoption("--cnv-version", help="CNV version to install or upgrade to")
+    install_upgrade_group.addoption(
+        "--cnv-version", help="CNV version to install or upgrade to"
+    )
     install_upgrade_group.addoption("--cnv-image", help="Path to CNV index-image")
     install_upgrade_group.addoption(
         "--cnv-source",
@@ -115,11 +157,6 @@ def pytest_addoption(parser):
         "--ocp-image",
         help="OCP image to upgrade to. Images can be found under "
         "https://openshift-release.apps.ci.l2s4.p1.openshiftapps.com/",
-    )
-    # EUS Upgrade options
-    install_upgrade_group.addoption(
-        "--eus-ocp-images",
-        help="Comma-separated OCP images to use for EUS-to-EUS upgrade.",
     )
     install_upgrade_group.addoption(
         "--upgrade-skip-default-sc-setup",
@@ -200,7 +237,11 @@ def pytest_addoption(parser):
     # Log collector group
     data_collector_group.addoption(
         "--data-collector",
-        help="If must-gather/alert data should be collected on failure.",
+        help="pass YAML file path to enable data collector to capture additional logs and resources",
+    )
+    data_collector_group.addoption(
+        "--data-collector-failed-tests",
+        help="Enable data collector to capture additional logs and resources for failed tests",
         action="store_true",
     )
     data_collector_group.addoption(
@@ -243,48 +284,69 @@ def pytest_cmdline_main(config):
     # Make pytest tmp dir unique for current session
     config.option.basetemp = f"{config.option.basetemp}-{config.option.session_id}"
 
-    upgrade_option = config.getoption("upgrade")
-    if upgrade_option == "ocp" and not config.getoption("ocp_image"):
+    deprecation_tests_dir_path = "tests/deprecated_api"
+    if (
+        not (
+            config.getoption("--skip-deprecated-api-test")
+            or config.getoption("--install")
+        )
+        and getattr(config, "args", None)
+        and not any([deprecation_tests_dir_path in arg for arg in config.args])
+    ):
+        # test_deprecation_audit_logs should always run regardless the path that passed to pytest.
+        config.args.append(
+            os.path.join(deprecation_tests_dir_path, "test_deprecation_audit_logs.py")
+        )
+
+    if config.getoption("upgrade") == "ocp" and not config.getoption("ocp_image"):
         raise ValueError("Running with --upgrade ocp: Missing --ocp-image")
 
-    if upgrade_option in ("cnv", "eus"):
+    if config.getoption("upgrade") == "cnv":
         if not config.getoption("cnv_version"):
             raise ValueError("Missing --cnv-version")
         if not config.getoption("cnv_image"):
-            if upgrade_option == "eus" or config.getoption("cnv_source") != "production":
+            if config.getoption("cnv_source") != "production":
                 raise ValueError("Missing --cnv-image")
-
-    if upgrade_option == "eus" and not config.option.collectonly:
-        cnv_version = config.getoption("cnv_version")
-        if Version(version=cnv_version).minor % 2:
-            raise ValueError(f"EUS target version {cnv_version} must have an even minor version")
-        eus_ocp_images = config.getoption("eus_ocp_images")
-        if not (eus_ocp_images and len(eus_ocp_images.split(",")) == 2):
-            raise ValueError(
-                f"Two OCP images are needed for EUS-to-EUS upgrade with --eus-ocp-images."
-                f" Provided images: {eus_ocp_images}"
-            )
 
     # Default value is set as this value is used to set test name in
     # tests.upgrade_params.UPGRADE_TEST_DEPENDENCY_NODE_ID which is needed for pytest dependency marker
-    py_config["upgraded_product"] = upgrade_option or "cnv"
+    py_config["upgraded_product"] = config.getoption("--upgrade") or "cnv"
     py_config["cnv_source"] = config.getoption("--cnv-source")
     py_config["cnv_subscription_channel"] = config.getoption("--cnv-channel")
 
     # [rhel|fedora|windows|centos]-os-matrix and latest-[rhel|fedora|windows|centos] are mutually exclusive
-    rhel_os_violation = config.getoption("rhel_os_matrix") and config.getoption("latest_rhel")
-    windows_os_violation = config.getoption("windows_os_matrix") and config.getoption("latest_windows")
-    fedora_os_violation = config.getoption("fedora_os_matrix") and config.getoption("latest_fedora")
-    centos_os_violation = config.getoption("centos_os_matrix") and config.getoption("latest_centos")
-    if rhel_os_violation or windows_os_violation or fedora_os_violation or centos_os_violation:
+    rhel_os_violation = config.getoption("rhel_os_matrix") and config.getoption(
+        "latest_rhel"
+    )
+    windows_os_violation = config.getoption("windows_os_matrix") and config.getoption(
+        "latest_windows"
+    )
+    fedora_os_violation = config.getoption("fedora_os_matrix") and config.getoption(
+        "latest_fedora"
+    )
+    centos_os_violation = config.getoption("centos_os_matrix") and config.getoption(
+        "latest_centos"
+    )
+    if (
+        rhel_os_violation
+        or windows_os_violation
+        or fedora_os_violation
+        or centos_os_violation
+    ):
         raise ValueError("os matrix and latest os options are mutually exclusive.")
 
-    if upgrade_option == "cnv" and config.getoption("cnv_source") and not config.getoption("cnv_version"):
+    if (
+        config.getoption("upgrade") == "cnv"
+        and config.getoption("cnv_source")
+        and not config.getoption("cnv_version")
+    ):
         raise ValueError("Running with --cnv-source: Missing --cnv-version")
 
 
 def add_polarion_parameters_to_user_properties(item, matrix_name):
-    values = re.findall("(#.*?#)", item.name)  # Extract all substrings enclosed in '#' from item.name
+    values = re.findall(
+        "(#.*?#)", item.name
+    )  # Extract all substrings enclosed in '#' from item.name
     for value in values:
         value = value.strip("#")
         for param in py_config[matrix_name]:
@@ -292,7 +354,12 @@ def add_polarion_parameters_to_user_properties(item, matrix_name):
                 param = [*param][0]
 
             if value == param:
-                item.user_properties.append((f"polarion-parameter-{matrix_name}", value))
+                item.user_properties.append(
+                    (
+                        f"polarion-parameter-{matrix_name}",
+                        value,
+                    )
+                )
 
 
 def add_test_id_markers(item, marker_name):
@@ -322,7 +389,6 @@ def filter_upgrade_tests(items, config):
             upgrade_tests.append(item)
         else:
             non_upgrade_tests.append(item)
-
     if config.getoption("--upgrade"):
         # If performing OCP upgrade, remove tests marked with pytest.mark.cnv_upgrade.
         # If performing CNV upgrade, remove test marked with pytest.mark.ocp_upgrade,
@@ -341,69 +407,38 @@ def filter_upgrade_tests(items, config):
 def remove_upgrade_tests_based_on_config(cnv_source, upgrade_tests):
     """
     Filter the correct upgrade tests to execute based on config, since only one lane can be chosen.
-
     Args:
         cnv_source(str): cnv source option.
         upgrade_tests(list): list of upgrade tests.
-
     Returns:
         tuple: (keep - list of tests to execute, discard - list of tests to discard)
     """
-    ocp_upgrade_test = None
-    cnv_upgrade_test_with_prod_src = None
-    cnv_upgrade_test_no_prod_src = None
-    eus_upgrade_test = None
+    (
+        ocp_upgrade_test,
+        cnv_upgrade_test_with_prod_src,
+        cnv_upgrade_test_no_prod_src,
+    ) = (None, None, None)
     cnv_upgrade_tests = []
-
     for test in upgrade_tests:
         if "ocp_upgrade" in test.keywords:
             ocp_upgrade_test = test
-        elif "eus_upgrade" in test.keywords:
-            eus_upgrade_test = test
         elif "cnv_upgrade" in test.keywords:
             cnv_upgrade_tests.append(test)
             if "production_source" in test.name:
                 cnv_upgrade_test_with_prod_src = test
             else:
                 cnv_upgrade_test_no_prod_src = test
-
     if py_config["upgraded_product"] == "cnv":
         discard = [
-            cnv_upgrade_test_no_prod_src if cnv_source == "production" else cnv_upgrade_test_with_prod_src,
+            cnv_upgrade_test_no_prod_src
+            if cnv_source == "production"
+            else cnv_upgrade_test_with_prod_src,
             ocp_upgrade_test,
-            eus_upgrade_test,
         ]
-    elif py_config["upgraded_product"] == "ocp":
-        discard = [*cnv_upgrade_tests, eus_upgrade_test]
     else:
-        discard = [*cnv_upgrade_tests, ocp_upgrade_test]
-
+        discard = cnv_upgrade_tests
     keep = [test for test in upgrade_tests if test not in discard]
     return keep, discard
-
-
-def filter_deprecated_api_tests(items, config):
-    # filter out deprecated api tests, if explicitly asked or if running upgrade/install tests
-    items_to_return = []
-    if config.getoption("--skip-deprecated-api-test") or config.getoption("--install") or config.getoption("--upgrade"):
-        deprecated_api_tests = []
-        for item in items:
-            if "deprecated_api" in item.keywords:
-                deprecated_api_tests.append(item)
-            else:
-                items_to_return.append(item)
-
-        config.hook.pytest_deselected(items=deprecated_api_tests)
-        return items_to_return
-    return items
-
-
-def pytest_configure(config):
-    # test_deprecation_audit_logs should always run regardless the path that passed to pytest.
-    deprecation_tests_dir_path = "tests/deprecated_api"
-    file_or_dir = config.option.file_or_dir
-    if file_or_dir and deprecation_tests_dir_path not in file_or_dir and file_or_dir != ["tests"]:
-        config.option.file_or_dir.append(deprecation_tests_dir_path)
 
 
 def pytest_collection_modifyitems(session, config, items):
@@ -425,19 +460,30 @@ def pytest_collection_modifyitems(session, config, items):
         items (list): A list of pytest.Item objects representing the tests.
     """
     scope_match = re.compile(r"__(module|class|function)__$")
+
     for item in items:
-        for fixture_name in [fixture_name for fixture_name in item.fixturenames if "_matrix" in fixture_name]:
+        for fixture_name in [
+            fixture_name
+            for fixture_name in item.fixturenames
+            if "_matrix" in fixture_name
+        ]:
             _matrix_name = scope_match.sub("", fixture_name)
             # In case we got dynamic matrix (see get_matrix_params() in infra.py)
             matrix_name = get_base_matrix_name(matrix_name=_matrix_name)
 
             if _matrix_name != matrix_name:
-                matrix_params = get_matrix_params(pytest_config=config, matrix_name=_matrix_name)
+                matrix_params = get_matrix_params(
+                    pytest_config=config, matrix_name=_matrix_name
+                )
                 if not matrix_params:
-                    skip = pytest.mark.skip(reason=f"Dynamic matrix {_matrix_name} returned empty list")
+                    skip = pytest.mark.skip(
+                        reason=f"Dynamic matrix {_matrix_name} returned empty list"
+                    )
                     item.add_marker(marker=skip)
 
-            add_polarion_parameters_to_user_properties(item=item, matrix_name=matrix_name)
+            add_polarion_parameters_to_user_properties(
+                item=item, matrix_name=matrix_name
+            )
 
         add_test_id_markers(item=item, marker_name="polarion")
         add_test_id_markers(item=item, marker_name="jira")
@@ -457,9 +503,9 @@ def pytest_collection_modifyitems(session, config, items):
 
     #  Collect only 'upgrade' tests when running pytest with --upgrade
     keep, discard = filter_upgrade_tests(items=items, config=config)
+
     items[:] = keep
     config.hook.pytest_deselected(items=discard)
-    items[:] = filter_deprecated_api_tests(items=items, config=config)
 
 
 def pytest_report_teststatus(report, config):
@@ -475,7 +521,9 @@ def pytest_report_teststatus(report, config):
 
     elif report.failed:
         if when != call_str:
-            BASIC_LOGGER.info(f"\nTEST: {test_name} [{when}] STATUS: \033[0;31mERROR\033[0m")
+            BASIC_LOGGER.info(
+                f"\nTEST: {test_name} [{when}] STATUS: \033[0;31mERROR\033[0m"
+            )
         else:
             BASIC_LOGGER.info(f"\nTEST: {test_name} STATUS: \033[0;31mFAILED\033[0m")
 
@@ -497,18 +545,6 @@ def pytest_runtest_setup(item):
     """
     Use incremental
     """
-    # set the data collector directory irrespective of --data-collector. This is to enable collecting pexcpect logs
-    set_data_collector_directory(item=item, directory_path=get_data_collector_dir())
-    if item.config.getoption("--data-collector"):
-        # before the setup work starts, insert current epoch time into the database
-        try:
-            db = Database()
-            db.insert_test_start_time(
-                test_name=f"{item.fspath}::{item.name}",
-                start_time=int(datetime.datetime.now().strftime("%s")),
-            )
-        except Exception as db_exception:
-            LOGGER.error(f"Database error: {db_exception}. Must-gather collection may not be accurate")
     BASIC_LOGGER.info(f"\n{separator(symbol_='-', val=item.name)}")
     BASIC_LOGGER.info(f"{separator(symbol_='-', val='SETUP')}")
     if "incremental" in item.keywords:
@@ -516,26 +552,32 @@ def pytest_runtest_setup(item):
         if previousfailed is not None:
             pytest.xfail("previous test failed (%s)" % previousfailed.name)
 
+    set_collector_directory(item=item, subdirectory_name="setup")
+
 
 def pytest_runtest_call(item):
     BASIC_LOGGER.info(f"{separator(symbol_='-', val='CALL')}")
+    set_collector_directory(item=item, subdirectory_name="call")
 
 
 def pytest_runtest_teardown(item):
     BASIC_LOGGER.info(f"{separator(symbol_='-', val='TEARDOWN')}")
-    # reset data collector after each tests
-    py_config["data_collector"]["collector_directory"] = py_config["data_collector"]["data_collector_base_directory"]
+    set_collector_directory(item=item, subdirectory_name="teardown")
 
 
 def pytest_generate_tests(metafunc):
     scope_match = re.compile(r"__(module|class|function)__$")
-    for fixture_name in [fname for fname in metafunc.fixturenames if "_matrix" in fname]:
+    for fixture_name in [
+        fname for fname in metafunc.fixturenames if "_matrix" in fname
+    ]:
         scope = scope_match.findall(fixture_name)
         if not scope:
             raise ValueError(f"{fixture_name} is missing scope (__<scope>__)")
 
         matrix_name = scope_match.sub("", fixture_name)
-        matrix_params = get_matrix_params(pytest_config=metafunc.config, matrix_name=matrix_name)
+        matrix_params = get_matrix_params(
+            pytest_config=metafunc.config, matrix_name=matrix_name
+        )
         ids = []
         for matrix_param in matrix_params:
             if isinstance(matrix_param, dict):
@@ -566,21 +608,31 @@ def pytest_sessionstart(session):
 
         # Update OS matrix list with the latest OS if running with os_group
         if session.config.getoption("latest_rhel"):
-            py_config["rhel_os_matrix"] = [utilities.infra.generate_latest_os_dict(os_list=py_config["rhel_os_matrix"])]
+            py_config["rhel_os_matrix"] = [
+                utilities.infra.generate_latest_os_dict(
+                    os_list=py_config["rhel_os_matrix"]
+                )
+            ]
         if session.config.getoption("latest_windows"):
             py_config["windows_os_matrix"] = [
-                utilities.infra.generate_latest_os_dict(os_list=py_config["windows_os_matrix"])
+                utilities.infra.generate_latest_os_dict(
+                    os_list=py_config["windows_os_matrix"]
+                )
             ]
         if session.config.getoption("latest_centos"):
             py_config["centos_os_matrix"] = [
-                utilities.infra.generate_latest_os_dict(os_list=py_config["centos_os_matrix"])
+                utilities.infra.generate_latest_os_dict(
+                    os_list=py_config["centos_os_matrix"]
+                )
             ]
         if session.config.getoption("latest_fedora"):
             py_config["fedora_os_matrix"] = [
-                utilities.infra.generate_latest_os_dict(os_list=py_config["fedora_os_matrix"])
+                utilities.infra.generate_latest_os_dict(
+                    os_list=py_config["fedora_os_matrix"]
+                )
             ]
 
-    data_collector_dict = set_data_collector_values()
+    data_collector_dict = set_data_collector_values(session=session)
     shutil.rmtree(
         data_collector_dict["data_collector_base_directory"],
         ignore_errors=True,
@@ -590,7 +642,7 @@ def pytest_sessionstart(session):
     if os.path.exists(tests_log_file):
         pathlib.Path(tests_log_file).unlink()
 
-    session.config.option.log_listener = setup_logging(
+    setup_logging(
         log_file=tests_log_file,
         log_level=session.config.getoption("log_cli_level") or logging.INFO,
     )
@@ -598,13 +650,18 @@ def pytest_sessionstart(session):
 
     # Set py_config["storage_class_matrix"]
     if not skip_if_pytest_flags_exists(pytest_config=session.config):
-        cluster_storage_classes_names = [sc.name for sc in list(StorageClass.get(dyn_client=get_client()))]
+        cluster_storage_classes_names = [
+            sc.name
+            for sc in list(cluster_resource(StorageClass).get(dyn_client=get_client()))
+        ]
         # If TOPOLVM storage class is present in the cluster - add it to the matrix
         # And do not add the HPP storage classes
         if StorageClassNames.TOPOLVM in cluster_storage_classes_names:
             py_config_scs.extend(py_config["topolvm_storage_class_matrix"])
         # If HPP CSI storage class is present - add HPP CSI storage classes
-        elif HppCsiStorageClass.Name.HOSTPATH_CSI_BASIC in cluster_storage_classes_names:
+        elif (
+            HppCsiStorageClass.Name.HOSTPATH_CSI_BASIC in cluster_storage_classes_names
+        ):
             py_config_scs.extend(py_config["new_hpp_storage_class_matrix"])
 
     # Save the default storage_class_matrix before it is updated
@@ -613,7 +670,11 @@ def pytest_sessionstart(session):
 
     _update_os_related_config()
 
-    matrix_addoptions = [matrix for matrix in session.config.invocation_params.args if "-matrix=" in matrix]
+    matrix_addoptions = [
+        matrix
+        for matrix in session.config.invocation_params.args
+        if "-matrix=" in matrix
+    ]
     for matrix_addoption in matrix_addoptions:
         items_list = []
         key, vals = matrix_addoption.split("=")
@@ -641,7 +702,8 @@ def pytest_sessionstart(session):
             cluster_host_url=get_client().configuration.host
         )
         py_config["servers"] = {
-            name: _server.format(server=py_config["server_url"]) for name, _server in py_config["servers"].items()
+            name: _server.format(server=py_config["server_url"])
+            for name, _server in py_config["servers"].items()
         }
     # must be at the end to make sure we create it only after all pytest_sessionstart checks pass.
     if not skip_if_pytest_flags_exists(pytest_config=session.config):
@@ -657,56 +719,55 @@ def pytest_sessionfinish(session, exitstatus):
         deploy_run_in_progress_namespace().clean_up()
 
     reporter = session.config.pluginmanager.get_plugin("terminalreporter")
-    reporter.summary_stats()
-    if session.config.getoption("--data-collector"):
-        db = Database()
-        file_path = db.database_file_path
-        LOGGER.info(f"Removing database file path {file_path}")
-        os.remove(file_path)
-    # clean up the empty folders
-    collector_directory = py_config["data_collector"]["data_collector_base_directory"]
+    deselected_str = "deselected"
+    deselected = len(reporter.stats.get(deselected_str, []))
+    summary = (
+        f"{deselected} {deselected_str}, "
+        f"{reporter.pass_count} {'passed'}, "
+        f"{reporter.skip_count} {'skipped'}, "
+        f"{reporter.fail_count} {'failed'}, "
+        f"{reporter.error_count} {'error'}, "
+        f"{reporter.xfail_count} {'xfail'}, "
+        f"{reporter.xpass_count} {'xpass'}, "
+        f"exit status {exitstatus} "
+    )
+    BASIC_LOGGER.info(f"{separator(symbol_='-', val=summary)}")
+
+    data_collector_dict = get_data_collector_dict()
+    collector_directory = data_collector_dict["data_collector_base_directory"]
     if os.path.exists(collector_directory):
         for root, dirs, files in os.walk(collector_directory, topdown=False):
             for _dir in dirs:
                 dir_path = os.path.join(root, _dir)
                 if not os.listdir(dir_path):
                     shutil.rmtree(dir_path, ignore_errors=True)
-    session.config.option.log_listener.stop()
-
-
-def is_skip_must_gather(node):
-    all_markers = [mark.name for mark in list(node.iter_markers())]
-    return "skip_must_gather_collection" in all_markers
 
 
 def pytest_exception_interact(node, call, report):
     BASIC_LOGGER.error(report.longreprtext)
-    if node.config.getoption("--data-collector") and not is_skip_must_gather(node=node):
-        LOGGER.info("Must-gather collection is enabled.")
-        test_name = f"{node.fspath}::{node.name}"
-        if any([
-            isinstance(call.excinfo.value, exception_type) for exception_type in MUST_GATHER_IGNORE_EXCEPTION_LIST
-        ]):
-            LOGGER.warning(f"Must-gather collection would be skipped for exception: {call.excinfo.type}")
-        else:
-            try:
-                db = Database()
-                test_start_time = db.get_test_start_time(test_name=test_name)
-            except Exception as db_exception:
-                test_start_time = 0
-                LOGGER.warning(f"Error: {db_exception} in accessing database.")
-            if not test_start_time:
-                since_time = TIMEOUT_5MIN
-                LOGGER.warning(
-                    f"Could not get start time of test: {test_name}. Collecting must-gather for {since_time}s"
-                )
-            else:
-                # if the test duration is 0 seconds, collect must-gather for past 60 seconds
-                since_time = (int(datetime.datetime.now().strftime("%s")) - test_start_time) or TIMEOUT_1MIN
-            try:
-                collect_default_cnv_must_gather_with_vm_gather(
-                    since_time=since_time,
-                    target_dir=os.path.join(get_data_collector_dir(), "pytest_exception_interact"),
-                )
-            except Exception as current_exception:
-                LOGGER.warning(f"Failed to collect logs: {test_name}: {current_exception} {traceback.format_exc()}")
+    if node.session.config.getoption("--data-collector-failed-tests"):
+        try:
+            data_collector_dict = get_data_collector_dict()
+            base_directory = os.path.join(
+                data_collector_dict["collector_directory"],
+                "pytest_exception_interact",
+            )
+            namespace_name = utilities.infra.generate_namespace_name(
+                file_path=node.fspath.strpath.split(f"{os.path.dirname(__file__)}/")[1]
+            )
+            dyn_client = get_client()
+            collect_resources_yaml_instance(
+                namespace_name=namespace_name,
+                resources_to_collect=RESOURCES_TO_COLLECT_INFO,
+                base_directory=base_directory,
+            )
+            pods = list(Pod.get(dyn_client=dyn_client))
+            collect_pods_data(
+                pods_list=pods,
+                base_directory=base_directory,
+                collect_pod_logs=data_collector_dict["collect_pod_logs"],
+            )
+
+        except Exception as exp:
+            LOGGER.warning(f"Failed to collect logs: {exp}")
+            return

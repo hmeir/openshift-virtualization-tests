@@ -1,7 +1,6 @@
 import importlib
 import logging
 import pkgutil
-import re
 
 import pytest
 from kubernetes.dynamic.exceptions import ResourceNotFoundError
@@ -10,6 +9,7 @@ from ocp_resources.deployment import Deployment
 from ocp_resources.kubevirt import KubeVirt
 from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.storage_class import StorageClass
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import py_config
 
 from tests.install_upgrade_operators.constants import (
@@ -23,15 +23,9 @@ from tests.install_upgrade_operators.utils import (
     get_resource_by_name,
     get_resource_from_module_name,
 )
-from utilities.constants import HOSTPATH_PROVISIONER_CSI, HPP_POOL
+from utilities.constants import HPP_POOL
 from utilities.hco import ResourceEditorValidateHCOReconcile, get_hco_version
-from utilities.infra import (
-    exit_pytest_execution,
-    get_daemonset_by_name,
-    get_deployment_by_name,
-    get_pod_by_name_prefix,
-    wait_for_version_explorer_response,
-)
+from utilities.infra import get_deployment_by_name
 from utilities.operator import (
     disable_default_sources_in_operatorhub,
 )
@@ -39,29 +33,6 @@ from utilities.storage import get_hyperconverged_cdi
 from utilities.virt import get_hyperconverged_kubevirt
 
 LOGGER = logging.getLogger(__name__)
-
-
-@pytest.fixture(scope="session")
-def iib_build_info(cnv_source, cnv_image_url):
-    """Queries Version Explorer for IIB build info.
-
-    Returns:
-        Build info dict for osbs/fbc sources, empty dict for other sources.
-    """
-    if cnv_source in ("osbs", "fbc"):
-        iib_format_match = re.search(r"/iib:(\d+)$", cnv_image_url)
-        assert iib_format_match, f"Cannot extract IIB number from: {cnv_image_url} (expected format: .../iib:<number>)"
-        iib_number = iib_format_match.group(1)
-
-        if build_info := wait_for_version_explorer_response(
-            api_end_point="GetBuildByIIB",
-            query_string=f"iib_number={iib_number}",
-        ):
-            return build_info
-        exit_pytest_execution(
-            message=f"Version Explorer returned empty response for IIB {iib_number}.",
-        )
-    return {}
 
 
 @pytest.fixture()
@@ -78,7 +49,7 @@ def cnv_deployment_by_name(
 ):
     if cnv_deployment_matrix__function__ == HPP_POOL:
         hpp_pool_deployments = list(
-            Deployment.get(
+            cluster_resource(Deployment).get(
                 dyn_client=admin_client,
                 namespace=hco_namespace.name,
                 label_selector=f"{StorageClass.Provisioner.HOSTPATH_CSI}/storagePool=hpp-csi-pvc-block-hpp",
@@ -91,36 +62,6 @@ def cnv_deployment_by_name(
     return get_deployment_by_name(
         namespace_name=hco_namespace.name,
         deployment_name=cnv_deployment_matrix__function__,
-    )
-
-
-@pytest.fixture()
-def cnv_daemonset_by_name(
-    admin_client,
-    hco_namespace,
-    cnv_daemonset_matrix__function__,
-    sno_cluster,
-):
-    if sno_cluster and cnv_daemonset_matrix__function__ == HOSTPATH_PROVISIONER_CSI:
-        pytest.skip(f"{cnv_daemonset_matrix__function__} test won't be run against SNO cluster")
-
-    return get_daemonset_by_name(
-        admin_client=admin_client,
-        namespace_name=hco_namespace.name,
-        daemonset_name=cnv_daemonset_matrix__function__,
-    )
-
-
-@pytest.fixture()
-def cnv_pod_by_name(
-    admin_client,
-    hco_namespace,
-    cnv_pod_matrix__function__,
-):
-    return get_pod_by_name_prefix(
-        dyn_client=admin_client,
-        namespace=hco_namespace.name,
-        pod_prefix=cnv_pod_matrix__function__,
     )
 
 
@@ -140,7 +81,9 @@ def cnv_registry_source(cnv_source):
 
 @pytest.fixture()
 def kubevirt_resource(admin_client, hco_namespace):
-    return get_hyperconverged_kubevirt(admin_client=admin_client, hco_namespace=hco_namespace)
+    return get_hyperconverged_kubevirt(
+        admin_client=admin_client, hco_namespace=hco_namespace
+    )
 
 
 @pytest.fixture()
@@ -159,13 +102,17 @@ def cnao_spec(cnao_resource):
 
 
 @pytest.fixture()
-def updated_hco_cr(request, hyperconverged_resource_scope_function, admin_client, hco_namespace):
+def updated_hco_cr(
+    request, hyperconverged_resource_scope_function, admin_client, hco_namespace
+):
     """
     This fixture updates HCO CR with values specified via request.param
     """
     with ResourceEditorValidateHCOReconcile(
         patches={hyperconverged_resource_scope_function: request.param["patch"]},
-        list_resource_reconcile=request.param.get("list_resource_reconcile", [NetworkAddonsConfig, CDI, KubeVirt]),
+        list_resource_reconcile=request.param.get(
+            "list_resource_reconcile", [NetworkAddonsConfig, CDI, KubeVirt]
+        ),
         wait_for_reconcile_post_update=True,
     ):
         yield
@@ -213,13 +160,33 @@ def cnv_image_url(pytestconfig):
     return pytestconfig.option.cnv_image
 
 
-@pytest.fixture(scope="module")
-def machine_config_pools_conditions_scope_module(machine_config_pools):
-    return get_machine_config_pools_conditions(machine_config_pools=machine_config_pools)
+@pytest.fixture(scope="session")
+def active_machine_config_pools(machine_config_pools):
+    return [
+        machine_config_pool
+        for machine_config_pool in machine_config_pools
+        if machine_config_pool.instance.status.machineCount > 0
+    ]
 
 
 @pytest.fixture()
-def ocp_resource_by_name(admin_client, ocp_resources_submodule_list, related_object_from_hco_status):
+def machine_config_pools_conditions(machine_config_pools):
+    return get_machine_config_pools_conditions(
+        machine_config_pools=machine_config_pools
+    )
+
+
+@pytest.fixture(scope="module")
+def machine_config_pools_conditions_scope_module(machine_config_pools):
+    return get_machine_config_pools_conditions(
+        machine_config_pools=machine_config_pools
+    )
+
+
+@pytest.fixture()
+def ocp_resource_by_name(
+    admin_client, ocp_resources_submodule_list, related_object_from_hco_status
+):
     return get_resource_from_module_name(
         related_obj=related_object_from_hco_status,
         ocp_resources_submodule_list=ocp_resources_submodule_list,
@@ -228,7 +195,9 @@ def ocp_resource_by_name(admin_client, ocp_resources_submodule_list, related_obj
 
 
 @pytest.fixture()
-def related_object_from_hco_status(hco_status_related_objects, cnv_related_object_matrix__function__):
+def related_object_from_hco_status(
+    hco_status_related_objects, cnv_related_object_matrix__function__
+):
     LOGGER.info(cnv_related_object_matrix__function__)
     kind_name = list(cnv_related_object_matrix__function__.values())[0]
     related_object_name = list(cnv_related_object_matrix__function__.keys())[0]

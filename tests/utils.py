@@ -7,22 +7,22 @@ from kubernetes.dynamic.exceptions import ResourceNotFoundError
 from ocp_resources.virtual_machine_cluster_instance_types import (
     VirtualMachineClusterInstancetype,
 )
-from ocp_resources.virtual_machine_cluster_preferences import (
-    VirtualMachineClusterPreference,
-)
 from ocp_resources.virtual_machine_instance_types import VirtualMachineInstancetype
 from ocp_resources.virtual_machine_preferences import VirtualMachinePreference
+from ocp_utilities.infra import cluster_resource
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
-from utilities.constants import TIMEOUT_5SEC, TIMEOUT_10MIN
+from utilities.constants import GPU_DEVICE_ID, TIMEOUT_5SEC, TIMEOUT_10MIN
+from utilities.infra import ExecCommandOnPod
 from utilities.virt import VirtualMachineForTests, fedora_vm_body
+
+LOGGER = logging.getLogger(__name__)
 
 NUM_TEST_VMS = 3
 NOT_PUBLISHED_MESSAGE = (
     "This documentation is a work in progress that aligns to preview releases of the next pending "
     "OpenShift Container Platform version"
 )
-LOGGER = logging.getLogger(__name__)
 
 
 class InstanceTypeCommonFunctionClass:
@@ -48,11 +48,15 @@ class InstanceTypeCommonFunctionClass:
 
     def add_optional_spec(self, instance_type_spec):
         if self.dedicated_cpu_placement is not None:
-            instance_type_spec["cpu"]["dedicatedCPUPlacement"] = self.dedicated_cpu_placement
+            instance_type_spec["cpu"]["dedicatedCPUPlacement"] = (
+                self.dedicated_cpu_placement
+            )
         if self.cpu_model:
             instance_type_spec["cpu"]["model"] = self.cpu_model
         if self.cpu_isolate_emulator_thread is not None:
-            instance_type_spec["cpu"]["isolateEmulatorThread"] = self.cpu_isolate_emulator_thread
+            instance_type_spec["cpu"]["isolateEmulatorThread"] = (
+                self.cpu_isolate_emulator_thread
+            )
         if self.cpu_numa:
             instance_type_spec["cpu"]["numa"] = self.cpu_numa
         if self.cpu_realtime:
@@ -69,7 +73,9 @@ class InstanceTypeCommonFunctionClass:
             instance_type_spec["memory"]["hugepages"] = self.memory_huge_pages
 
 
-class VirtualMachineInstanceTypeForTest(InstanceTypeCommonFunctionClass, VirtualMachineInstancetype):
+class VirtualMachineInstanceTypeForTest(
+    InstanceTypeCommonFunctionClass, VirtualMachineInstancetype
+):
     def __init__(
         self,
         name,
@@ -163,7 +169,9 @@ class VirtualMachinePreferenceCommonFunctionClass:
                 }
             }
         if self.clock_preferred_timer:
-            vm_preference_spec.setdefault("clock", {})["preferredTimer"] = self.clock_preferred_timer
+            vm_preference_spec.setdefault("clock", {})["preferredTimer"] = (
+                self.clock_preferred_timer
+            )
         if self.cpu_topology:
             vm_preference_spec["cpu"] = {"preferredCPUTopology": self.cpu_topology}
         if self.devices:
@@ -175,12 +183,14 @@ class VirtualMachinePreferenceCommonFunctionClass:
         if self.machine_type:
             vm_preference_spec["machine"] = {"preferredMachineType": self.machine_type}
         if self.storage_class:
-            vm_preference_spec["volumes"] = {"preferredStorageClassName": self.storage_class}
-        if self.termination_grace_period:
-            vm_preference_spec["preferredTerminationGracePeriodSeconds"] = self.termination_grace_period
+            vm_preference_spec["volumes"] = {
+                "preferredStorageClassName": self.storage_class
+            }
 
 
-class VirtualMachinePreferenceForTest(VirtualMachinePreferenceCommonFunctionClass, VirtualMachinePreference):
+class VirtualMachinePreferenceForTest(
+    VirtualMachinePreferenceCommonFunctionClass, VirtualMachinePreference
+):
     def __init__(
         self,
         name,
@@ -197,7 +207,6 @@ class VirtualMachinePreferenceForTest(VirtualMachinePreferenceCommonFunctionClas
         firmware=None,
         machine_type=None,
         storage_class=None,
-        termination_grace_period=None,
         **kwargs,
     ):
         """
@@ -218,7 +227,6 @@ class VirtualMachinePreferenceForTest(VirtualMachinePreferenceCommonFunctionClas
             firmware (dict, optional): preferences associated with the Firmware attribute of a VMI DomainSpec
             machine_type (str, optional): preferred machine type to use
             storage_class (str, optional): preferred storage class name to use
-            termination_grace_period (int, optional): seconds to wait until VMI is force terminated after stopping
         """
         self.clock_timezone = clock_timezone
         self.clock_utc_seconds_offset = clock_utc_seconds_offset
@@ -229,7 +237,6 @@ class VirtualMachinePreferenceForTest(VirtualMachinePreferenceCommonFunctionClas
         self.firmware = firmware
         self.machine_type = machine_type
         self.storage_class = storage_class
-        self.termination_grace_period = termination_grace_period
         super(VirtualMachinePreference, self).__init__(
             name=name,
             namespace=namespace,
@@ -265,7 +272,7 @@ def create_vms(
     vms_list = []
     for idx in range(vm_count):
         vm_name = f"{name_prefix}-{idx}"
-        with VirtualMachineForTests(
+        with cluster_resource(VirtualMachineForTests)(
             name=vm_name,
             namespace=namespace_name,
             body=fedora_vm_body(name=vm_name),
@@ -286,6 +293,7 @@ def wait_for_cr_labels_change(expected_value, component, timeout=TIMEOUT_10MIN):
     Args:
         expected_value (dict): expected value for metadata.labels
         component (Resource): Resource object
+        timeout(int): Timeout value in seconds
 
     Raises:
         TimeoutExpiredError: If the CR's metadata.labels does not match with expected value.
@@ -295,22 +303,38 @@ def wait_for_cr_labels_change(expected_value, component, timeout=TIMEOUT_10MIN):
         sleep=TIMEOUT_5SEC,
         func=lambda: component.labels,
     )
-    label = None
+    labels = None
     try:
-        for label in samplers:
-            if label == expected_value:
-                LOGGER.info(f"For {component.name}: Found expected spec values: '{expected_value}'")
+        for labels in samplers:
+            if labels == expected_value:
+                LOGGER.info(
+                    f"For {component.name}: Found expected spec values: '{expected_value}'"
+                )
                 return
 
     except TimeoutExpiredError:
         LOGGER.error(
             f"{component.name}: Timed out waiting for CR labels to reach expected value: '{expected_value}'"
-            f" current value:'{label}'"
+            f" current value:'{labels}'"
         )
         raise
 
 
-class VirtualMachineClusterInstanceTypeForTest(InstanceTypeCommonFunctionClass, VirtualMachineClusterInstancetype):
+def get_gpu_nodes(util_pods, nodes_list):
+    nodes = {}
+    for node in nodes_list:
+        pod_exec = ExecCommandOnPod(utility_pods=util_pods, node=node)
+        out = pod_exec.exec(
+            command="sudo /sbin/lspci -nnk | grep -A 3 '3D controller' || true"
+        )
+        if GPU_DEVICE_ID in out:
+            nodes.update({node: out})
+    return nodes
+
+
+class VirtualMachineClusterInstanceTypeForTest(
+    InstanceTypeCommonFunctionClass, VirtualMachineClusterInstancetype
+):
     def __init__(
         self,
         name,
@@ -373,61 +397,6 @@ class VirtualMachineClusterInstanceTypeForTest(InstanceTypeCommonFunctionClass, 
         )
 
 
-class VirtualMachineClusterPreferenceForTest(
-    VirtualMachinePreferenceCommonFunctionClass, VirtualMachineClusterPreference
-):
-    def __init__(
-        self,
-        name,
-        client=None,
-        teardown=True,
-        yaml_file=None,
-        clock_timezone=None,
-        clock_utc_seconds_offset=None,
-        clock_preferred_timer=None,
-        cpu_topology=None,
-        devices=None,
-        features=None,
-        firmware=None,
-        machine_type=None,
-        storage_class=None,
-        termination_grace_period=None,
-        **kwargs,
-    ):
-        """
-        Virtual machine cluster preference creation
-
-        Args:
-            name (str): VM name
-            client (:obj:`DynamicClient`, optional): admin client or unprivileged client
-            teardown (bool, default: True)
-            yaml_file (str, optional): yaml file for the resource
-            clock_timezone (str, optional): preferred time zone
-            clock_utc_seconds_offset (int, optional): preferred offset in seconds relative to UTC
-            clock_preferred_timer (dict, optional): preferences of timers attached to the vmi
-            cpu_topology (str, optional): preferred CPU topology
-            devices (dict, optional): preferences associated with the Devices attribute of a VMI DomainSpec
-            features (dict, optional): preferences associated with the Features attribute of a VMI DomainSpec
-            firmware (dict, optional): preferences associated with the Firmware attribute of a VMI DomainSpec
-            machine_type (str, optional): preferred machine type to use
-            storage_class (str, optional): preferred storage class name to use
-            termination_grace_period (int, optional): seconds to wait until VMI is force terminated after stopping
-        """
-        self.clock_timezone = clock_timezone
-        self.clock_utc_seconds_offset = clock_utc_seconds_offset
-        self.clock_preferred_timer = clock_preferred_timer
-        self.cpu_topology = cpu_topology
-        self.devices = devices
-        self.features = features
-        self.firmware = firmware
-        self.machine_type = machine_type
-        self.storage_class = storage_class
-        self.termination_grace_period = termination_grace_period
-        super(VirtualMachineClusterPreference, self).__init__(
-            name=name, client=client, teardown=teardown, yaml_file=yaml_file, **kwargs
-        )
-
-
 def validate_runbook_url_exists(url, alert_name=None, production=False):
     response = requests.get(url, allow_redirects=False)
     LOGGER.info(response)
@@ -437,7 +406,9 @@ def validate_runbook_url_exists(url, alert_name=None, production=False):
         assert alert_name
         url_link = f"#virt-runbook-{alert_name}"
         if NOT_PUBLISHED_MESSAGE in response.text:
-            LOGGER.error(f"{url} found with message {NOT_PUBLISHED_MESSAGE}: {response.content}")
+            LOGGER.error(
+                f"{url} found with message {NOT_PUBLISHED_MESSAGE}: {response.content}"
+            )
             return f"{url} not published yet."
         soup = BeautifulSoup(response.content)
         for link in soup.findAll("a"):
@@ -454,12 +425,6 @@ def get_image_from_csv(image_string, csv_related_images):
         if image_string in image["image"]:
             return image["image"]
 
-    raise ResourceNotFoundError(f"no image with the string {image_string} was found in the csv_dict")
-
-
-def get_image_name_from_csv(image_string, csv_related_images):
-    for image in csv_related_images:
-        if image_string in image["name"]:
-            return image["name"]
-
-    raise ResourceNotFoundError(f"no image with the string {image_string} was found in the csv_dict")
+    raise ResourceNotFoundError(
+        f"no image with the string {image_string} was found in the csv_dict"
+    )

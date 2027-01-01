@@ -7,8 +7,9 @@ import logging
 import pytest
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
+from ocp_utilities.infra import cluster_resource
 
-from tests.storage.constants import FEDORA_IMAGE, HPP_STORAGE_CLASSES, HTTP
+from tests.storage.constants import FEDORA_IMAGE, HPP_STORAGE_CLASSES
 from tests.storage.utils import (
     clean_up_multiprocess,
     create_cirros_dv,
@@ -31,7 +32,6 @@ from utilities.virt import VirtualMachineForTests
 
 LOGGER = logging.getLogger(__name__)
 BRIDGE_NAME = "br1-dv"
-DEFAULT_DV_SIZE = Images.Cirros.DEFAULT_DV_SIZE
 
 
 @pytest.fixture()
@@ -101,15 +101,14 @@ def dv_from_http_import(
         dv_name=f"{request.param.get('dv_name', 'http-dv')}-{storage_class_name_scope_module}",
         namespace=namespace.name,
         url=get_file_url(
-            url=images_internal_http_server[request.param.get("source", HTTP)],
+            url=images_internal_http_server[request.param["source"]],
             file_name=request.param["file_name"],
         ),
-        content_type=request.param.get("content_type", DataVolume.ContentType.KUBEVIRT),
-        cert_configmap=request.param.get("configmap_name"),
-        size=request.param.get("size", DEFAULT_DV_SIZE),
+        content_type=request.param["content_type"],
+        cert_configmap=request.param.get("configmap_name", None),
+        size=request.param["size"],
         storage_class=storage_class_name_scope_module,
     ) as dv:
-        dv.pvc.wait()
         yield dv
 
 
@@ -122,7 +121,9 @@ def running_pod_with_dv_pvc(
     dv_from_http_import.wait_for_dv_success()
     with create_pod_for_pvc(
         pvc=dv_from_http_import.pvc,
-        volume_mode=storage_class_matrix__module__[storage_class_name_scope_module]["volume_mode"],
+        volume_mode=storage_class_matrix__module__[storage_class_name_scope_module][
+            "volume_mode"
+        ],
     ) as pod:
         yield pod
 
@@ -143,11 +144,13 @@ def cirros_dv_unprivileged(
 
 
 @pytest.fixture()
-def dv_list_created_by_multiprocess(namespace, storage_class_name_scope_module, number_of_processes):
+def dv_list_created_by_multiprocess(
+    namespace, storage_class_name_scope_module, number_of_processes
+):
     dvs_list = []
     processes = {}
     for i in range(number_of_processes):
-        dv = DataVolume(
+        dv = cluster_resource(DataVolume)(
             source="blank",
             name=f"dv-{i}",
             namespace=namespace.name,
@@ -165,15 +168,19 @@ def dv_list_created_by_multiprocess(namespace, storage_class_name_scope_module, 
 
 
 @pytest.fixture()
-def vm_list_created_by_multiprocess(dv_list_created_by_multiprocess, storage_class_name_scope_module):
+def vm_list_created_by_multiprocess(
+    dv_list_created_by_multiprocess, storage_class_name_scope_module
+):
     vms_list = []
     processes = {}
     for dv in dv_list_created_by_multiprocess:
         if sc_volume_binding_mode_is_wffc(sc=storage_class_name_scope_module):
-            dv.wait_for_status(status=DataVolume.Status.PENDING_POPULATION, timeout=TIMEOUT_1MIN)
+            dv.wait_for_status(
+                status=DataVolume.Status.PENDING_POPULATION, timeout=TIMEOUT_1MIN
+            )
         else:
             dv.wait_for_dv_success(timeout=TIMEOUT_1MIN)
-        vm = VirtualMachineForTests(
+        vm = cluster_resource(VirtualMachineForTests)(
             name=f"vm-{dv.name}",
             namespace=dv.namespace,
             os_flavor=OS_FLAVOR_FEDORA,

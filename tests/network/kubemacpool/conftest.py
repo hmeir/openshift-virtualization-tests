@@ -1,6 +1,7 @@
 import pytest
 from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.resource import ResourceEditor
+from ocp_utilities.infra import cluster_resource
 
 from utilities.constants import KMP_VM_ASSIGNMENT_LABEL, LINUX_BRIDGE
 from utilities.hco import ResourceEditorValidateHCOReconcile
@@ -247,7 +248,7 @@ def restarted_vmi_b(vm_b):
 def disabled_ns_vm(disabled_ns, disabled_ns_nad, mac_pool):
     networks = {disabled_ns_nad.name: disabled_ns_nad.name}
     name = f"{disabled_ns.name}-vm"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=disabled_ns.name,
         name=name,
         networks=networks,
@@ -265,7 +266,7 @@ def disabled_ns_vm(disabled_ns, disabled_ns_nad, mac_pool):
 def enabled_ns_vm(kmp_enabled_ns, enabled_ns_nad, mac_pool):
     networks = {enabled_ns_nad.name: enabled_ns_nad.name}
     name = f"{kmp_enabled_ns.name}-vm"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=kmp_enabled_ns.name,
         name=name,
         networks=networks,
@@ -283,7 +284,7 @@ def enabled_ns_vm(kmp_enabled_ns, enabled_ns_nad, mac_pool):
 def no_label_ns_vm(no_label_ns, no_label_ns_nad, mac_pool):
     networks = {no_label_ns_nad.name: no_label_ns_nad.name}
     name = f"{no_label_ns.name}-vm"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=no_label_ns.name,
         name=name,
         networks=networks,

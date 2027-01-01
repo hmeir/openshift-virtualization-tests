@@ -47,7 +47,9 @@ def test_set_hco_crypto_policy(
     hco_crypto_policy,
     resources_dict,
 ):
-    expected_hco_crypto_policy = CRYPTO_POLICY_SPEC_DICT[cnv_crypto_policy_matrix__function__]
+    expected_hco_crypto_policy = CRYPTO_POLICY_SPEC_DICT[
+        cnv_crypto_policy_matrix__function__
+    ]
     assert hco_crypto_policy == expected_hco_crypto_policy, (
         f"Current HCO crypto policy: '{hco_crypto_policy}'\n "
         f"Expected HCO crypto policy: '{expected_hco_crypto_policy}'\n"

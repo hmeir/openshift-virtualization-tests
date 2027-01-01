@@ -7,6 +7,7 @@ from ocp_resources.virtual_machine_cluster_instance_types import (
 from ocp_resources.virtual_machine_cluster_preferences import (
     VirtualMachineClusterPreference,
 )
+from ocp_utilities.infra import cluster_resource
 
 from utilities.constants import Images
 from utilities.virt import VirtualMachineForTests
@@ -59,7 +60,7 @@ def rhel_9_vm_cluster_preference():
 
 @pytest.fixture()
 def simple_rhel_vm(admin_client, namespace):
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         client=admin_client,
         name="rhel-vm-with-instance-type",
         namespace=namespace.name,
@@ -104,7 +105,9 @@ def test_add_reference_to_existing_vm(
         instancetype_object_dict=vm_cluster_instance_type_to_update.instance.to_dict(),
         preference_object_dict=rhel_9_vm_cluster_preference.instance.to_dict(),
     )
-    assert not mismatch_list, f"Some references were not updated in the VM: {mismatch_list}"
+    assert (
+        not mismatch_list
+    ), f"Some references were not updated in the VM: {mismatch_list}"
 
 
 @pytest.mark.parametrize(
@@ -123,7 +126,9 @@ def test_add_reference_to_existing_vm(
     ],
 )
 @pytest.mark.polarion("CNV-9681")
-def test_add_non_existing_reference_to_existing_vm(error_match, spec_field, reference_class, simple_rhel_vm):
+def test_add_non_existing_reference_to_existing_vm(
+    error_match, spec_field, reference_class, simple_rhel_vm
+):
     reference_object = reference_class(name="non-existing")
     with pytest.raises(UnprocessibleEntityError, match=error_match):
         spec_dict = {

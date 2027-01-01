@@ -7,7 +7,7 @@ import logging
 import pytest
 from ocp_resources.datavolume import DataVolume
 
-from tests.storage.constants import ADMIN_NAMESPACE_PARAM
+from tests.storage.constants import ADMIN_NAMESPACE_PARAM, DV_PARAMS
 from tests.storage.restricted_namespace_cloning.constants import (
     ALL,
     CREATE,
@@ -15,14 +15,16 @@ from tests.storage.restricted_namespace_cloning.constants import (
     DATAVOLUMES,
     DATAVOLUMES_AND_DVS_SRC,
     DATAVOLUMES_SRC,
-    DV_PARAMS,
     LIST_GET,
     PERMISSIONS_DST,
     PERMISSIONS_SRC,
     VERBS_DST,
     VERBS_SRC,
 )
-from tests.storage.restricted_namespace_cloning.utils import create_dv_negative, verify_snapshot_used_namespace_transfer
+from tests.storage.restricted_namespace_cloning.utils import (
+    create_dv_negative,
+    verify_snapshot_used_namespace_transfer,
+)
 from tests.storage.utils import verify_vm_disk_image_permission
 from utilities.storage import create_vm_from_dv
 
@@ -91,11 +93,15 @@ def test_user_permissions_positive(
     dv_destination_cloned_from_pvc,
     requested_verify_image_permissions,
 ):
-    verify_snapshot_used_namespace_transfer(cdv=dv_destination_cloned_from_pvc, unprivileged_client=unprivileged_client)
+    verify_snapshot_used_namespace_transfer(
+        cdv=dv_destination_cloned_from_pvc, unprivileged_client=unprivileged_client
+    )
     if requested_verify_image_permissions:
         with create_vm_from_dv(dv=dv_destination_cloned_from_pvc) as vm:
             if (
-                storage_class_matrix__module__[storage_class_name_scope_module]["volume_mode"]
+                storage_class_matrix__module__[storage_class_name_scope_module][
+                    "volume_mode"
+                ]
                 == DataVolume.VolumeMode.FILE
             ):
                 verify_vm_disk_image_permission(vm=vm)

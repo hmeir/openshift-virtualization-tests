@@ -1,5 +1,7 @@
 from collections import OrderedDict
 
+from ocp_utilities.infra import cluster_resource
+
 from utilities.constants import IPV6_STR
 from utilities.network import (
     compose_cloud_init_data_dict,
@@ -22,7 +24,7 @@ def create_running_vm(
     for network_name in network_names:
         networks[network_name] = network_name
 
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
         body=fedora_vm_body(name=name),
@@ -31,7 +33,10 @@ def create_running_vm(
         node_selector=node_selector.hostname,
         cloud_init_data=compose_cloud_init_data_dict(
             network_data={
-                "ethernets": {f"eth{i + 1}": {"addresses": [f"10.200.{i}.{end_ip_octet}/24"]} for i in range(0, 3)}
+                "ethernets": {
+                    f"eth{i + 1}": {"addresses": [f"10.200.{i}.{end_ip_octet}/24"]}
+                    for i in range(0, 3)
+                }
             },
             ipv6_network_data=dual_stack_network_data,
         ),

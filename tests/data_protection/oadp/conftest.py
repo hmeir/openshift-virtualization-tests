@@ -1,6 +1,7 @@
 import pytest
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.namespace import Namespace
+from ocp_utilities.infra import cluster_resource
 
 from tests.data_protection.oadp.utils import (
     FILE_NAME_FOR_BACKUP,
@@ -53,7 +54,7 @@ def namespace_for_backup():
 
 @pytest.fixture()
 def velero_backup_single_namespace(request, imported_dv_in_progress_second_namespace):
-    with VeleroBackup(
+    with cluster_resource(VeleroBackup)(
         included_namespaces=[
             imported_dv_in_progress_second_namespace.namespace,
         ],
@@ -69,8 +70,10 @@ def namespace_for_backup2():
 
 
 @pytest.fixture()
-def velero_backup_multiple_namespaces(imported_dv_second_namespace, rhel_vm_with_data_volume_template):
-    with VeleroBackup(
+def velero_backup_multiple_namespaces(
+    imported_dv_second_namespace, rhel_vm_with_data_volume_template
+):
+    with cluster_resource(VeleroBackup)(
         included_namespaces=[
             imported_dv_second_namespace.namespace,
             rhel_vm_with_data_volume_template.namespace,
@@ -84,8 +87,8 @@ def velero_backup_multiple_namespaces(imported_dv_second_namespace, rhel_vm_with
 def velero_restore_multiple_namespaces(velero_backup_multiple_namespaces):
     # Delete NS in order to restore it
     for ns in velero_backup_multiple_namespaces.included_namespaces:
-        Namespace(name=ns).delete(wait=True)
-    with VeleroRestore(
+        cluster_resource(Namespace)(name=ns).delete(wait=True)
+    with cluster_resource(VeleroRestore)(
         included_namespaces=velero_backup_multiple_namespaces.included_namespaces,
         name="restore-multiple-ns",
         backup_name=velero_backup_multiple_namespaces.name,
@@ -128,7 +131,7 @@ def rhel_vm_with_data_volume_template(
 
 @pytest.fixture()
 def velero_backup_first_namespace_using_datamover(namespace_for_backup):
-    with VeleroBackup(
+    with cluster_resource(VeleroBackup)(
         included_namespaces=[
             namespace_for_backup.name,
         ],
@@ -144,8 +147,10 @@ def velero_restore_first_namespace_with_datamover(
     velero_backup_first_namespace_using_datamover,
 ):
     # Delete NS in order to restore it
-    Namespace(name=velero_backup_first_namespace_using_datamover.included_namespaces[0]).delete(wait=True)
-    with VeleroRestore(
+    cluster_resource(Namespace)(
+        name=velero_backup_first_namespace_using_datamover.included_namespaces[0]
+    ).delete(wait=True)
+    with cluster_resource(VeleroRestore)(
         included_namespaces=velero_backup_first_namespace_using_datamover.included_namespaces,
         name="datamover-restore-ns",
         backup_name=velero_backup_first_namespace_using_datamover.name,
@@ -218,12 +223,14 @@ def uploaded_rhel_dv(
         insecure=True,
     ) as res:
         check_upload_virtctl_result(result=res)
-        yield DataVolume(namespace=namespace_for_backup2.name, name=dv_name)
+        yield cluster_resource(DataVolume)(
+            namespace=namespace_for_backup2.name, name=dv_name
+        )
 
 
 @pytest.fixture()
 def velero_backup_second_namespace_using_datamover(namespace_for_backup2):
-    with VeleroBackup(
+    with cluster_resource(VeleroBackup)(
         included_namespaces=[
             namespace_for_backup2.name,
         ],
@@ -239,8 +246,10 @@ def velero_restore_second_namespace_with_datamover(
     velero_backup_second_namespace_using_datamover,
 ):
     # Delete NS in order to restore it
-    Namespace(name=velero_backup_second_namespace_using_datamover.included_namespaces[0]).delete(wait=True)
-    with VeleroRestore(
+    cluster_resource(Namespace)(
+        name=velero_backup_second_namespace_using_datamover.included_namespaces[0]
+    ).delete(wait=True)
+    with cluster_resource(VeleroRestore)(
         included_namespaces=velero_backup_second_namespace_using_datamover.included_namespaces,
         name="datamover-restore-ns2",
         backup_name=velero_backup_second_namespace_using_datamover.name,

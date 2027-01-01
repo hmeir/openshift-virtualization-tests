@@ -115,10 +115,15 @@ class TestVlanInterface:
                 # Exclude the node that run the DHCP server VM
                 continue
 
-            pod_exec = ExecCommandOnPod(utility_pods=workers_utility_pods, node=pod.node)
-            ip_addr_out = pod_exec.exec(command=f"ip addr show {vlan_iface_name} |  wc -l")
+            pod_exec = ExecCommandOnPod(
+                utility_pods=workers_utility_pods, node=pod.node
+            )
+            ip_addr_out = pod_exec.exec(
+                command=f"ip addr show {vlan_iface_name} |  wc -l"
+            )
             assert int(ip_addr_out.strip()) == 0, (
-                f"VLAN interface {vlan_iface_name} was not deleted from node " f"{pod.node.name}."
+                f"VLAN interface {vlan_iface_name} was not deleted from node "
+                f"{pod.node.name}."
             )
 
 

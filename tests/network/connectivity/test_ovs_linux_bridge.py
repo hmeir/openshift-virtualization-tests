@@ -44,7 +44,9 @@ class TestConnectivityLinuxBridge:
                 ipv6_testing=False,
             )
             if is_masquerade(vm=vm_linux_bridge_attached_vmb_destination, bridge=bridge)
-            else get_vmi_ip_v4_by_name(vm=vm_linux_bridge_attached_vmb_destination, name=bridge),
+            else get_vmi_ip_v4_by_name(
+                vm=vm_linux_bridge_attached_vmb_destination, name=bridge
+            ),
         )
 
     @pytest.mark.gating
@@ -65,7 +67,9 @@ class TestConnectivityLinuxBridge:
                 ipv6_testing=True,
             )
             if is_masquerade(vm=vm_linux_bridge_attached_vmb_destination, bridge=bridge)
-            else get_vmi_ip_v4_by_name(vm=vm_linux_bridge_attached_vmb_destination, name=bridge),
+            else get_vmi_ip_v4_by_name(
+                vm=vm_linux_bridge_attached_vmb_destination, name=bridge
+            ),
         )
 
     @pytest.mark.post_upgrade
@@ -134,7 +138,9 @@ class TestConnectivityOVSBridge:
                 ipv6_testing=False,
             )
             if is_masquerade(vm=vm_ovs_bridge_attached_vmb_destination, bridge=bridge)
-            else get_vmi_ip_v4_by_name(vm=vm_ovs_bridge_attached_vmb_destination, name=bridge),
+            else get_vmi_ip_v4_by_name(
+                vm=vm_ovs_bridge_attached_vmb_destination, name=bridge
+            ),
         )
 
     @pytest.mark.gating
@@ -155,7 +161,9 @@ class TestConnectivityOVSBridge:
                 ipv6_testing=True,
             )
             if is_masquerade(vm=vm_ovs_bridge_attached_vmb_destination, bridge=bridge)
-            else get_vmi_ip_v4_by_name(vm=vm_ovs_bridge_attached_vmb_destination, name=bridge),
+            else get_vmi_ip_v4_by_name(
+                vm=vm_ovs_bridge_attached_vmb_destination, name=bridge
+            ),
         )
 
     @pytest.mark.post_upgrade

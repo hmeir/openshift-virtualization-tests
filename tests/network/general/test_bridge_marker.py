@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 
 import pytest
+from ocp_utilities.infra import cluster_resource
 from timeout_sampler import TimeoutExpiredError
 
 from utilities.constants import LINUX_BRIDGE, TIMEOUT_2MIN, TIMEOUT_30SEC
@@ -21,10 +22,12 @@ pytestmark = pytest.mark.sno
 
 
 @contextmanager
-def create_bridge_attached_vm_for_bridge_marker(namespace, bridge_marker_bridge_network):
+def create_bridge_attached_vm_for_bridge_marker(
+    namespace, bridge_marker_bridge_network
+):
     networks = {bridge_marker_bridge_network.name: bridge_marker_bridge_network.name}
     name = _get_name(suffix="bridge-vm")
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
         networks=networks,
@@ -67,7 +70,9 @@ def bridge_networks(namespace):
 
 
 @pytest.fixture()
-def bridge_attached_vmi_for_bridge_marker_no_device(namespace, bridge_marker_bridge_network):
+def bridge_attached_vmi_for_bridge_marker_no_device(
+    namespace, bridge_marker_bridge_network
+):
     with create_bridge_attached_vm_for_bridge_marker(
         namespace=namespace, bridge_marker_bridge_network=bridge_marker_bridge_network
     ) as vm:
@@ -76,7 +81,9 @@ def bridge_attached_vmi_for_bridge_marker_no_device(namespace, bridge_marker_bri
 
 
 @pytest.fixture()
-def bridge_attached_vmi_for_bridge_marker_device_exists(namespace, bridge_marker_bridge_network):
+def bridge_attached_vmi_for_bridge_marker_device_exists(
+    namespace, bridge_marker_bridge_network
+):
     with create_bridge_attached_vm_for_bridge_marker(
         namespace=namespace, bridge_marker_bridge_network=bridge_marker_bridge_network
     ) as vm:
@@ -88,7 +95,7 @@ def bridge_attached_vmi_for_bridge_marker_device_exists(namespace, bridge_marker
 def multi_bridge_attached_vmi(namespace, bridge_networks, unprivileged_client):
     networks = {b.name: b.name for b in bridge_networks}
     name = _get_name(suffix="multi-bridge-vm")
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
         networks=networks,
@@ -135,23 +142,33 @@ def _assert_failure_reason_is_bridge_missing(pod, bridge):
 
 
 @pytest.mark.polarion("CNV-2234")
-def test_bridge_marker_no_device(bridge_marker_bridge_network, bridge_attached_vmi_for_bridge_marker_no_device):
+def test_bridge_marker_no_device(
+    bridge_marker_bridge_network, bridge_attached_vmi_for_bridge_marker_no_device
+):
     """Check that VMI fails to start when bridge device is missing."""
     with pytest.raises(TimeoutExpiredError):
-        bridge_attached_vmi_for_bridge_marker_no_device.wait_until_running(timeout=_VM_NOT_RUNNING_TIMEOUT, logs=False)
+        bridge_attached_vmi_for_bridge_marker_no_device.wait_until_running(
+            timeout=_VM_NOT_RUNNING_TIMEOUT, logs=False
+        )
 
     # validate the exact reason for VMI startup failure is missing bridge
     pod = bridge_attached_vmi_for_bridge_marker_no_device.virt_launcher_pod
-    _assert_failure_reason_is_bridge_missing(pod=pod, bridge=bridge_marker_bridge_network)
+    _assert_failure_reason_is_bridge_missing(
+        pod=pod, bridge=bridge_marker_bridge_network
+    )
 
 
 # note: the order of fixtures is important because we should first create the
 # device before attaching a VMI to it
 @pytest.mark.gating
 @pytest.mark.polarion("CNV-2235")
-def test_bridge_marker_device_exists(bridge_device_on_all_nodes, bridge_attached_vmi_for_bridge_marker_device_exists):
+def test_bridge_marker_device_exists(
+    bridge_device_on_all_nodes, bridge_attached_vmi_for_bridge_marker_device_exists
+):
     """Check that VMI successfully starts when bridge device is present."""
-    bridge_attached_vmi_for_bridge_marker_device_exists.wait_until_running(timeout=_VM_RUNNING_TIMEOUT)
+    bridge_attached_vmi_for_bridge_marker_device_exists.wait_until_running(
+        timeout=_VM_RUNNING_TIMEOUT
+    )
 
 
 @pytest.mark.polarion("CNV-2309")
@@ -162,7 +179,9 @@ def test_bridge_marker_devices_exist_on_different_nodes(
 ):
     """Check that VMI fails to start when attached to two bridges located on different nodes."""
     with pytest.raises(TimeoutExpiredError):
-        multi_bridge_attached_vmi.wait_until_running(timeout=_VM_NOT_RUNNING_TIMEOUT, logs=False)
+        multi_bridge_attached_vmi.wait_until_running(
+            timeout=_VM_NOT_RUNNING_TIMEOUT, logs=False
+        )
 
     # validate the exact reason for VMI startup failure is missing bridge
     pod = multi_bridge_attached_vmi.virt_launcher_pod

@@ -1,6 +1,7 @@
 import pytest
 from kubernetes.client.rest import ApiException
 from ocp_resources.pod import Pod
+from ocp_utilities.infra import cluster_resource
 
 from utilities.virt import VirtualMachineForTests, fedora_vm_body
 
@@ -13,7 +14,7 @@ def developer_vm(
     namespace,
 ):
     name = "unprivileged-client-test-vm"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         client=unprivileged_client,
         name="unprivileged-client-test-vm",
         namespace=namespace.name,
@@ -27,7 +28,7 @@ def developer_vm(
 @pytest.fixture()
 def vm_virt_launcher_pod(developer_vm, namespace, unprivileged_client):
     return next(
-        Pod.get(
+        cluster_resource(Pod).get(
             dyn_client=unprivileged_client,
             namespace=namespace.name,
             name=developer_vm.vmi.virt_launcher_pod.instance.metadata.name,
@@ -36,7 +37,9 @@ def vm_virt_launcher_pod(developer_vm, namespace, unprivileged_client):
 
 
 @pytest.mark.polarion("CNV-4897")
-def test_unprivileged_client_virt_launcher(skip_upstream, unprivileged_client, developer_vm, vm_virt_launcher_pod):
+def test_unprivileged_client_virt_launcher(
+    skip_upstream, unprivileged_client, developer_vm, vm_virt_launcher_pod
+):
     with pytest.raises(
         ApiException,
         match="Reason: Handshake status 403 Forbidden",

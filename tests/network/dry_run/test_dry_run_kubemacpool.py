@@ -3,6 +3,7 @@ from contextlib import contextmanager
 
 import pytest
 from kubernetes.client import ApiException
+from ocp_utilities.infra import cluster_resource
 
 from utilities.network import LINUX_BRIDGE, network_device, network_nad
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
@@ -66,9 +67,13 @@ def dry_run_vma(unprivileged_client, namespace, linux_bridge_network_nad):
 
 @pytest.fixture()
 def dry_run_vma_mac_address(dry_run_vma):
-    vm_mac_address = dry_run_vma.spec.template.spec.domain.devices.interfaces[1][MAC_ADDRESS]
+    vm_mac_address = dry_run_vma.spec.template.spec.domain.devices.interfaces[1][
+        MAC_ADDRESS
+    ]
     # dry-run VM's have only "spec" or "metadata" attributes
-    LOGGER.info(f"Allocated MAC address {vm_mac_address} for {dry_run_vma.metadata.name}")
+    LOGGER.info(
+        f"Allocated MAC address {vm_mac_address} for {dry_run_vma.metadata.name}"
+    )
     return vm_mac_address
 
 
@@ -82,7 +87,7 @@ def vm_with_mac_address(
     """Create a VM with a MAC address retrieved from a VM created in dry-run mode."""
     networks = {linux_bridge_network_nad.name: linux_bridge_network_nad.name}
     name = "vm-with-mac"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
         networks=networks,
@@ -103,7 +108,9 @@ def running_vm_mac_addresses(vm_with_mac_address):
     )
     vm_interfaces = vm_with_mac_address.get_interfaces()
     for interface in vm_interfaces:
-        LOGGER.info(f"interface_name {interface['name']} was allocated with MAC address {interface[MAC_ADDRESS]}")
+        LOGGER.info(
+            f"interface_name {interface['name']} was allocated with MAC address {interface[MAC_ADDRESS]}"
+        )
     return vm_interfaces[1][MAC_ADDRESS]
 
 

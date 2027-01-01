@@ -1,4 +1,5 @@
 import pytest
+from ocp_utilities.infra import cluster_resource
 
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
@@ -9,7 +10,7 @@ def vm_for_test_pvspinlock(
     unprivileged_client,
 ):
     name = "vm-for-pvspinlock-test"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
         body=fedora_vm_body(name=name),
@@ -22,5 +23,8 @@ def vm_for_test_pvspinlock(
 @pytest.mark.polarion("CNV-6877")
 def test_disable_pvcpinlock(vm_for_test_pvspinlock):
     assert (
-        vm_for_test_pvspinlock.vmi.xml_dict["domain"]["features"]["pvspinlock"]["@state"] == "off"
+        vm_for_test_pvspinlock.vmi.xml_dict["domain"]["features"]["pvspinlock"][
+            "@state"
+        ]
+        == "off"
     ), "pvspinlock is not disabled in domain xml."

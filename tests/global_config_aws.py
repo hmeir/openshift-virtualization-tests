@@ -6,7 +6,9 @@ from utilities.constants import Images, StorageClassNames
 Images.Windows.DEFAULT_DV_SIZE = "75Gi"
 
 global config
-global_config = pytest_testconfig.load_python(py_file="tests/global_config.py", encoding="utf-8")
+global_config = pytest_testconfig.load_python(
+    py_file="tests/global_config.py", encoding="utf-8"
+)
 
 storage_class_matrix = [
     {

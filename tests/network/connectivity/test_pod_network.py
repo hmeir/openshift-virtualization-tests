@@ -3,6 +3,7 @@ VM to VM connectivity
 """
 
 import pytest
+from ocp_utilities.infra import cluster_resource
 
 from utilities.network import (
     assert_ping_successful,
@@ -15,18 +16,17 @@ from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 @pytest.fixture()
 def pod_net_vma(
     skip_ipv6_if_not_dual_stack_cluster,
+    worker_node1,
     namespace,
     unprivileged_client,
     nic_models_matrix__module__,
     cloud_init_ipv6_network_data,
-    schedulable_nodes,
 ):
-    node_selector = None if len(schedulable_nodes) < 2 else schedulable_nodes[0].hostname
     name = "vma"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
-        node_selector=node_selector,
+        node_selector=worker_node1.hostname,
         client=unprivileged_client,
         network_model=nic_models_matrix__module__,
         body=fedora_vm_body(name=name),
@@ -39,18 +39,17 @@ def pod_net_vma(
 @pytest.fixture()
 def pod_net_vmb(
     skip_ipv6_if_not_dual_stack_cluster,
+    worker_node2,
     namespace,
     unprivileged_client,
     nic_models_matrix__module__,
     cloud_init_ipv6_network_data,
-    schedulable_nodes,
 ):
-    node_selector = None if len(schedulable_nodes) < 2 else schedulable_nodes[1].hostname
     name = "vmb"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
-        node_selector=node_selector,
+        node_selector=worker_node2.hostname,
         client=unprivileged_client,
         network_model=nic_models_matrix__module__,
         body=fedora_vm_body(name=name),
@@ -79,6 +78,7 @@ def cloud_init_ipv6_network_data(dual_stack_network_data):
 @pytest.mark.polarion("CNV-2332")
 def test_connectivity_over_pod_network(
     ip_stack_version_matrix__module__,
+    skip_when_one_node,
     pod_net_vma,
     pod_net_vmb,
     pod_net_running_vma,
@@ -88,7 +88,9 @@ def test_connectivity_over_pod_network(
     """
     Check connectivity
     """
-    dst_ip = get_ip_from_vm_or_virt_handler_pod(family=ip_stack_version_matrix__module__, vm=pod_net_running_vmb)
+    dst_ip = get_ip_from_vm_or_virt_handler_pod(
+        family=ip_stack_version_matrix__module__, vm=pod_net_running_vmb
+    )
     assert dst_ip, f"Cannot get valid IP address from {pod_net_running_vmb.vmi.name}."
 
     assert_ping_successful(

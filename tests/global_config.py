@@ -1,7 +1,6 @@
 import os
 
 from ocp_resources.datavolume import DataVolume
-from ocp_resources.deployment import Deployment
 from ocp_resources.template import Template
 from ocp_resources.virtual_machine import VirtualMachine
 
@@ -15,19 +14,14 @@ from utilities.constants import (
     BREW_REGISTERY_SOURCE,
     CNV_OPERATORS,
     CNV_PROMETHEUS_RULES,
-    FLAVOR_STR,
     HCO_CATALOG_SOURCE,
     IPV4_STR,
     IPV6_STR,
     LINUX_BRIDGE,
     OVS_BRIDGE,
     PRODUCTION_CATALOG_SOURCE,
-    TIMEOUT_5MIN,
-    TIMEOUT_5SEC,
     TLS_CUSTOM_POLICY,
     TLS_OLD_POLICY,
-    VM_CONSOLE_PROXY_CLUSTER_RESOURCES,
-    VM_CONSOLE_PROXY_NAMESPACE_RESOURCES,
     Images,
     StorageClassNames,
 )
@@ -56,13 +50,13 @@ no_unprivileged_client = False
 distribution = "downstream"
 hco_cr_name = "kubevirt-hyperconverged"
 hco_namespace = "openshift-cnv"
-openshift_apiserver_namespace = "openshift-apiserver"
 sriov_namespace = "openshift-sriov-network-operator"
 marketplace_namespace = "openshift-marketplace"
 machine_api_namespace = "openshift-machine-api"
 golden_images_namespace = "openshift-virtualization-os-images"
 hco_subscription = ""  # TODO: remove constants/HCO_SUBSCRIPTION and use this instead.
 disconnected_cluster = False
+
 linux_bridge_cni = "cnv-bridge"
 bridge_tuning = "cnv-tuning"
 
@@ -96,12 +90,6 @@ nic_models_matrix = [
     "virtio",
     "e1000e",
 ]
-
-cnv_must_gather_matrix = [
-    "cnv-gather",
-    "all-images",
-]
-
 bridge_device_matrix = [LINUX_BRIDGE, OVS_BRIDGE]
 
 HPP_VOLUME_MODE_ACCESS_MODE = {
@@ -133,7 +121,9 @@ storage_class_matrix = [
     },
 ]
 
-default_storage_class, default_storage_class_configuration = _get_default_storage_class(sc_list=storage_class_matrix)
+default_storage_class, default_storage_class_configuration = _get_default_storage_class(
+    sc_list=storage_class_matrix
+)
 default_volume_mode = default_storage_class_configuration["volume_mode"]
 default_access_mode = default_storage_class_configuration["access_mode"]
 
@@ -172,6 +162,7 @@ DV_SIZE_STR = "dv_size"
 TEMPLATE_LABELS_STR = "template_labels"
 OS_STR = "os"
 WORKLOAD_STR = "workload"
+FLAVOR_STR = "flavor"
 LATEST_RELEASE_STR = "latest_released"
 OS_VERSION_STR = "os_version"
 
@@ -221,8 +212,22 @@ rhel_os_matrix = [
             IMAGE_NAME_STR: Images.Rhel.RHEL8_10_IMG,
             IMAGE_PATH_STR: os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL8_10_IMG),
             DV_SIZE_STR: Images.Rhel.DEFAULT_DV_SIZE,
+            LATEST_RELEASE_STR: True,
             TEMPLATE_LABELS_STR: {
                 OS_STR: "rhel8.10",
+                WORKLOAD_STR: Template.Workload.SERVER,
+                FLAVOR_STR: Template.Flavor.TINY,
+            },
+        }
+    },
+    {
+        "rhel-9-2": {
+            OS_VERSION_STR: "9.2",
+            IMAGE_NAME_STR: Images.Rhel.RHEL9_2_IMG,
+            IMAGE_PATH_STR: os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL9_2_IMG),
+            DV_SIZE_STR: Images.Rhel.DEFAULT_DV_SIZE,
+            TEMPLATE_LABELS_STR: {
+                OS_STR: "rhel9.2",
                 WORKLOAD_STR: Template.Workload.SERVER,
                 FLAVOR_STR: Template.Flavor.TINY,
             },
@@ -241,20 +246,6 @@ rhel_os_matrix = [
             },
         }
     },
-    {
-        "rhel-9-4": {
-            OS_VERSION_STR: "9.4",
-            IMAGE_NAME_STR: Images.Rhel.RHEL9_4_IMG,
-            IMAGE_PATH_STR: os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL9_4_IMG),
-            DV_SIZE_STR: Images.Rhel.DEFAULT_DV_SIZE,
-            LATEST_RELEASE_STR: True,
-            TEMPLATE_LABELS_STR: {
-                OS_STR: "rhel9.4",
-                WORKLOAD_STR: Template.Workload.SERVER,
-                FLAVOR_STR: Template.Flavor.TINY,
-            },
-        }
-    },
 ]
 
 windows_os_matrix = [
@@ -262,7 +253,7 @@ windows_os_matrix = [
         "win-10": {
             OS_VERSION_STR: "10",
             IMAGE_NAME_STR: Images.Windows.WIN10_IMG,
-            IMAGE_PATH_STR: os.path.join(Images.Windows.UEFI_WIN_DIR, Images.Windows.WIN10_IMG),
+            IMAGE_PATH_STR: os.path.join(Images.Windows.DIR, Images.Windows.WIN10_IMG),
             DV_SIZE_STR: Images.Windows.DEFAULT_DV_SIZE,
             TEMPLATE_LABELS_STR: {
                 OS_STR: "win10",
@@ -272,10 +263,23 @@ windows_os_matrix = [
         }
     },
     {
+        "win-2012": {
+            OS_VERSION_STR: "2012",
+            IMAGE_NAME_STR: Images.Windows.WIN12_IMG,
+            IMAGE_PATH_STR: os.path.join(Images.Windows.DIR, Images.Windows.WIN12_IMG),
+            DV_SIZE_STR: Images.Windows.DEFAULT_DV_SIZE,
+            TEMPLATE_LABELS_STR: {
+                OS_STR: "win2k12r2",
+                WORKLOAD_STR: Template.Workload.SERVER,
+                FLAVOR_STR: Template.Flavor.MEDIUM,
+            },
+        }
+    },
+    {
         "win-2016": {
             OS_VERSION_STR: "2016",
-            IMAGE_NAME_STR: Images.Windows.WIN2k16_IMG,
-            IMAGE_PATH_STR: os.path.join(Images.Windows.UEFI_WIN_DIR, Images.Windows.WIN2k16_IMG),
+            IMAGE_NAME_STR: Images.Windows.WIN16_IMG,
+            IMAGE_PATH_STR: os.path.join(Images.Windows.DIR, Images.Windows.WIN16_IMG),
             DV_SIZE_STR: Images.Windows.DEFAULT_DV_SIZE,
             TEMPLATE_LABELS_STR: {
                 OS_STR: "win2k16",
@@ -287,8 +291,8 @@ windows_os_matrix = [
     {
         "win-2019": {
             OS_VERSION_STR: "2019",
-            IMAGE_NAME_STR: Images.Windows.WIN2k19_IMG,
-            IMAGE_PATH_STR: os.path.join(Images.Windows.UEFI_WIN_DIR, Images.Windows.WIN2k19_IMG),
+            IMAGE_NAME_STR: Images.Windows.WIN19_IMG,
+            IMAGE_PATH_STR: os.path.join(Images.Windows.DIR, Images.Windows.WIN19_IMG),
             DV_SIZE_STR: Images.Windows.DEFAULT_DV_SIZE,
             LATEST_RELEASE_STR: True,
             TEMPLATE_LABELS_STR: {
@@ -315,7 +319,9 @@ windows_os_matrix = [
         "win-2022": {
             OS_VERSION_STR: "2022",
             IMAGE_NAME_STR: Images.Windows.WIN2022_IMG,
-            IMAGE_PATH_STR: os.path.join(Images.Windows.DIR, Images.Windows.WIN2022_IMG),
+            IMAGE_PATH_STR: os.path.join(
+                Images.Windows.DIR, Images.Windows.WIN2022_IMG
+            ),
             DV_SIZE_STR: Images.Windows.DEFAULT_DV_SIZE,
             TEMPLATE_LABELS_STR: {
                 OS_STR: "win2k22",
@@ -328,15 +334,15 @@ windows_os_matrix = [
 
 fedora_os_matrix = [
     {
-        "fedora-40": {
-            IMAGE_NAME_STR: Images.Fedora.FEDORA40_IMG,
-            IMAGE_PATH_STR: os.path.join(Images.Fedora.DIR, Images.Fedora.FEDORA40_IMG),
+        "fedora-39": {
+            IMAGE_NAME_STR: Images.Fedora.FEDORA39_IMG,
+            IMAGE_PATH_STR: os.path.join(Images.Fedora.DIR, Images.Fedora.FEDORA39_IMG),
             DV_SIZE_STR: Images.Fedora.DEFAULT_DV_SIZE,
             LATEST_RELEASE_STR: True,
             TEMPLATE_LABELS_STR: {
-                OS_STR: "fedora40",
+                OS_STR: "fedora39",
                 WORKLOAD_STR: Template.Workload.SERVER,
-                FLAVOR_STR: Template.Flavor.SMALL,
+                FLAVOR_STR: Template.Flavor.TINY,
             },
         }
     },
@@ -344,9 +350,37 @@ fedora_os_matrix = [
 
 centos_os_matrix = [
     {
+        "centos-7": {
+            IMAGE_NAME_STR: Images.CentOS.CENTOS7_IMG,
+            IMAGE_PATH_STR: os.path.join(Images.CentOS.DIR, Images.CentOS.CENTOS7_IMG),
+            DV_SIZE_STR: Images.CentOS.DEFAULT_DV_SIZE,
+            TEMPLATE_LABELS_STR: {
+                OS_STR: "centos7.0",
+                WORKLOAD_STR: Template.Workload.SERVER,
+                FLAVOR_STR: Template.Flavor.TINY,
+            },
+        }
+    },
+    {
+        "centos-stream-8": {
+            IMAGE_NAME_STR: Images.CentOS.CENTOS_STREAM_8_IMG,
+            IMAGE_PATH_STR: os.path.join(
+                Images.CentOS.DIR, Images.CentOS.CENTOS_STREAM_8_IMG
+            ),
+            DV_SIZE_STR: Images.CentOS.DEFAULT_DV_SIZE,
+            TEMPLATE_LABELS_STR: {
+                OS_STR: "centos-stream8",
+                WORKLOAD_STR: Template.Workload.SERVER,
+                FLAVOR_STR: Template.Flavor.TINY,
+            },
+        }
+    },
+    {
         "centos-stream-9": {
             IMAGE_NAME_STR: Images.CentOS.CENTOS_STREAM_9_IMG,
-            IMAGE_PATH_STR: os.path.join(Images.CentOS.DIR, Images.CentOS.CENTOS_STREAM_9_IMG),
+            IMAGE_PATH_STR: os.path.join(
+                Images.CentOS.DIR, Images.CentOS.CENTOS_STREAM_9_IMG
+            ),
             DV_SIZE_STR: Images.CentOS.DEFAULT_DV_SIZE,
             LATEST_RELEASE_STR: True,
             TEMPLATE_LABELS_STR: {
@@ -363,7 +397,9 @@ centos_os_matrix = [
     latest_windows_os_dict,
     latest_fedora_os_dict,
     latest_centos_os_dict,
-) = get_latest_os_dict_list(os_list=[rhel_os_matrix, windows_os_matrix, fedora_os_matrix, centos_os_matrix])
+) = get_latest_os_dict_list(
+    os_list=[rhel_os_matrix, windows_os_matrix, fedora_os_matrix, centos_os_matrix]
+)
 
 ip_stack_version_matrix = [
     IPV4_STR,
@@ -380,8 +416,6 @@ cnv_deployment_matrix = ALL_CNV_DEPLOYMENTS
 cnv_daemonset_matrix = ALL_CNV_DAEMONSETS
 pod_resource_validation_matrix = [{"cpu": 5}, {"memory": None}]
 cnv_operators_matrix = CNV_OPERATORS
-cnv_vm_console_proxy_cluster_resource_matrix = VM_CONSOLE_PROXY_CLUSTER_RESOURCES
-cnv_vm_console_proxy_namespace_resource_matrix = VM_CONSOLE_PROXY_NAMESPACE_RESOURCES
 
 # VM migration storm test params
 vm_deploys = 1  # How many vm of each type to deploy
@@ -394,29 +428,6 @@ cnv_rhel_container_disk_images_matrix = [
     {"rhel9": {"RHEL_CONTAINER_DISK_IMAGE": Images.Rhel.RHEL9_REGISTRY_GUEST_IMG}},
 ]
 
-# Pod matrix for chaos
-cnv_pod_deletion_test_matrix = [
-    {
-        "virt-api": {
-            "pod_prefix": "virt-api",
-            "resource": Deployment,
-            "namespace_name": hco_namespace,
-            "ratio": 0.5,
-            "interval": TIMEOUT_5SEC,
-            "max_duration": TIMEOUT_5MIN,
-        }
-    },
-    {
-        "apiserver": {
-            "pod_prefix": "apiserver",
-            "resource": Deployment,
-            "namespace_name": openshift_apiserver_namespace,
-            "ratio": 0.5,
-            "interval": TIMEOUT_5SEC,
-            "max_duration": TIMEOUT_5MIN,
-        }
-    },
-]
 
 # Network configuration
 vlans = [f"{_id}" for _id in range(1000, 1020)]

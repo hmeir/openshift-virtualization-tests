@@ -8,6 +8,7 @@ import pytest
 from ocp_resources.persistent_volume import PersistentVolume
 from ocp_resources.storage_class import StorageClass
 from ocp_resources.storage_profile import StorageProfile
+from ocp_utilities.infra import cluster_resource
 
 PV_LABEL_PREFIX = "storage.openshift.com/local-volume-owner-name"
 SC_LABEL_PREFIX = "local.storage.openshift.io/owner-name"
@@ -23,19 +24,25 @@ def skip_if_no_local_storage_class(local_storage_class):
 
 @pytest.fixture()
 def local_storage_pv_spec(request, admin_client):
-    for local_sc_pv in PersistentVolume.get(dyn_client=admin_client, label_selector=request.param["pv_label"]):
+    for local_sc_pv in PersistentVolume.get(
+        dyn_client=admin_client, label_selector=request.param["pv_label"]
+    ):
         return local_sc_pv.instance.spec
 
 
 @pytest.fixture()
 def local_storage_class(request, admin_client):
-    for local_sc in StorageClass.get(dyn_client=admin_client, label_selector=request.param["sc_label"]):
+    for local_sc in cluster_resource(StorageClass).get(
+        dyn_client=admin_client, label_selector=request.param["sc_label"]
+    ):
         return local_sc
 
 
 @pytest.fixture()
 def local_storage_profile_claim_property_sets(local_storage_class):
-    return StorageProfile(name=local_storage_class.name).instance.status["claimPropertySets"][0]
+    return StorageProfile(name=local_storage_class.name).instance.status[
+        "claimPropertySets"
+    ][0]
 
 
 @pytest.mark.parametrize(

@@ -21,7 +21,11 @@ def updated_fg_hco(
     hyperconverged_resource_scope_function,
 ):
     with ResourceEditorValidateHCOReconcile(
-        patches={hyperconverged_resource_scope_function: {"spec": {FEATUREGATES: request.param["featuregate"]}}},
+        patches={
+            hyperconverged_resource_scope_function: {
+                "spec": {FEATUREGATES: request.param["featuregate"]}
+            }
+        },
         list_resource_reconcile=[KubeVirt],
         wait_for_reconcile_post_update=True,
     ):
@@ -64,7 +68,9 @@ def test_enable_fg_hco(
         actual_value == expected_value
     ), f"Current HCO featuregate {VALUE_STR}: {actual_value}, expected: {expected_value}"
 
-    enabled_featuregates = kubevirt_resource.instance.spec["configuration"][DEVELOPER_CONFIGURATION][FEATUREGATES]
+    enabled_featuregates = kubevirt_resource.instance.spec["configuration"][
+        DEVELOPER_CONFIGURATION
+    ][FEATUREGATES]
     assert (
         kubevirt_featuregate_name in enabled_featuregates
     ), f"Current Kubevirt featuregate {VALUE_STR}: {enabled_featuregates}, expected: {expected_value}"

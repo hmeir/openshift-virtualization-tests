@@ -57,12 +57,21 @@ def get_disk_usage(ssh_exec):
             sleep=5,
             func=run_ssh_commands,
             host=ssh_exec,
-            commands=shlex.split("sudo iotop -b -n 2 -o | grep -E \\'Actual|Current\\' | tail -n 1 "),
+            commands=shlex.split("sudo iotop -b -n 1 -o"),
         ):
             if sample:
+                # iotop output differ in different versions:
+                # in some the output is Actual DISK READ, in some Current DISK READ
+                iotop_read_write_str = re.search(
+                    r"(?:Actual|Current) DISK READ: .* ", sample[0]
+                ).group(0)
                 # Example value of read_write_values : ('3.00', '3.72')
-                read_write_values = re.search(r"READ:.*(\d+\.\d+) .*WRITE:.*(\d+\.\d+)", sample[0]).groups()
-                if not any([disk_io for disk_io in read_write_values if disk_io == "0.00"]):
+                read_write_values = re.search(
+                    r"READ:.*(\d+\.\d+) .*WRITE:.*(\d+\.\d+)", iotop_read_write_str
+                ).groups()
+                if not any(
+                    [disk_io for disk_io in read_write_values if disk_io == "0.00"]
+                ):
                     LOGGER.info(f"Disk load: {read_write_values}")
                     return
     except TimeoutExpiredError:
@@ -94,7 +103,7 @@ def test_fedora_vm_load_migration(
     skip_upstream,
     skip_when_one_node,
     skip_if_no_common_cpu,
-    skip_access_mode_rwo_scope_function,
+    skip_rwo_default_access_mode,
     vm_with_fio,
     running_fio_in_vm,
 ):

@@ -41,7 +41,11 @@ class TestLauncherUpdateModifyDefault:
             pytest.param(
                 {
                     "patch": {
-                        "spec": {WORKLOAD_UPDATE_STRATEGY_KEY_NAME: {"batchEvictionSize": DEFAULT_BATCH_EVICTION_SIZE}}
+                        "spec": {
+                            WORKLOAD_UPDATE_STRATEGY_KEY_NAME: {
+                                "batchEvictionSize": DEFAULT_BATCH_EVICTION_SIZE
+                            }
+                        }
                     },
                 },
                 {
@@ -54,7 +58,9 @@ class TestLauncherUpdateModifyDefault:
                 {
                     "patch": {
                         "spec": {
-                            WORKLOAD_UPDATE_STRATEGY_KEY_NAME: {WORKLOADUPDATEMETHODS: DEFAULT_WORKLOAD_UPDATE_METHODS}
+                            WORKLOAD_UPDATE_STRATEGY_KEY_NAME: {
+                                WORKLOADUPDATEMETHODS: DEFAULT_WORKLOAD_UPDATE_METHODS
+                            }
                         }
                     },
                 },
@@ -78,12 +84,16 @@ class TestLauncherUpdateModifyDefault:
         """Validate ability to update, hyperconverged's spec.workloadUpdateStrategy to custom values"""
         wait_for_spec_change(
             expected=expected,
-            get_spec_func=lambda: get_hco_spec(admin_client=admin_client, hco_namespace=hco_namespace),
+            get_spec_func=lambda: get_hco_spec(
+                admin_client=admin_client, hco_namespace=hco_namespace
+            ),
             base_path=[WORKLOAD_UPDATE_STRATEGY_KEY_NAME],
         )
         wait_for_spec_change(
             expected=expected,
-            get_spec_func=lambda: get_hyperconverged_kubevirt(admin_client=admin_client, hco_namespace=hco_namespace)
+            get_spec_func=lambda: get_hyperconverged_kubevirt(
+                admin_client=admin_client, hco_namespace=hco_namespace
+            )
             .instance.to_dict()
             .get("spec"),
             base_path=[WORKLOAD_UPDATE_STRATEGY_KEY_NAME],
@@ -136,7 +146,9 @@ class TestLauncherUpdateModifyDefault:
         if resource_name == "hyperconverged":
             wait_for_spec_change(
                 expected=expected,
-                get_spec_func=lambda: get_hco_spec(admin_client=admin_client, hco_namespace=hco_namespace),
+                get_spec_func=lambda: get_hco_spec(
+                    admin_client=admin_client, hco_namespace=hco_namespace
+                ),
                 base_path=[WORKLOAD_UPDATE_STRATEGY_KEY_NAME],
             )
         elif resource_name == "kubevirt":

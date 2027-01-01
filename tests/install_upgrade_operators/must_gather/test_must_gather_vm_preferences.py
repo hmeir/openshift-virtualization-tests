@@ -2,8 +2,6 @@ import pytest
 
 from tests.install_upgrade_operators.must_gather.utils import check_list_of_resources
 
-pytestmark = [pytest.mark.sno, pytest.mark.post_upgrade, pytest.mark.skip_must_gather_collection]
-
 
 class TestInstanceTypesAndPreferencesCollected:
     @pytest.mark.parametrize(

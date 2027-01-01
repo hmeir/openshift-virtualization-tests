@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 import xmltodict
+from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 
 from utilities.constants import Images
@@ -22,7 +23,7 @@ def sorted_keys_for_minor_version(s):
 
 @pytest.fixture()
 def rhel_vm(request, unprivileged_client, namespace):
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=request.param["vm_name"],
         client=unprivileged_client,
         namespace=namespace.name,
@@ -36,11 +37,15 @@ def rhel_vm(request, unprivileged_client, namespace):
 @pytest.fixture()
 def libosinfo_rhel_minor_ver_num(request, downloaded_latest_libosinfo_db):
     rhel_version = request.param
-    osinfo_file_folder_path = os.path.join(f"{downloaded_latest_libosinfo_db}/os/redhat.com/")
+    osinfo_file_folder_path = os.path.join(
+        f"{downloaded_latest_libosinfo_db}/os/redhat.com/"
+    )
 
     list_of_rhel_os_files = list(
         sorted(
-            Path(osinfo_file_folder_path).glob(f"{rhel_version}.*.xml"), key=sorted_keys_for_minor_version, reverse=True
+            Path(osinfo_file_folder_path).glob(f"{rhel_version}.*.xml"),
+            key=sorted_keys_for_minor_version,
+            reverse=True,
         )
     )
 
@@ -51,7 +56,9 @@ def libosinfo_rhel_minor_ver_num(request, downloaded_latest_libosinfo_db):
                 LOGGER.info(f"Latest stable version: {parsed_xml['version']}")
                 return parsed_xml["version"].split(".")[-1]
             else:
-                LOGGER.info(f"Latest version ({parsed_xml['short-id']}) not released, looking for stable version")
+                LOGGER.info(
+                    f"Latest version ({parsed_xml['short-id']}) not released, looking for stable version"
+                )
 
 
 @pytest.fixture()

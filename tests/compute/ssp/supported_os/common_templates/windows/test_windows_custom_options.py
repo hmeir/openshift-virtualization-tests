@@ -1,4 +1,3 @@
-import os
 import shlex
 
 import pytest
@@ -7,21 +6,21 @@ from ocp_resources.template import Template
 from ocp_resources.virtual_machine_instance_migration import (
     VirtualMachineInstanceMigration,
 )
+from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 from pytest_testconfig import py_config
 
 from tests.compute.ssp.constants import VIRTIO
-from tests.os_params import (
-    WINDOWS_2019,
-    WINDOWS_2019_OS,
-)
-from utilities.constants import LINUX_BRIDGE, TCP_TIMEOUT_30SEC, TIMEOUT_12MIN, Images
+from utilities.constants import LINUX_BRIDGE, TCP_TIMEOUT_30SEC, TIMEOUT_12MIN
 from utilities.network import network_device, network_nad
 from utilities.storage import get_storage_class_dict_from_matrix
 from utilities.virt import (
     VirtualMachineForTestsFromTemplate,
+    get_windows_os_dict,
     running_vm,
 )
+
+WINDOWS_19 = get_windows_os_dict(windows_version="win-2019")
 
 FIRMWARE_UUID = "A6074E4A-13ED-5222-9CC5-4DC445BE1EC5"
 TESTS_CLASS_NAME = "TestCustomWindowsOptions"
@@ -48,8 +47,6 @@ class CustomWindowsVM(VirtualMachineForTestsFromTemplate):
             cpu_cores=1,
             cpu_sockets=2,
             cpu_model=cpu_model,
-            smm_enabled=True,
-            efi_params={"secureBoot": True},
         )
 
         self.nad = nad
@@ -68,23 +65,29 @@ class CustomWindowsVM(VirtualMachineForTestsFromTemplate):
 
         interfaces = domain["devices"]["interfaces"]
         interfaces[0]["model"] = "virtio"
-        interfaces.append({
-            "name": "vnic0",
-            "bridge": {},
-            "bootOrder": 1,
-        })
+        interfaces.append(
+            {
+                "name": "vnic0",
+                "bridge": {},
+                "bootOrder": 1,
+            }
+        )
 
-        domain.setdefault("firmware", {})["uuid"] = FIRMWARE_UUID
+        domain["firmware"] = {"uuid": FIRMWARE_UUID}
 
         domain.setdefault("resources", {})["requests"] = {"cpu": "1500m"}
         domain["memory"]["guest"] = "11Gi"
 
-        spec["networks"].append({"multus": {"networkName": self.nad.name}, "name": "vnic0"})
+        spec["networks"].append(
+            {"multus": {"networkName": self.nad.name}, "name": "vnic0"}
+        )
 
-        spec["volumes"].append({
-            "persistentVolumeClaim": {"claimName": self.drive_d_pvc.name},
-            "name": self.drive_d_pvc.name,
-        })
+        spec["volumes"].append(
+            {
+                "persistentVolumeClaim": {"claimName": self.drive_d_pvc.name},
+                "name": self.drive_d_pvc.name,
+            }
+        )
 
 
 def assert_firmware_uuid_in_domxml(vm, uuid):
@@ -94,7 +97,9 @@ def assert_firmware_uuid_in_domxml(vm, uuid):
     ), f"Firmware UUID not found in domxml for {custom_windows_vm.name}"
 
 
-def initialize_and_format_windows_drive(vm, disk_number, partition_number, drive_letter):
+def initialize_and_format_windows_drive(
+    vm, disk_number, partition_number, drive_letter
+):
     run_ssh_commands(
         host=vm.ssh_exec,
         commands=[
@@ -113,7 +118,9 @@ def initialize_and_format_windows_drive(vm, disk_number, partition_number, drive
 
 
 @pytest.fixture(scope="class")
-def windows_custom_bridge():
+def windows_custom_bridge(
+    hosts_common_available_ports,
+):
     with network_device(
         interface_type=LINUX_BRIDGE,
         nncp_name="br1-win-custom-nnc",
@@ -136,7 +143,9 @@ def windows_custom_bridge_nad(windows_custom_bridge, namespace):
 @pytest.fixture(scope="class")
 def windows_custom_drive_d(unprivileged_client, namespace):
     storage_class = py_config["default_storage_class"]
-    storage_class_dict = get_storage_class_dict_from_matrix(storage_class=storage_class)[storage_class]
+    storage_class_dict = get_storage_class_dict_from_matrix(
+        storage_class=storage_class
+    )[storage_class]
     with PersistentVolumeClaim(
         name="windows-custom-d",
         namespace=namespace.name,
@@ -152,13 +161,14 @@ def windows_custom_drive_d(unprivileged_client, namespace):
 @pytest.fixture(scope="class")
 def custom_windows_vm(
     request,
+    windows_custom_bridge,
     windows_custom_bridge_nad,
     windows_custom_drive_d,
     golden_image_data_source_scope_class,
     unprivileged_client,
     modern_cpu_for_migration,
 ):
-    with CustomWindowsVM(
+    with cluster_resource(CustomWindowsVM)(
         name="custom-windows-vm",
         namespace=windows_custom_bridge_nad.namespace,
         client=unprivileged_client,
@@ -177,13 +187,13 @@ def custom_windows_vm(
     [
         pytest.param(
             {
-                "dv_name": WINDOWS_2019_OS,
-                "image": os.path.join(Images.Windows.HA_DIR, Images.Windows.WIN2k19_HA_IMG),
+                "dv_name": WINDOWS_19["template_labels"]["os"],
+                "image": WINDOWS_19["image_path"],
                 "dv_size": "100Gi",
                 "storage_class": py_config["default_storage_class"],
             },
-            WINDOWS_2019,
-            id=WINDOWS_2019_OS,
+            WINDOWS_19,
+            id=WINDOWS_19["template_labels"]["os"],
             marks=pytest.mark.polarion("CNV-7496"),
         ),
     ],
@@ -196,7 +206,9 @@ class TestCustomWindowsOptions:
         running_vm(vm=custom_windows_vm)
 
     @pytest.mark.polarion("CNV-7960")
-    @pytest.mark.dependency(name=f"{TESTS_CLASS_NAME}::domxml", depends=[f"{TESTS_CLASS_NAME}::boot"])
+    @pytest.mark.dependency(
+        name=f"{TESTS_CLASS_NAME}::domxml", depends=[f"{TESTS_CLASS_NAME}::boot"]
+    )
     def test_windows_custom_options_fw_uuid_in_domxml(self, custom_windows_vm):
         assert_firmware_uuid_in_domxml(vm=custom_windows_vm, uuid=FIRMWARE_UUID)
 
@@ -205,13 +217,22 @@ class TestCustomWindowsOptions:
         name=f"{TESTS_CLASS_NAME}::initialize disk",
         depends=[f"{TESTS_CLASS_NAME}::boot"],
     )
-    def test_windows_custom_options_initialize_disk(self, custom_windows_vm):
-        initialize_and_format_windows_drive(vm=custom_windows_vm, disk_number=1, partition_number=2, drive_letter="D")
+    def test_windows_custom_options_initialize_disk(
+        self, custom_windows_vm, windows_custom_drive_d
+    ):
+        initialize_and_format_windows_drive(
+            vm=custom_windows_vm, disk_number=1, partition_number=2, drive_letter="D"
+        )
 
     @pytest.mark.polarion("CNV-7886")
-    @pytest.mark.dependency(name=f"{TESTS_CLASS_NAME}::migration", depends=[f"{TESTS_CLASS_NAME}::boot"])
+    @pytest.mark.dependency(
+        name=f"{TESTS_CLASS_NAME}::migration", depends=[f"{TESTS_CLASS_NAME}::boot"]
+    )
     def test_windows_custom_options_migration(
-        self, skip_if_no_common_modern_cpu, skip_access_mode_rwo_scope_class, custom_windows_vm
+        self,
+        skip_if_no_common_modern_cpu,
+        skip_access_mode_rwo_scope_class,
+        custom_windows_vm,
     ):
         with VirtualMachineInstanceMigration(
             name="custom-windows-vm-migration",

@@ -43,7 +43,9 @@ NEW_PASSWORD = "General_Ken0bi!"
 
 
 @pytest.fixture(scope="class")
-def persistence_vm(request, golden_image_data_source_scope_class, unprivileged_client, namespace):
+def persistence_vm(
+    request, golden_image_data_source_scope_class, unprivileged_client, namespace
+):
     with vm_instance_from_template(
         request=request,
         unprivileged_client=unprivileged_client,
@@ -106,12 +108,16 @@ def run_os_command(vm, command):
 
 
 def wait_for_user_agent_down(vm, timeout):
-    LOGGER.info(f"Waiting up to {round(timeout / 60)} minutes for user agent to go down on {vm.name}")
+    LOGGER.info(
+        f"Waiting up to {round(timeout / 60)} minutes for user agent to go down on {vm.name}"
+    )
     for sample in TimeoutSampler(
         wait_timeout=timeout,
         sleep=2,
         func=lambda: [
-            condition for condition in vm.vmi.instance.status.conditions if condition["type"] == "AgentConnected"
+            condition
+            for condition in vm.vmi.instance.status.conditions
+            if condition["type"] == "AgentConnected"
         ],
     ):
         if not sample:
@@ -256,7 +262,9 @@ class TestRestartPersistenceLinux:
         ],
         indirect=True,
     )
-    def test_restart_persistence_linux(self, persistence_vm, changed_os_preferences, restarted_persistence_vm):
+    def test_restart_persistence_linux(
+        self, persistence_vm, changed_os_preferences, restarted_persistence_vm
+    ):
         verify_changes(vm=persistence_vm, os=RHEL)
 
 
@@ -297,5 +305,7 @@ class TestRestartPersistenceWindows:
         ],
         indirect=True,
     )
-    def test_restart_persistence_windows(self, persistence_vm, changed_os_preferences, restarted_persistence_vm):
+    def test_restart_persistence_windows(
+        self, persistence_vm, changed_os_preferences, restarted_persistence_vm
+    ):
         verify_changes(vm=persistence_vm, os=WIN)

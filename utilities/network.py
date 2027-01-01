@@ -27,6 +27,7 @@ from pyhelper_utils.shell import run_ssh_commands
 from pytest_testconfig import config as py_config
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
+import utilities.constants
 import utilities.infra
 import utilities.virt
 from utilities.constants import (
@@ -39,7 +40,6 @@ from utilities.constants import (
     OVS_BRIDGE,
     SRIOV,
     TIMEOUT_2MIN,
-    TIMEOUT_3MIN,
     TIMEOUT_5SEC,
     TIMEOUT_8MIN,
     TIMEOUT_30SEC,
@@ -131,7 +131,9 @@ class BridgeNodeNetworkConfigurationPolicy(NodeNetworkConfigurationPolicy):
         samples = TimeoutSampler(
             wait_timeout=TIMEOUT_90SEC,
             sleep=1,
-            func=lambda: [_iface for _iface in nns.interfaces if _iface["name"] == port_name],
+            func=lambda: [
+                _iface for _iface in nns.interfaces if _iface["name"] == port_name
+            ],
         )
         for sample in samples:
             if sample:
@@ -139,7 +141,11 @@ class BridgeNodeNetworkConfigurationPolicy(NodeNetworkConfigurationPolicy):
 
     def to_dict(self):
         bridge_ports = [{"name": port} for port in self.ports]
-        stp = self.stp_config if self.bridge_type == self.ovs_bridge_type else {"enabled": self.stp_config}
+        stp = (
+            self.stp_config
+            if self.bridge_type == self.ovs_bridge_type
+            else {"enabled": self.stp_config}
+        )
         self.iface = {
             "name": self.bridge_name,
             "type": self.bridge_type,
@@ -155,7 +161,9 @@ class BridgeNodeNetworkConfigurationPolicy(NodeNetworkConfigurationPolicy):
             if self.mtu and self.bridge_type != self.ovs_bridge_type:
                 nns = NodeNetworkState(name=self.node_selector or self.nodes[0].name)
                 port_name = port["name"]
-                if self._does_port_match_type(nns=nns, port_name=port_name, port_type=BOND):
+                if self._does_port_match_type(
+                    nns=nns, port_name=port_name, port_type=BOND
+                ):
                     continue
 
                 self.iface["mtu"] = self.mtu
@@ -286,7 +294,9 @@ class OvsBridgeNodeNetworkConfigurationPolicy(BridgeNodeNetworkConfigurationPoli
                         desired_state_interface.append(port_iface)
 
                     if self.set_dummy_ovs_iface:
-                        iface["bridge"]["port"].append({"name": ovs_dummy_interface_name})
+                        iface["bridge"]["port"].append(
+                            {"name": ovs_dummy_interface_name}
+                        )
                         ovs_iface = {
                             "name": ovs_dummy_interface_name,
                             "type": "ovs-interface",
@@ -299,10 +309,16 @@ class OvsBridgeNodeNetworkConfigurationPolicy(BridgeNodeNetworkConfigurationPoli
                         }
                         if self.set_port_mac:
                             if not self.node_selector:
-                                raise ValueError("node_selector is required for set_port_mac")
+                                raise ValueError(
+                                    "node_selector is required for set_port_mac"
+                                )
 
                             nns = NodeNetworkState(name=self.node_selector)
-                            port_mac = [iface["mac-address"] for iface in nns.interfaces if iface["name"] == port_name]
+                            port_mac = [
+                                iface["mac-address"]
+                                for iface in nns.interfaces
+                                if iface["name"] == port_name
+                            ]
                             ovs_iface["mac-address"] = port_mac[0]
 
                         desired_state_interface.append(ovs_iface)
@@ -405,7 +421,10 @@ class BondNodeNetworkConfigurationPolicy(NodeNetworkConfigurationPolicy):
         self.ports = self.bond_ports
         self.options = options
         # PSI MTU cannot be greater than 1450
-        if os.environ.get(WORKERS_TYPE) == utilities.infra.ClusterHosts.Type.VIRTUAL and not self.mtu:
+        if (
+            os.environ.get(WORKERS_TYPE) == utilities.infra.ClusterHosts.Type.VIRTUAL
+            and not self.mtu
+        ):
             self.mtu = 1450
 
     def create_interface(self):
@@ -494,9 +513,13 @@ def get_vmi_ip_v4_by_name(vm, name):
     # When Jira ticket CNV-19348 is closed: 1. Revert the wait_timout back to 2 minutes; 2. the check of the
     # workers_type is redundant.
     wait_timeout = (
-        TIMEOUT_8MIN if (os.environ[WORKERS_TYPE] == utilities.infra.ClusterHosts.Type.PHYSICAL) else TIMEOUT_2MIN
+        TIMEOUT_8MIN
+        if (os.environ[WORKERS_TYPE] == utilities.infra.ClusterHosts.Type.PHYSICAL)
+        else TIMEOUT_2MIN
     )
-    sampler = TimeoutSampler(wait_timeout=wait_timeout, sleep=1, func=_get_interface_ips)
+    sampler = TimeoutSampler(
+        wait_timeout=wait_timeout, sleep=1, func=_get_interface_ips
+    )
     try:
         for ip_addresses in sampler:
             for ip_address in ip_addresses:
@@ -563,7 +586,7 @@ def network_nad(
         kwargs["topology"] = topology
         kwargs["mtu"] = mtu
 
-    with NAD_TYPE[nad_type](**kwargs) as nad:
+    with utilities.infra.cluster_resource(NAD_TYPE[nad_type])(**kwargs) as nad:
         yield nad
 
 
@@ -718,7 +741,9 @@ def cloud_init_network_data(data):
     return network_data
 
 
-def ping(src_vm, dst_ip, packet_size=None, count=None, quiet_output=True, interface=None):
+def ping(
+    src_vm, dst_ip, packet_size=None, count=None, quiet_output=True, interface=None
+):
     """
     Ping from source VM to destination IP.
 
@@ -741,7 +766,7 @@ def ping(src_vm, dst_ip, packet_size=None, count=None, quiet_output=True, interf
     if interface:
         ping_cmd += f" -I {interface}"
 
-    _, out, err = src_vm.ssh_exec.run_command(command=shlex.split(ping_cmd))
+    rc, out, err = src_vm.ssh_exec.run_command(command=shlex.split(ping_cmd))
     out_to_process = err or out
     match = re.search(r"(\d*\.?\d+)%", out_to_process)
     if match:
@@ -791,7 +816,9 @@ def get_ip_from_vm_or_virt_handler_pod(family, vm=None, virt_handler_pod=None):
     if vm:
         addr_list = vm.vmi.interfaces[0]["ipAddresses"]
     else:
-        addr_list = [ip_addr["ip"] for ip_addr in virt_handler_pod.instance.status.podIPs]
+        addr_list = [
+            ip_addr["ip"] for ip_addr in virt_handler_pod.instance.status.podIPs
+        ]
 
     ip_list = [ip for ip in addr_list if get_valid_ip_address(dst_ip=ip, family=family)]
     return ip_list[0] if ip_list else None
@@ -808,7 +835,11 @@ def get_valid_ip_address(dst_ip, family):
         str or None: If IP is valid - return IP, if not - return None
     """
     try:
-        return ipaddress.IPv4Address(address=dst_ip) if family == IPV4_STR else ipaddress.IPv6Address(address=dst_ip)
+        return (
+            ipaddress.IPv4Address(address=dst_ip)
+            if family == IPV4_STR
+            else ipaddress.IPv6Address(address=dst_ip)
+        )
     except ipaddress.AddressValueError:
         return
 
@@ -824,7 +855,11 @@ def ip_version_data_from_matrix(request):
     Returns:
         str: The IP family (IPv4 or IPv6) if the matrix fixture is used, else None.
     """
-    ip_stack_matrix_fixture = [fix_name for fix_name in request.fixturenames if "ip_stack_version_matrix__" in fix_name]
+    ip_stack_matrix_fixture = [
+        fix_name
+        for fix_name in request.fixturenames
+        if "ip_stack_version_matrix__" in fix_name
+    ]
     if not ip_stack_matrix_fixture:
         return
     return request.getfixturevalue(ip_stack_matrix_fixture[0])
@@ -849,7 +884,9 @@ def ovs_pods(admin_client, hco_namespace):
         namespace=hco_namespace,
         get_all=True,
     )
-    return [pod for pod in pods or [] if pod.instance.status.phase == Pod.Status.RUNNING]
+    return [
+        pod for pod in pods or [] if pod.instance.status.phase == Pod.Status.RUNNING
+    ]
 
 
 def wait_for_ovs_pods(admin_client, hco_namespace, count=0):
@@ -923,7 +960,9 @@ def get_ovs_daemonset(admin_client, hco_namespace):
 
 
 def wait_for_ovs_daemonset_deleted(ovs_daemonset):
-    samples = TimeoutSampler(wait_timeout=90, sleep=1, func=lambda: ovs_daemonset.exists)
+    samples = TimeoutSampler(
+        wait_timeout=90, sleep=1, func=lambda: ovs_daemonset.exists
+    )
     try:
         for sample in samples:
             if not sample:
@@ -991,7 +1030,9 @@ def network_device(
         kwargs["ipv4_dhcp"] = ipv4_dhcp
         kwargs["node_selector_labels"] = node_selector_labels
 
-    with NETWORK_DEVICE_TYPE[interface_type](**kwargs) as iface:
+    with utilities.infra.cluster_resource(NETWORK_DEVICE_TYPE[interface_type])(
+        **kwargs
+    ) as iface:
         yield iface
 
 
@@ -1002,12 +1043,16 @@ def enable_hyperconverged_ovs_annotations(
     network_addons_config,
 ):
     with ResourceEditorValidateHCOReconcile(
-        patches={hyperconverged_resource: {"metadata": {"annotations": {DEPLOY_OVS: "true"}}}},
+        patches={
+            hyperconverged_resource: {"metadata": {"annotations": {DEPLOY_OVS: "true"}}}
+        },
         list_resource_reconcile=[NetworkAddonsConfig],
         wait_for_reconcile_post_update=True,
     ):
         wait_for_ovs_status(network_addons_config=network_addons_config, status=True)
-        ovs_daemonset = wait_for_ovs_daemonset_resource(admin_client=admin_client, hco_namespace=hco_namespace)
+        ovs_daemonset = wait_for_ovs_daemonset_resource(
+            admin_client=admin_client, hco_namespace=hco_namespace
+        )
         ovs_daemonset.wait_until_deployed()
         yield ovs_daemonset
 
@@ -1045,7 +1090,8 @@ def wait_for_ready_sriov_nodes(snns):
             except TimeoutExpiredError:
                 if (
                     status == INPROGRESS
-                    and sriov_node_network_state.instance.status.syncStatus == SriovNetworkNodePolicy.Status.SUCCEEDED
+                    and sriov_node_network_state.instance.status.syncStatus
+                    == SriovNetworkNodePolicy.Status.SUCCEEDED
                 ):
                     continue
                 else:
@@ -1096,21 +1142,4 @@ def verify_dhcpd_activated(vm):
 
     except TimeoutExpiredError:
         LOGGER.error(f"{dhcpd} status is not '{active}' but rather '{sample}'")
-        raise
-
-
-def wait_for_node_marked_by_bridge(bridge_nad, node):
-    bridge_annotation = bridge_nad.resource_name
-    sampler = TimeoutSampler(
-        wait_timeout=TIMEOUT_3MIN,
-        sleep=TIMEOUT_5SEC,
-        func=lambda: bridge_annotation in node.instance.status.capacity.keys()
-        and bridge_annotation in node.instance.status.allocatable.keys(),
-    )
-    try:
-        for sample in sampler:
-            if sample:
-                return
-    except TimeoutExpiredError:
-        LOGGER.error(f"Node {node.hostname} is not marked by {bridge_nad.bridge_name} bridge")
         raise

@@ -27,7 +27,9 @@ class MACVLANNetworkAttachmentDefinition(NetworkAttachmentDefinition):
         client=None,
         teardown=True,
     ):
-        super().__init__(name=name, namespace=namespace, client=client, teardown=teardown)
+        super().__init__(
+            name=name, namespace=namespace, client=client, teardown=teardown
+        )
         self.master = master
 
     def to_dict(self):
@@ -54,7 +56,9 @@ def get_virt_handler_pods(client, namespace):
     )
 
 
-def check_virt_handler_pods_for_migration_network(client, namespace, network_name, migration_network=True):
+def check_virt_handler_pods_for_migration_network(
+    client, namespace, network_name, migration_network=True
+):
     """
     Checks whether virt-handler pods have migration network.
 
@@ -97,7 +101,9 @@ def wait_for_virt_handler_pods_network_updated(
         "Waiting for all virt-handler pods to restart with "
         f"{'new network' if migration_network else 'default'} configuration"
     )
-    desired_number_of_pods = virt_handler_daemonset.instance.status.desiredNumberScheduled
+    desired_number_of_pods = (
+        virt_handler_daemonset.instance.status.desiredNumberScheduled
+    )
     try:
         for sample in samples:
             if sample and desired_number_of_pods == len(sample):
@@ -112,15 +118,21 @@ def wait_for_virt_handler_pods_network_updated(
         raise
 
 
-def assert_vm_migrated_through_dedicated_network_with_logs(source_node, vm, virt_handler_pods):
+def assert_vm_migrated_through_dedicated_network_with_logs(
+    source_node, vm, virt_handler_pods
+):
     def _get_source_migration_logs():
         for pod in virt_handler_pods:
             if pod.node.name == source_node.name:
                 return pod.log()
 
-    LOGGER.info(f"Checking virt-handler logs of VM {vm.name} migrated via dedicated network")
+    LOGGER.info(
+        f"Checking virt-handler logs of VM {vm.name} migrated via dedicated network"
+    )
     # get first 3 octets of network address
-    parsed_ip = re.search(r"(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}\/\d{1,2}", WHEREABOUTS_NETWORK).group(1)
+    parsed_ip = re.search(
+        r"(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}\/\d{1,2}", WHEREABOUTS_NETWORK
+    ).group(1)
     parsed_ip = parsed_ip.replace(".", "\\.")
     search_pattern = rf"\"proxy \w+? listening\".+?{parsed_ip}.+?\"uid\":\"{vm.vmi.instance.metadata.uid}\""
 
@@ -133,14 +145,10 @@ def assert_vm_migrated_through_dedicated_network_with_logs(source_node, vm, virt
 
 
 def assert_node_drain_and_vm_migration(dyn_client, vm, virt_handler_pods):
-    vmi_old_uid = vm.vmi.instance.metadata.uid
     source_node = vm.vmi.node
     with node_mgmt_console(node=source_node, node_mgmt="drain"):
         check_migration_process_after_node_drain(
-            dyn_client=dyn_client,
-            source_pod=vm.vmi.virt_launcher_pod,
-            vm=vm,
-            vmi_old_uid=vmi_old_uid,
+            dyn_client=dyn_client, source_pod=vm.vmi.virt_launcher_pod, vm=vm
         )
         assert_vm_migrated_through_dedicated_network_with_logs(
             source_node=source_node, vm=vm, virt_handler_pods=virt_handler_pods

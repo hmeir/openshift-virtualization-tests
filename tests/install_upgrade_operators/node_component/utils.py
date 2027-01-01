@@ -5,6 +5,7 @@ from kubernetes.client.rest import ApiException
 from kubernetes.dynamic.exceptions import NotFoundError, ResourceNotFoundError
 from ocp_resources.pod import Pod
 from ocp_resources.resource import ResourceEditor
+from ocp_utilities.infra import cluster_resource
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from utilities.constants import (
@@ -197,12 +198,15 @@ def find_components_on_node(component_list, node_name, admin_client, hco_namespa
         else:
             missing_components.append(component_name)
     LOGGER.info(
-        f"For node: {node_name}, found components: {found_components}, " f"missing components: {missing_components}"
+        f"For node: {node_name}, found components: {found_components}, "
+        f"missing components: {missing_components}"
     )
     return found_components, missing_components
 
 
-def verify_all_components_on_node(component_list, node_name, admin_client, hco_namespace):
+def verify_all_components_on_node(
+    component_list, node_name, admin_client, hco_namespace
+):
     """
     This function validates that actual pods associated with a given node matches with the list of expected pods for
     same node
@@ -216,7 +220,9 @@ def verify_all_components_on_node(component_list, node_name, admin_client, hco_n
     raise:
         TimeoutExpiredError: if a match is not found
     """
-    LOGGER.info(f"Validating that following pod types: {component_list} are present for node: {node_name}")
+    LOGGER.info(
+        f"Validating that following pod types: {component_list} are present for node: {node_name}"
+    )
     samples = TimeoutSampler(
         wait_timeout=TIMEOUT_5MIN,
         sleep=TIMEOUT_5SEC,
@@ -235,7 +241,8 @@ def verify_all_components_on_node(component_list, node_name, admin_client, hco_n
                 return
     except TimeoutExpiredError:
         LOGGER.error(
-            f"For Node:{node_name}, verified components {found_components}, " f"failed components {missing_components}"
+            f"For Node:{node_name}, verified components {found_components}, "
+            f"failed components {missing_components}"
         )
         raise
 
@@ -258,7 +265,9 @@ def verify_no_components_on_nodes(
     raise:
         TimeoutExpiredError: if a match is found
     """
-    LOGGER.info(f"Validating following pod types: {component_list} are not present on nodes: {node_names}")
+    LOGGER.info(
+        f"Validating following pod types: {component_list} are not present on nodes: {node_names}"
+    )
 
     def _check_found_components_all_nodes():
         node_results = {}
@@ -273,10 +282,14 @@ def verify_no_components_on_nodes(
                 "found": found_components,
                 "missing": missing_components,
             }
-            LOGGER.debug(f"On node: {node_name}, found: {found_components}, missing_components: {missing_components}")
+            LOGGER.debug(
+                f"On node: {node_name}, found: {found_components}, missing_components: {missing_components}"
+            )
 
         return {
-            node_name: node_results[node_name]["found"] for node_name in node_names if node_results[node_name]["found"]
+            node_name: node_results[node_name]["found"]
+            for node_name in node_names
+            if node_results[node_name]["found"]
         }
 
     samples = TimeoutSampler(
@@ -290,7 +303,9 @@ def verify_no_components_on_nodes(
             if not sample:
                 return
     except TimeoutExpiredError:
-        LOGGER.error(f"Timed out waiting for no matching components on nodes:{node_names}, actual results {sample}")
+        LOGGER.error(
+            f"Timed out waiting for no matching components on nodes:{node_names}, actual results {sample}"
+        )
         raise
 
 
@@ -311,7 +326,11 @@ def verify_components_exist_only_on_selected_node(
         admin_client(DynamicClient): DynamicClient object
         hco_namespace(Namespace): Namespace object
     """
-    unselected_nodes = [node_name for node_name in hco_pods_per_nodes.keys() if node_name != selected_node]
+    unselected_nodes = [
+        node_name
+        for node_name in hco_pods_per_nodes.keys()
+        if node_name != selected_node
+    ]
     verify_all_components_on_node(
         component_list=component_list,
         node_name=selected_node,
@@ -341,7 +360,7 @@ def get_pod_per_nodes(admin_client, hco_namespace, filter_pods_by_name=None):
 
     def _get_pods_per_nodes(_filter_pods_by_name):
         pods_per_nodes = defaultdict(list)
-        for pod in Pod.get(
+        for pod in cluster_resource(Pod).get(
             dyn_client=admin_client,
             namespace=hco_namespace.name,
         ):
@@ -370,8 +389,14 @@ def get_pod_per_nodes(admin_client, hco_namespace, filter_pods_by_name=None):
     )
     try:
         for sample in samples:
-            if all(pod.exists and pod.status == Pod.Status.RUNNING for pods in sample.values() for pod in pods):
-                pod_names_per_nodes = {node: [pod.name for pod in pods] for node, pods in sample.items()}
+            if all(
+                pod.exists and pod.status == Pod.Status.RUNNING
+                for pods in sample.values()
+                for pod in pods
+            ):
+                pod_names_per_nodes = {
+                    node: [pod.name for pod in pods] for node, pods in sample.items()
+                }
                 return pod_names_per_nodes
     except TimeoutExpiredError:
         LOGGER.error(f"Timeout waiting for pods to be ready {pod_names_per_nodes}.")
@@ -412,11 +437,15 @@ def update_subscription_config(admin_client, hco_namespace, subscription, config
 
 def pods_with_node_selector(namespace_name, node_selectors):
     pods_with_labels = []
-    for pod in list(Pod.get(namespace=namespace_name)):
+    for pod in list(cluster_resource(Pod).get(namespace=namespace_name)):
         node_selectors_from_pod = pod.instance.spec.get("nodeSelector", [])
         LOGGER.info(f"Node selector for pod {pod.name}: {node_selectors_from_pod}")
-        if node_selectors_from_pod and (set(node_selectors_from_pod.keys()).intersection(node_selectors)):
-            pods_with_labels.append(f"Pod: {pod.name} with labels: {node_selectors_from_pod} still exists")
+        if node_selectors_from_pod and (
+            set(node_selectors_from_pod.keys()).intersection(node_selectors)
+        ):
+            pods_with_labels.append(
+                f"Pod: {pod.name} with labels: {node_selectors_from_pod} still exists"
+            )
     return pods_with_labels
 
 

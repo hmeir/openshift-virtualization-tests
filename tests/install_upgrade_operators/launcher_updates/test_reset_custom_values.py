@@ -30,7 +30,13 @@ class TestLauncherUpdateResetFields:
             ),
             pytest.param(
                 {
-                    "patch": {"spec": {WORKLOAD_UPDATE_STRATEGY_KEY_NAME: {"batchEvictionInterval": None}}},
+                    "patch": {
+                        "spec": {
+                            WORKLOAD_UPDATE_STRATEGY_KEY_NAME: {
+                                "batchEvictionInterval": None
+                            }
+                        }
+                    },
                 },
                 {
                     WORKLOAD_UPDATE_STRATEGY_KEY_NAME: MOD_CUST_DEFAULT_BATCH_EVICTION_INTERVAL,
@@ -40,7 +46,13 @@ class TestLauncherUpdateResetFields:
             ),
             pytest.param(
                 {
-                    "patch": {"spec": {WORKLOAD_UPDATE_STRATEGY_KEY_NAME: {"batchEvictionSize": None}}},
+                    "patch": {
+                        "spec": {
+                            WORKLOAD_UPDATE_STRATEGY_KEY_NAME: {
+                                "batchEvictionSize": None
+                            }
+                        }
+                    },
                 },
                 {
                     WORKLOAD_UPDATE_STRATEGY_KEY_NAME: MOD_CUST_DEFAULT_BATCH_EVICTION_SIZE,
@@ -50,7 +62,13 @@ class TestLauncherUpdateResetFields:
             ),
             pytest.param(
                 {
-                    "patch": {"spec": {WORKLOAD_UPDATE_STRATEGY_KEY_NAME: {WORKLOADUPDATEMETHODS: None}}},
+                    "patch": {
+                        "spec": {
+                            WORKLOAD_UPDATE_STRATEGY_KEY_NAME: {
+                                WORKLOADUPDATEMETHODS: None
+                            }
+                        }
+                    },
                 },
                 {
                     WORKLOAD_UPDATE_STRATEGY_KEY_NAME: MOD_CUST_DEFAULT_WORKLOAD_UPDATE_METHOD,
@@ -71,12 +89,16 @@ class TestLauncherUpdateResetFields:
         """Validate ability to reset, hyperconverged's spec.workloadUpdateStrategy from custom values"""
         wait_for_spec_change(
             expected=expected,
-            get_spec_func=lambda: get_hco_spec(admin_client=admin_client, hco_namespace=hco_namespace),
+            get_spec_func=lambda: get_hco_spec(
+                admin_client=admin_client, hco_namespace=hco_namespace
+            ),
             base_path=[WORKLOAD_UPDATE_STRATEGY_KEY_NAME],
         )
         wait_for_spec_change(
             expected=expected,
-            get_spec_func=lambda: get_hyperconverged_kubevirt(admin_client=admin_client, hco_namespace=hco_namespace)
+            get_spec_func=lambda: get_hyperconverged_kubevirt(
+                admin_client=admin_client, hco_namespace=hco_namespace
+            )
             .instance.to_dict()
             .get("spec"),
             base_path=[WORKLOAD_UPDATE_STRATEGY_KEY_NAME],

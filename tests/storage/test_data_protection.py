@@ -11,6 +11,7 @@ from kubernetes.dynamic.exceptions import BadRequestError
 from ocp_resources.cdi import CDI
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 
 from utilities.constants import TIMEOUT_5MIN, Images
@@ -24,12 +25,14 @@ LOGGER = logging.getLogger(__name__)
 
 
 def _assert_cdi_delete(exc_info):
-    assert "there are still DataVolumes present." in str(exc_info), f"delete CDI failure with reason: {exc_info}"
+    assert "there are still DataVolumes present." in str(
+        exc_info
+    ), f"delete CDI failure with reason: {exc_info}"
 
 
 @pytest.fixture(scope="module")
 def pvc_hpp(namespace, worker_node1, available_hpp_storage_class):
-    with PersistentVolumeClaim(
+    with cluster_resource(PersistentVolumeClaim)(
         name="pvc-hpp",
         namespace=namespace.name,
         accessmodes=PersistentVolumeClaim.AccessMode.RWO,
@@ -77,7 +80,9 @@ def test_remove_cdi_pvc(skip_test_if_no_hpp_sc, pvc_hpp, cdi):
     ],
     indirect=True,
 )
-def test_remove_cdi_dv(skip_test_if_no_hpp_sc, data_volume_multi_storage_scope_function, cdi):
+def test_remove_cdi_dv(
+    skip_test_if_no_hpp_sc, data_volume_multi_storage_scope_function, cdi
+):
     """
     Test the CDI cannot be removed when DataVolume exists
     """
@@ -89,7 +94,8 @@ def test_remove_cdi_dv(skip_test_if_no_hpp_sc, data_volume_multi_storage_scope_f
     assert (
         cdi.status == CDI.Status.DEPLOYED
         and data_volume_multi_storage_scope_function.exists
-        and data_volume_multi_storage_scope_function.status == DataVolume.Status.SUCCEEDED
+        and data_volume_multi_storage_scope_function.status
+        == DataVolume.Status.SUCCEEDED
     )
 
     # Remove DataVolume, then CDI can be deleted and created again
@@ -136,11 +142,16 @@ def test_remove_cdi_vm(
         cdi.delete()
         _assert_cdi_delete(exc_info=exc_info)
 
-    assert cdi.status == CDI.Status.DEPLOYED and vm_instance_from_template_multi_storage_scope_function.exists
+    assert (
+        cdi.status == CDI.Status.DEPLOYED
+        and vm_instance_from_template_multi_storage_scope_function.exists
+    )
 
     # Remove VirtualMachine and DataVolume, then CDI can be deleted and created again
     vm_instance_from_template_multi_storage_scope_function.delete()
-    vm_instance_from_template_multi_storage_scope_function.wait_deleted(timeout=TIMEOUT_5MIN)
+    vm_instance_from_template_multi_storage_scope_function.wait_deleted(
+        timeout=TIMEOUT_5MIN
+    )
     data_volume_multi_storage_scope_function.delete()
     data_volume_multi_storage_scope_function.wait_deleted(timeout=TIMEOUT_5MIN)
     cdi.delete()

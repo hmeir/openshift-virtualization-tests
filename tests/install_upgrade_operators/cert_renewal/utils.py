@@ -6,23 +6,16 @@ from base64 import b64decode
 from ocp_resources.api_service import APIService
 from ocp_resources.resource import NamespacedResource
 from ocp_resources.secret import Secret
+from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_command
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
-from tests.install_upgrade_operators.cert_renewal.constants import (
-    SSP_OPERATOR_SERVICE_CERT,
-    VIRT_TEMPLATE_VALIDATOR_CERTS,
-)
 from utilities.constants import TIMEOUT_2MIN, TIMEOUT_10MIN, TIMEOUT_20SEC
 
 LOGGER = logging.getLogger(__name__)
 
 
-SECRETS = [
-    "kubemacpool-service",
-    SSP_OPERATOR_SERVICE_CERT,
-    VIRT_TEMPLATE_VALIDATOR_CERTS,
-]
+SECRETS = ["kubemacpool-service"]
 API_SERVICES = [
     f"{NamespacedResource.ApiVersion.V1}.subresources.kubevirt.io",
     f"{NamespacedResource.ApiVersion.V1ALPHA3}.subresources.kubevirt.io",
@@ -30,14 +23,15 @@ API_SERVICES = [
 ]
 
 
-def get_certificates_validity_period_and_checkend_result(hco_namespace_name, tmpdir, secrets_to_skip, seconds=0):
+def get_certificates_validity_period_and_checkend_result(
+    hco_namespace_name, tmpdir, seconds=0
+):
     """
     Get CNV certificates dates
 
     Args:
         hco_namespace_name (str): HCO namespace string
         tmpdir (py.path.local): temporary folder in which the certificates files will reside
-        secrets_to_skip (tuple): names of secret entries that should not be checked due to open bugs
         seconds (int, default: 0): number of seconds to test whether the certificate will expire or not
             according to openssl -checkend command
 
@@ -48,10 +42,11 @@ def get_certificates_validity_period_and_checkend_result(hco_namespace_name, tmp
     certificates_to_check = dict(
         {
             os.path.join(tmpdir, secret): get_base64_decoded_certificate(
-                certificate_data=Secret(name=secret, namespace=hco_namespace_name).instance.data["tls.crt"]
+                certificate_data=cluster_resource(Secret)(
+                    name=secret, namespace=hco_namespace_name
+                ).instance.data["tls.crt"]
             )
             for secret in SECRETS
-            if secret not in secrets_to_skip
         },
         **{
             os.path.join(tmpdir, api_service): get_base64_decoded_certificate(
@@ -70,9 +65,13 @@ def get_certificates_validity_period_and_checkend_result(hco_namespace_name, tmp
         certificates_results[os.path.basename(cert)] = {
             "not_before": re.search("notBefore=(.*)", stripped_output).group(1),
             "not_after": re.search("notAfter=(.*)", stripped_output).group(1),
-            "checkend_result": re.search("Certificate will (not )?expire", stripped_output).group(),
+            "checkend_result": re.search(
+                "Certificate will (not )?expire", stripped_output
+            ).group(),
         }
-        LOGGER.info(f"openssl command output: command={command} error={err} output=\n{out}")
+        LOGGER.info(
+            f"openssl command output: command={command} error={err} output=\n{out}"
+        )
     return certificates_results
 
 
@@ -101,7 +100,7 @@ def dump_certificates_to_files(certificates_filenames_dict):
             file_object.write(cert_data)
 
 
-def wait_for_certificates_renewal(hco_namespace, initial_certificates_dates, secrets_to_skip, tmpdir):
+def wait_for_certificates_renewal(hco_namespace, initial_certificates_dates, tmpdir):
     """
     Wait for certificate renewal to occur, by practically comparing the actual certificates dates (notBefore/notAfter)
     to the initial certificate data.
@@ -109,7 +108,6 @@ def wait_for_certificates_renewal(hco_namespace, initial_certificates_dates, sec
     Args:
         hco_namespace (Namespace): HCO namespace
         initial_certificates_dates (dict): dict with the initial certificates data
-        secrets_to_skip (tuple): names of secret entries that should not be checked due to open bugs
         tmpdir (py.path.local): temporary folder in which the certificates files will reside
 
     Raises:
@@ -124,7 +122,6 @@ def wait_for_certificates_renewal(hco_namespace, initial_certificates_dates, sec
         func=get_certificates_validity_period_and_checkend_result,
         hco_namespace_name=hco_namespace.name,
         tmpdir=tmpdir,
-        secrets_to_skip=secrets_to_skip,
     )
     sample = None
     try:
@@ -133,8 +130,10 @@ def wait_for_certificates_renewal(hco_namespace, initial_certificates_dates, sec
                 if not [
                     certificate
                     for certificate, certificate_data in initial_certificates_dates.items()
-                    if sample[certificate]["not_before"] == certificate_data["not_before"]
-                    and sample[certificate]["not_after"] == certificate_data["not_after"]
+                    if sample[certificate]["not_before"]
+                    == certificate_data["not_before"]
+                    and sample[certificate]["not_after"]
+                    == certificate_data["not_after"]
                 ]:
                     LOGGER.info("Certificate renewed, as expected")
                     break
@@ -149,7 +148,6 @@ def wait_for_certificates_renewal(hco_namespace, initial_certificates_dates, sec
 def verify_certificates_dates_identical_to_initial_dates(
     hco_namespace,
     initial_certificates_dates,
-    secrets_to_skip,
     tmpdir,
 ):
     """
@@ -158,7 +156,6 @@ def verify_certificates_dates_identical_to_initial_dates(
     Args:
         hco_namespace (Namespace): HCO namespace
         initial_certificates_dates (dict): dict with the initial certificates data
-        secrets_to_skip (tuple): names of secret entries that should not be checked due to open bugs
         tmpdir (py.path.local): temporary folder in which the certificates files will reside
 
     Raises:
@@ -173,7 +170,6 @@ def verify_certificates_dates_identical_to_initial_dates(
         func=get_certificates_validity_period_and_checkend_result,
         hco_namespace_name=hco_namespace.name,
         tmpdir=tmpdir,
-        secrets_to_skip=secrets_to_skip,
     )
     try:
         for sample in samples:
@@ -183,4 +179,6 @@ def verify_certificates_dates_identical_to_initial_dates(
                     f"current_certificates_dates={sample}"
                 )
     except TimeoutExpiredError:
-        LOGGER.info("Certificate was not renewed within the expected time frame, as expected")
+        LOGGER.info(
+            "Certificate was not renewed within the expected time frame, as expected"
+        )

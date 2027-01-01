@@ -2,10 +2,9 @@
 Clone tests
 """
 
-import os
-
 import pytest
 from ocp_resources.datavolume import DataVolume
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 
 from tests.storage.utils import (
@@ -48,7 +47,7 @@ def create_vm_from_clone_dv_template(
     storage_class,
     size=None,
 ):
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=vm_name,
         namespace=namespace_name,
         os_flavor=OS_FLAVOR_FEDORA,
@@ -74,7 +73,7 @@ def create_vm_from_clone_dv_template(
         pytest.param(
             {
                 "dv_name": "dv-source",
-                "image": os.path.join(Images.Windows.UEFI_WIN_DIR, Images.Windows.WIN2k19_IMG),
+                "image": f"{Images.Windows.DIR}/{Images.Windows.WIN19_IMG}",
                 "dv_size": Images.Windows.DEFAULT_DV_SIZE,
             },
             marks=(pytest.mark.polarion("CNV-1892")),
@@ -155,12 +154,14 @@ def test_successful_vm_restart_with_cloned_dv(
             {
                 "dv_name": "dv-source",
                 "source": "http",
-                "image": f"{Images.Windows.UEFI_WIN_DIR}/{Images.Windows.WIN19_RAW}",
+                "image": f"{Images.Windows.RAW_DIR}/{Images.Windows.WIN19_RAW}",
                 "dv_size": Images.Windows.DEFAULT_DV_SIZE,
             },
             {
                 "vm_name": f"vm-win-{py_config['latest_windows_os_dict']['os_version']}",
-                "template_labels": py_config["latest_windows_os_dict"]["template_labels"],
+                "template_labels": py_config["latest_windows_os_dict"][
+                    "template_labels"
+                ],
                 "os_version": py_config["latest_windows_os_dict"]["os_version"],
                 "username": py_config["windows_username"],
                 "password": py_config["windows_password"],
@@ -250,7 +251,7 @@ def test_disk_image_after_clone(
         pytest.param(
             {
                 "dv_name": "dv-source-win",
-                "image": f"{Images.Windows.UEFI_WIN_DIR}/{Images.Windows.WIN19_RAW}",
+                "image": f"{Images.Windows.RAW_DIR}/{Images.Windows.WIN19_RAW}",
                 "dv_size": Images.Windows.DEFAULT_DV_SIZE,
             },
             marks=(pytest.mark.polarion("CNV-3552"), pytest.mark.tier3()),
@@ -274,7 +275,12 @@ def test_successful_snapshot_clone(
         storage_class=storage_class,
     ) as cdv:
         cdv.wait_for_dv_success()
-        if OS_FLAVOR_WINDOWS not in data_volume_snapshot_capable_storage_scope_function.url.split("/")[-1]:
+        if (
+            OS_FLAVOR_WINDOWS
+            not in data_volume_snapshot_capable_storage_scope_function.url.split("/")[
+                -1
+            ]
+        ):
             with create_vm_from_dv(dv=cdv) as vm_dv:
                 check_disk_count_in_vm(vm=vm_dv)
         pvc = cdv.pvc

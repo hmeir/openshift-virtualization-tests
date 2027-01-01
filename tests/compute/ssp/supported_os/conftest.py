@@ -2,6 +2,7 @@
 
 import pytest
 from ocp_resources.template import Template
+from ocp_utilities.infra import cluster_resource
 from packaging import version
 
 from tests.compute.contants import REGEDIT_PROC_NAME
@@ -145,13 +146,15 @@ def vm_object_from_template(
     if os_matrix:
         os_matrix_key = [*os_matrix][0]
         vm_name = os_matrix_key
-        labels = Template.generate_template_labels(**os_matrix[os_matrix_key]["template_labels"])
+        labels = Template.generate_template_labels(
+            **os_matrix[os_matrix_key]["template_labels"]
+        )
 
     else:
         vm_name = request.param["vm_name"].replace(".", "-").lower()
         labels = Template.generate_template_labels(**request.param["template_labels"])
 
-    return VirtualMachineForTestsFromTemplate(
+    return cluster_resource(VirtualMachineForTestsFromTemplate)(
         name=vm_name,
         namespace=namespace.name,
         client=unprivileged_client,
@@ -285,6 +288,29 @@ def skip_if_os_version_below_rhel9(rhel_os_matrix__class__):
     os_ver_str = rhel_os_matrix__class__[current_rhel_name]["os_version"]
     if version.parse(os_ver_str) < version.parse("9"):
         pytest.skip("EFI is not enabled by default before RHEL9")
+
+
+@pytest.fixture()
+def skip_efi_if_win_ver_below_11_or_2022(windows_os_matrix__class__):
+    current_win_name = [*windows_os_matrix__class__][0]
+    os_ver_str = windows_os_matrix__class__[current_win_name]["os_version"]
+    parsed_os_ver = version.parse(version=os_ver_str)
+    os_type = windows_os_matrix__class__[current_win_name]["template_labels"][
+        "workload"
+    ]
+
+    if os_type == Template.Workload.DESKTOP and parsed_os_ver < version.parse("11"):
+        pytest.skip("EFI is enabled by default only on desktop Windows 11 and above")
+    if os_type == Template.Workload.SERVER and version.parse(
+        "2000"
+    ) < parsed_os_ver < version.parse("2022"):
+        pytest.skip("EFI is enabled by default only on Windows Server 2022 and above")
+
+
+@pytest.fixture()
+def skip_guest_agent_on_win12(windows_os_matrix__class__):
+    if "win-2012" in [*windows_os_matrix__class__][0]:
+        pytest.skip("win-2012 doesn't support powershell commands")
 
 
 def skip_on_guest_agent_version(vm, ga_version):

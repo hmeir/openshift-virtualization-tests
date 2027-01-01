@@ -26,6 +26,7 @@ from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 from utilities.constants import (
     CDI_UPLOADPROXY,
     OS_FLAVOR_CIRROS,
+    TIMEOUT_1SEC,
     TIMEOUT_2MIN,
     TIMEOUT_30MIN,
     Images,
@@ -33,6 +34,7 @@ from utilities.constants import (
 from utilities.hco import ResourceEditorValidateHCOReconcile
 from utilities.infra import (
     cleanup_artifactory_secret_and_config_map,
+    cluster_resource,
     get_artifactory_config_map,
     get_artifactory_secret,
     get_http_image_url,
@@ -62,8 +64,10 @@ def import_image_to_dv(
     storage_ns_name,
     https_server_certificate,
 ):
-    url = get_file_url_https_server(images_https_server=images_https_server_name, file_name=Images.Cirros.QCOW2_IMG)
-    with ConfigMap(
+    url = get_file_url_https_server(
+        images_https_server=images_https_server_name, file_name=Images.Cirros.QCOW2_IMG
+    )
+    with cluster_resource(ConfigMap)(
         name="https-cert-configmap",
         namespace=storage_ns_name,
         data={"tlsregistry.crt": https_server_certificate},
@@ -80,7 +84,9 @@ def import_image_to_dv(
 
 
 @contextmanager
-def upload_image_to_dv(dv_name, storage_ns_name, storage_class, client, consume_wffc=True):
+def upload_image_to_dv(
+    dv_name, storage_ns_name, storage_class, client, consume_wffc=True
+):
     with create_dv(
         source="upload",
         dv_name=dv_name,
@@ -96,7 +102,9 @@ def upload_image_to_dv(dv_name, storage_ns_name, storage_class, client, consume_
 
 @contextmanager
 def upload_token_request(storage_ns_name, pvc_name, data):
-    with UploadTokenRequest(name="upload-image", namespace=storage_ns_name, pvc_name=pvc_name) as utr:
+    with cluster_resource(UploadTokenRequest)(
+        name="upload-image", namespace=storage_ns_name, pvc_name=pvc_name
+    ) as utr:
         token = utr.create().status.token
         LOGGER.info("Ensure upload was successful")
         sampler = TimeoutSampler(
@@ -123,7 +131,9 @@ def create_windows_vm_validate_guest_agent_info(
         namespace=namespace,
         unprivileged_client=unprivileged_client,
     ) as vm_dv:
-        wait_for_windows_vm(vm=vm_dv, version=vm_params["os_version"], timeout=TIMEOUT_30MIN)
+        wait_for_windows_vm(
+            vm=vm_dv, version=vm_params["os_version"], timeout=TIMEOUT_30MIN
+        )
         validate_os_info_vmi_vs_windows_os(vm=vm_dv)
 
 
@@ -140,23 +150,27 @@ def upload_image(token, data, asynchronous=False):
     except (OSError, IOError):
         fd_data = data
 
-    return requests.post(url=uploadproxy_url, data=fd_data, headers=headers, verify=False).status_code
+    return requests.post(
+        url=uploadproxy_url, data=fd_data, headers=headers, verify=False
+    ).status_code
 
 
 class HttpService(Service):
     def to_dict(self):
         super().to_dict()
-        self.res.update({
-            "spec": {
-                "selector": {"name": "internal-http"},
-                "ports": [
-                    {"name": "rate-limit", "port": 82},
-                    {"name": "http-auth", "port": 81},
-                    {"name": "http-no-auth", "port": 80},
-                    {"name": "https", "port": 443},
-                ],
+        self.res.update(
+            {
+                "spec": {
+                    "selector": {"name": "internal-http"},
+                    "ports": [
+                        {"name": "rate-limit", "port": 82},
+                        {"name": "http-auth", "port": 81},
+                        {"name": "http-no-auth", "port": 80},
+                        {"name": "https", "port": 443},
+                    ],
+                }
             }
-        })
+        )
 
 
 def get_file_url_https_server(images_https_server, file_name):
@@ -165,12 +179,15 @@ def get_file_url_https_server(images_https_server, file_name):
 
 @contextmanager
 def create_cluster_role(
-    name: str, api_groups: list[str], verbs: list[str], permissions_to_resources: list[str]
+    name: str,
+    api_groups: list[str],
+    verbs: list[str],
+    permissions_to_resources: list[str],
 ) -> Generator:
     """
     Create cluster role
     """
-    with ClusterRole(
+    with cluster_resource(ClusterRole)(
         name=name,
         rules=[
             {
@@ -197,7 +214,7 @@ def create_role_binding(
     """
     Create role binding
     """
-    with RoleBinding(
+    with cluster_resource(RoleBinding)(
         name=name,
         namespace=namespace,
         subjects_kind=subjects_kind,
@@ -251,7 +268,9 @@ def create_vm_and_verify_image_permission(dv: DataVolume) -> None:
 def verify_vm_disk_image_permission(vm: VirtualMachine) -> None:
     v_pod = vm.vmi.virt_launcher_pod
     LOGGER.debug("Check image exist, permission and ownership")
-    output = v_pod.execute(command=["ls", "-l", "/var/run/kubevirt-private/vmi-disks/dv-disk"])
+    output = v_pod.execute(
+        command=["ls", "-l", "/var/run/kubevirt-private/vmi-disks/dv-disk"]
+    )
     assert "disk.img" in output
     assert "-rw-rw----." in output
     assert "qemu qemu" in output
@@ -273,7 +292,7 @@ def get_importer_pod(
     try:
         for pod in TimeoutSampler(
             wait_timeout=30,
-            sleep=1,
+            sleep=TIMEOUT_1SEC,
             func=get_pod_by_name_prefix,
             dyn_client=dyn_client,
             pod_prefix="importer",
@@ -292,7 +311,8 @@ def wait_for_importer_container_message(importer_pod, msg):
         sampled_msg = TimeoutSampler(
             wait_timeout=120,
             sleep=5,
-            func=lambda: importer_container_status_reason(importer_pod) == Pod.Status.CRASH_LOOPBACK_OFF
+            func=lambda: importer_container_status_reason(importer_pod)
+            == Pod.Status.CRASH_LOOPBACK_OFF
             and msg
             in importer_pod.instance.status.containerStatuses[0]
             .get("lastState", {})
@@ -321,9 +341,13 @@ def importer_container_status_reason(pod):
 
 def assert_pvc_snapshot_clone_annotation(pvc, storage_class):
     clone_type_annotation_str = f"{Resource.ApiGroup.CDI_KUBEVIRT_IO}/cloneType"
-    clone_type_annotation = pvc.instance["metadata"].get("annotations").get(clone_type_annotation_str)
+    clone_type_annotation = (
+        pvc.instance["metadata"].get("annotations").get(clone_type_annotation_str)
+    )
     # For snapshot capable storage, 'csi-clone' may be set in the StorageProfile
-    expected_clone_type_annotation = StorageProfile(name=storage_class).instance.status.cloneStrategy
+    expected_clone_type_annotation = cluster_resource(StorageProfile)(
+        name=storage_class
+    ).instance.status.cloneStrategy
     assert (
         clone_type_annotation == expected_clone_type_annotation
     ), f"{clone_type_annotation_str}: {clone_type_annotation}, expected: '{expected_clone_type_annotation}'"
@@ -352,12 +376,14 @@ def get_hpp_daemonset(hco_namespace, hpp_cr_suffix):
 def create_windows19_vm(dv_name, namespace, client, vm_name, cpu_model, storage_class):
     artifactory_secret = get_artifactory_secret(namespace=namespace)
     artifactory_config_map = get_artifactory_config_map(namespace=namespace)
-    dv = DataVolume(
+    dv = cluster_resource(DataVolume)(
         name=dv_name,
         namespace=namespace,
         storage_class=storage_class,
         source="http",
-        url=get_http_image_url(image_directory=Images.Windows.UEFI_WIN_DIR, image_name=Images.Windows.WIN2k19_IMG),
+        url=get_http_image_url(
+            image_directory=Images.Windows.RAW_DIR, image_name=Images.Windows.WIN19_RAW
+        ),
         size=Images.Windows.DEFAULT_DV_SIZE,
         client=client,
         api_name="storage",
@@ -365,18 +391,21 @@ def create_windows19_vm(dv_name, namespace, client, vm_name, cpu_model, storage_
         cert_configmap=artifactory_config_map.name,
     )
     dv.to_dict()
-    with VirtualMachineForTestsFromTemplate(
+    with cluster_resource(VirtualMachineForTestsFromTemplate)(
         name=vm_name,
         namespace=namespace,
         client=client,
-        labels=Template.generate_template_labels(**py_config["latest_windows_os_dict"]["template_labels"]),
+        labels=Template.generate_template_labels(
+            **py_config["latest_windows_os_dict"]["template_labels"]
+        ),
         cpu_model=cpu_model,
         data_volume_template={"metadata": dv.res["metadata"], "spec": dv.res["spec"]},
     ) as vm:
         running_vm(vm=vm)
         yield vm
     cleanup_artifactory_secret_and_config_map(
-        artifactory_secret=artifactory_secret, artifactory_config_map=artifactory_config_map
+        artifactory_secret=artifactory_secret,
+        artifactory_config_map=artifactory_config_map,
     )
 
 
@@ -385,7 +414,7 @@ def update_scratch_space_sc(cdi_config, new_sc, hco):
     def _wait_for_sc_update():
         samples = TimeoutSampler(
             wait_timeout=30,
-            sleep=1,
+            sleep=TIMEOUT_1SEC,
             func=lambda: cdi_config.scratch_space_storage_class_from_status == new_sc,
         )
         for sample in samples:
@@ -413,7 +442,9 @@ def create_cirros_dv(
     with create_dv(
         dv_name=f"dv-{name}",
         namespace=namespace,
-        url=get_http_image_url(image_directory=Images.Cirros.DIR, image_name=Images.Cirros.QCOW2_IMG),
+        url=get_http_image_url(
+            image_directory=Images.Cirros.DIR, image_name=Images.Cirros.QCOW2_IMG
+        ),
         size=dv_size,
         storage_class=storage_class,
         access_modes=access_modes,
@@ -430,9 +461,10 @@ def check_snapshot_indication(snapshot, is_online):
     if is_online:
         assert online in snapshot_indications, f"No Snapshot indication '{online}'"
     else:
-        assert (
-            not snapshot_indications
-        ), f"Snapshot should not have indications, current indications: {snapshot_indications}"
+        assert not snapshot_indications, (
+            "Snapshot should not have indications, "
+            f"current indications: {snapshot_indications}"
+        )
 
 
 @contextmanager
@@ -446,16 +478,17 @@ def create_cirros_vm(
     wait_running=True,
     volume_mode=None,
     cpu_model=None,
-    annotations=None,
 ):
     artifactory_secret = get_artifactory_secret(namespace=namespace)
     artifactory_config_map = get_artifactory_config_map(namespace=namespace)
 
-    dv = DataVolume(
+    dv = cluster_resource(DataVolume)(
         name=dv_name,
         namespace=namespace,
         source="http",
-        url=get_http_image_url(image_directory=Images.Cirros.DIR, image_name=Images.Cirros.QCOW2_IMG),
+        url=get_http_image_url(
+            image_directory=Images.Cirros.DIR, image_name=Images.Cirros.QCOW2_IMG
+        ),
         storage_class=storage_class,
         size=Images.Cirros.DEFAULT_DV_SIZE,
         api_name="storage",
@@ -465,7 +498,7 @@ def create_cirros_vm(
     )
     dv.to_dict()
     dv_metadata = dv.res["metadata"]
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         client=client,
         name=vm_name,
         namespace=dv_metadata["namespace"],
@@ -475,7 +508,6 @@ def create_cirros_vm(
         node_selector=node,
         running=True,
         cpu_model=cpu_model,
-        annotations=annotations,
     ) as vm:
         if wait_running:
             running_vm(vm=vm, wait_for_interfaces=False)
@@ -484,7 +516,7 @@ def create_cirros_vm(
 
 @contextmanager
 def create_pod_for_pvc(pvc, volume_mode):
-    with PodWithPVC(
+    with cluster_resource(PodWithPVC)(
         namespace=pvc.namespace,
         name=f"{pvc.name}-pod",
         pvc_name=pvc.name,
@@ -492,6 +524,12 @@ def create_pod_for_pvc(pvc, volume_mode):
     ) as pod:
         pod.wait_for_status(status=pod.Status.RUNNING)
         yield pod
+
+
+def assert_disk_img(pod):
+    disk_img = "disk.img"
+    ls_pvc_output = pod.execute(command=shlex.split(f"ls -1 /pvc/{disk_img}"))
+    assert disk_img in ls_pvc_output, f"{disk_img} is not in: {ls_pvc_output}"
 
 
 def get_file_url(url, file_name):
@@ -507,7 +545,8 @@ def assert_num_files_in_pod(pod, expected_num_of_files):
 
 def assert_use_populator(pvc, storage_class, cluster_csi_drivers_names):
     expected_use_populator_value = (
-        StorageClass(name=storage_class).instance.get("provisioner") in cluster_csi_drivers_names
+        cluster_resource(StorageClass)(name=storage_class).instance.get("provisioner")
+        in cluster_csi_drivers_names
     )
     assert pvc.use_populator == expected_use_populator_value
 
@@ -519,7 +558,9 @@ def wait_for_processes_exit_successfully(processes, timeout):
             process.join(timeout)
             if process.exception:
                 raise process.exception
-            assert process.exitcode == 0, f"The object {object_name} wasn't created in the given time"
+            assert (
+                process.exitcode == 0
+            ), f"The object {object_name} wasn't created in the given time"
     except Exception as e:
         LOGGER.error(f"failed with the exception - {e}")
         raise
@@ -535,6 +576,26 @@ def clean_up_multiprocess(processes, object_list):
             if process.is_alive():
                 process.kill()
         except Exception as e:
-            print(f"Error killing process {process}, associated with {object_name}: {e}")
+            print(
+                f"Error killing process {process}, associated with {object_name}: {e}"
+            )
         finally:
             process.close()
+
+
+def wait_for_dv_non_succeeded_status(dv, timeout=TIMEOUT_2MIN):
+    LOGGER.info(f"Wait for dv {dv.name} non succeeded status")
+    sample = None
+    try:
+        for sample in TimeoutSampler(
+            sleep=TIMEOUT_1SEC,
+            wait_timeout=timeout,
+            func=lambda: dv.instance.get("status", {}).get("phase"),
+        ):
+            if sample != DataVolume.Status.SUCCEEDED:
+                return
+    except TimeoutExpiredError:
+        LOGGER.error(
+            f"Timeout waiting for non succeeded status. Current status: {sample}"
+        )
+        raise

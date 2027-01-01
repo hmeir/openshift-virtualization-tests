@@ -53,14 +53,14 @@ LINUX_DV_PARAMS = [
 WINDOWS_DV_PARAMS = [
     {
         "dv-ocs-win": {
-            "image_path": os.path.join(Images.Windows.UEFI_WIN_DIR, Images.Windows.WIN10_IMG),
+            "image_path": os.path.join(Images.Windows.DIR, Images.Windows.WIN10_IMG),
             "dv_size": Images.Windows.DEFAULT_DV_SIZE,
             "storage_class": StorageClassNames.CEPH_RBD_VIRTUALIZATION,
         }
     },
     {
         "dv-nfs-win": {
-            "image_path": os.path.join(Images.Windows.UEFI_WIN_DIR, Images.Windows.WIN10_IMG),
+            "image_path": os.path.join(Images.Windows.DIR, Images.Windows.WIN10_IMG),
             "dv_size": Images.Windows.DEFAULT_DV_SIZE,
             "storage_class": StorageClassNames.NFS,
         }
@@ -70,14 +70,18 @@ WINDOWS_DV_PARAMS = [
 WSL2_DV_PARAMS = [
     {
         "dv-win10-wsl2-win": {
-            "image_path": os.path.join(Images.Windows.UEFI_WIN_DIR, Images.Windows.WIN10_WSL2_IMG),
-            "dv_size": Images.Windows.DEFAULT_DV_SIZE,
+            "image_path": os.path.join(
+                Images.Windows.DIR, Images.Windows.WIN10_WSL2_IMG
+            ),
+            "dv_size": Images.Windows.WSL2_DV_SIZE,
             "storage_class": StorageClassNames.CEPH_RBD_VIRTUALIZATION,
         }
     },
     {
         "dv-win11-wsl2-win": {
-            "image_path": os.path.join(Images.Windows.DIR, Images.Windows.WIN11_WSL2_IMG),
+            "image_path": os.path.join(
+                Images.Windows.DIR, Images.Windows.WIN11_WSL2_IMG
+            ),
             "dv_size": Images.Windows.DEFAULT_DV_SIZE,
             "storage_class": StorageClassNames.CEPH_RBD_VIRTUALIZATION,
         }

@@ -11,7 +11,9 @@ LOGGER = logging.getLogger(__name__)
 
 
 def get_vm_cpu_list(vm):
-    vcpuinfo = vm.vmi.virt_launcher_pod.execute(command=shlex.split(f"virsh vcpuinfo {vm.namespace}_{vm.name}"))
+    vcpuinfo = vm.vmi.virt_launcher_pod.execute(
+        command=shlex.split(f"virsh vcpuinfo {vm.namespace}_{vm.name}")
+    )
 
     return [cpu.split()[1] for cpu in vcpuinfo.split("\n") if re.search(r"^CPU:", cpu)]
 
@@ -50,7 +52,9 @@ def get_numa_cpu_allocation(vm_cpus, numa_nodes):
         return cpus
 
     for node in numa_nodes.keys():
-        if all(cpu in _parse_ranges_to_list(ranges=numa_nodes[node]) for cpu in vm_cpus):
+        if all(
+            cpu in _parse_ranges_to_list(ranges=numa_nodes[node]) for cpu in vm_cpus
+        ):
             return node
 
 
@@ -116,7 +120,9 @@ def validate_dedicated_emulatorthread(vm):
         # When isolateEmulatorThread is set to True,
         # Ensure that KubeVirt will allocate one additional dedicated CPU,
         # exclusively for the emulator thread.
-        assert emulatorpin_cpuset != vcpupin_cpuset, assert_msg(emulatorpin=emulatorpin_cpuset, vcpupin=vcpupin_cpuset)
+        assert emulatorpin_cpuset != vcpupin_cpuset, assert_msg(
+            emulatorpin=emulatorpin_cpuset, vcpupin=vcpupin_cpuset
+        )
     else:
         vcpupin_cpuset = [pcpu_id["@cpuset"] for pcpu_id in cputune["vcpupin"]]
         assert emulatorpin_cpuset not in vcpupin_cpuset, assert_msg(
@@ -148,7 +154,9 @@ def assert_msg(emulatorpin, vcpupin):
 
 
 def assert_virt_launcher_pod_cpu_manager_node_selector(virt_launcher_pod):
-    assert virt_launcher_pod.spec.nodeSelector.cpumanager, "NUMA Pod doesn't have cpumanager node selector"
+    assert (
+        virt_launcher_pod.spec.nodeSelector.cpumanager
+    ), "NUMA Pod doesn't have cpumanager node selector"
 
 
 def assert_numa_cpu_allocation(vm_cpus, numa_nodes):
@@ -164,6 +172,6 @@ def assert_cpus_and_sriov_on_same_node(vm, utility_pods):
     )
     sriov_alloc = get_numa_sriov_allocation(vm=vm, utility_pods=utility_pods)
 
-    assert set(cpu_alloc) == set(
-        sriov_alloc
+    assert (
+        set(cpu_alloc) == set(sriov_alloc)
     ), f"SR-IOV and CPUs are on different NUMA nodes! CPUs allocated to node {cpu_alloc}, SR-IOV to node {sriov_alloc}"

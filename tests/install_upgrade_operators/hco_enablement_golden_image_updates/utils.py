@@ -15,7 +15,8 @@ HCO_CR_DATA_IMPORT_SCHEDULE_KEY = "dataImportSchedule"
 RE_NAMED_GROUP_MINUTES = "minutes"
 RE_NAMED_GROUP_HOURS = "hours"
 DATA_IMPORT_SCHEDULE_RANDOM_MINUTES_REGEX = (
-    rf"(?P<{RE_NAMED_GROUP_MINUTES}>\d+)\s+" rf"(?P<{RE_NAMED_GROUP_HOURS}>\d+)\/12\s+\*\s+\*\s+\*\s*$"
+    rf"(?P<{RE_NAMED_GROUP_MINUTES}>\d+)\s+"
+    rf"(?P<{RE_NAMED_GROUP_HOURS}>\d+)\/12\s+\*\s+\*\s+\*\s*$"
 )
 COMMON_TEMPLATE = "commonTemplate"
 CUSTOM_CRON_TEMPLATE = {
@@ -67,25 +68,34 @@ def get_random_minutes_hours_fields_from_data_import_schedule(target_string):
         "No regex match against the string: "
         f"regex={DATA_IMPORT_SCHEDULE_RANDOM_MINUTES_REGEX} target_value={target_string}"
     )
-    return re_result.group(RE_NAMED_GROUP_MINUTES), re_result.group(RE_NAMED_GROUP_HOURS)
+    return re_result.group(RE_NAMED_GROUP_MINUTES), re_result.group(
+        RE_NAMED_GROUP_HOURS
+    )
 
 
 def get_modifed_common_template_names(hyperconverged):
     return [
         template["metadata"]["name"]
         for template in get_templates_by_type_from_hco_status(
-            hco_status_templates=hyperconverged.instance.to_dict()["status"][SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME],
+            hco_status_templates=hyperconverged.instance.to_dict()["status"][
+                SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME
+            ],
         )
         if template["status"].get("modified")
     ]
 
 
-def get_templates_by_type_from_hco_status(hco_status_templates, template_type=COMMON_TEMPLATE):
+def get_templates_by_type_from_hco_status(
+    hco_status_templates, template_type=COMMON_TEMPLATE
+):
     return [
         template
         for template in hco_status_templates
         if (template_type == COMMON_TEMPLATE and template["status"].get(template_type))
-        or (template_type == "customTemplate" and not template["status"].get(COMMON_TEMPLATE))
+        or (
+            template_type == "customTemplate"
+            and not template["status"].get(COMMON_TEMPLATE)
+        )
     ]
 
 
@@ -93,7 +103,9 @@ def get_data_import_cron_by_name(namespace, cron_name):
     data_import_cron = DataImportCron(name=cron_name, namespace=namespace)
     if data_import_cron.exists:
         return data_import_cron
-    raise ResourceNotFoundError(f"DataImportCron: {data_import_cron} not found in namespace: {namespace}")
+    raise ResourceNotFoundError(
+        f"DataImportCron: {data_import_cron} not found in namespace: {namespace}"
+    )
 
 
 def get_template_dict_by_name(template_name, templates):

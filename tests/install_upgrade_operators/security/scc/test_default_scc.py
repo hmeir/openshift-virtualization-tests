@@ -22,4 +22,7 @@ def test_users_in_privileged_scc(skip_not_openshift, privileged_scc):
     """
     assert len(privileged_scc.instance.users) == 2
     assert privileged_scc.instance.users[0] == "system:admin"
-    assert privileged_scc.instance.users[1] == "system:serviceaccount:openshift-infra:build-controller"
+    assert (
+        privileged_scc.instance.users[1]
+        == "system:serviceaccount:openshift-infra:build-controller"
+    )

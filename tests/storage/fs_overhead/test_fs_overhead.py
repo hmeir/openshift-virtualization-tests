@@ -7,6 +7,7 @@ import pytest
 from ocp_resources.cdi import CDI
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
+from ocp_utilities.infra import cluster_resource
 
 from tests.storage.utils import create_cirros_vm
 from utilities.constants import Images
@@ -28,13 +29,19 @@ def assert_fs_overhead_added(actual_size, requested_size):
 
 
 @pytest.fixture(scope="module")
-def updated_fs_overhead_20_with_hco(storage_class_with_filesystem_volume_mode, hyperconverged_resource_scope_module):
+def updated_fs_overhead_20_with_hco(
+    storage_class_with_filesystem_volume_mode, hyperconverged_resource_scope_module
+):
     with ResourceEditorValidateHCOReconcile(
         patches={
             hyperconverged_resource_scope_module: {
                 "spec": {
                     "filesystemOverhead": {
-                        "storageClass": {storage_class_with_filesystem_volume_mode: str(FS_OVERHEAD_20)}
+                        "storageClass": {
+                            storage_class_with_filesystem_volume_mode: str(
+                                FS_OVERHEAD_20
+                            )
+                        }
                     }
                 }
             }
@@ -46,7 +53,9 @@ def updated_fs_overhead_20_with_hco(storage_class_with_filesystem_volume_mode, h
 
 
 @pytest.fixture()
-def vm_for_fs_overhead_test(namespace, unprivileged_client, storage_class_with_filesystem_volume_mode):
+def vm_for_fs_overhead_test(
+    namespace, unprivileged_client, storage_class_with_filesystem_volume_mode
+):
     with create_cirros_vm(
         storage_class=storage_class_with_filesystem_volume_mode,
         namespace=namespace.name,
@@ -75,18 +84,26 @@ def uploaded_cirros_dv(
         volume_mode=DataVolume.VolumeMode.FILE,
         insecure=True,
     ):
-        yield DataVolume(name=dv_name, namespace=namespace.name)
+        yield cluster_resource(DataVolume)(name=dv_name, namespace=namespace.name)
 
 
 @pytest.mark.polarion("CNV-8635")
-def test_import_vm_with_specify_fs_overhead(updated_fs_overhead_20_with_hco, vm_for_fs_overhead_test):
+def test_import_vm_with_specify_fs_overhead(
+    updated_fs_overhead_20_with_hco, vm_for_fs_overhead_test
+):
     vm_metadata = vm_for_fs_overhead_test.data_volume_template["metadata"]
     assert_fs_overhead_added(
         actual_size=get_pvc_size_gib(
-            pvc=PersistentVolumeClaim(name=vm_metadata["name"], namespace=vm_metadata["namespace"])
+            pvc=PersistentVolumeClaim(
+                name=vm_metadata["name"], namespace=vm_metadata["namespace"]
+            )
         ),
         requested_size=bitmath.GiB(
-            int(vm_for_fs_overhead_test.data_volume_template["spec"]["storage"]["resources"]["requests"]["storage"][0])
+            int(
+                vm_for_fs_overhead_test.data_volume_template["spec"]["storage"][
+                    "resources"
+                ]["requests"]["storage"][0]
+            )
         ),
     )
 

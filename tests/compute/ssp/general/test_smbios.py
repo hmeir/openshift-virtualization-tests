@@ -5,6 +5,7 @@ Test SMBIOS values from kubevirt config are:
 """
 
 import pytest
+from ocp_utilities.infra import cluster_resource
 
 from tests.compute.ssp import utils as ssp_utils
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
@@ -15,7 +16,7 @@ pytestmark = [pytest.mark.post_upgrade, pytest.mark.gating]
 @pytest.fixture()
 def configmap_smbios_vm(namespace):
     name = "configmap-smbios-vm"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
         body=fedora_vm_body(name=name),
@@ -36,8 +37,12 @@ def smbios_defaults(cnv_current_version):
 
 
 @pytest.mark.polarion("CNV-4346")
-def test_cm_smbios_defaults(skip_upstream, smbios_from_kubevirt_config, smbios_defaults):
-    ssp_utils.check_smbios_defaults(smbios_defaults=smbios_defaults, cm_values=smbios_from_kubevirt_config)
+def test_cm_smbios_defaults(
+    skip_upstream, smbios_from_kubevirt_config, smbios_defaults
+):
+    ssp_utils.check_smbios_defaults(
+        smbios_defaults=smbios_defaults, cm_values=smbios_from_kubevirt_config
+    )
 
 
 @pytest.mark.polarion("CNV-4325")

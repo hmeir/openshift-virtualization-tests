@@ -9,6 +9,7 @@ from ocp_resources.data_source import DataSource
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.resource import ResourceEditor
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import py_config
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
@@ -43,14 +44,19 @@ pytestmark = pytest.mark.post_upgrade
 
 
 def wait_for_existing_auto_update_data_import_crons(admin_client, namespace):
-    def _get_missing_data_import_crons(_client, _namespace, _auto_boot_data_import_cron_prefixes):
-        data_import_crons = get_data_import_crons(admin_client=_client, namespace=_namespace)
+    def _get_missing_data_import_crons(
+        _client, _namespace, _auto_boot_data_import_cron_prefixes
+    ):
+        data_import_crons = get_data_import_crons(
+            admin_client=_client, namespace=_namespace
+        )
         return [
             data_import_cron_prefix
             for data_import_cron_prefix in _auto_boot_data_import_cron_prefixes
             if data_import_cron_prefix
             not in [
-                re.sub(DATA_IMPORT_CRON_SUFFIX, "", data_import_cron.name) for data_import_cron in data_import_crons
+                re.sub(DATA_IMPORT_CRON_SUFFIX, "", data_import_cron.name)
+                for data_import_cron in data_import_crons
             ]
         ]
 
@@ -94,23 +100,32 @@ def create_vm_with_infer_from_volume(
     namespace,
     data_source_for_test,
 ):
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name="vm-with-infer-from-volume",
         namespace=namespace.name,
         client=client,
         vm_instance_type_infer=DV_DISK,
         vm_preference_infer=DV_DISK,
-        data_volume_template=data_volume_template_with_source_ref_dict(data_source=data_source_for_test),
+        data_volume_template=data_volume_template_with_source_ref_dict(
+            data_source=data_source_for_test
+        ),
     ) as vm:
         return vm
 
 
 def verify_expected_volumes_exist(existing_volume_names, expected_volume_names):
     LOGGER.info("Verify volumes are not deleted after opt-out.")
-    assert all([
-        any([expected_name in existing_name for existing_name in existing_volume_names])
-        for expected_name in expected_volume_names
-    ]), f"Not all Volumes exist!\nExisting: {existing_volume_names}\nExpected: {expected_volume_names}"
+    assert all(
+        [
+            any(
+                [
+                    expected_name in existing_name
+                    for existing_name in existing_volume_names
+                ]
+            )
+            for expected_name in expected_volume_names
+        ]
+    ), f"Not all Volumes exist!\nExisting: {existing_volume_names}\nExpected: {expected_volume_names}"
 
 
 @pytest.fixture()
@@ -127,13 +142,17 @@ def updated_data_import_cron(
     updated_hco_with_custom_data_import_cron_scope_function,
     hyperconverged_resource_scope_function,
 ):
-    updated_hco_with_custom_data_import_cron_scope_function["spec"]["template"]["spec"]["source"]["registry"]["url"] = (
-        DEFAULT_FEDORA_REGISTRY_URL
-    )
+    updated_hco_with_custom_data_import_cron_scope_function["spec"]["template"]["spec"][
+        "source"
+    ]["registry"]["url"] = DEFAULT_FEDORA_REGISTRY_URL
     ResourceEditor(
         patches={
             hyperconverged_resource_scope_function: {
-                "spec": {"dataImportCronTemplates": [updated_hco_with_custom_data_import_cron_scope_function]}
+                "spec": {
+                    "dataImportCronTemplates": [
+                        updated_hco_with_custom_data_import_cron_scope_function
+                    ]
+                }
             }
         }
     ).update()
@@ -158,7 +177,9 @@ def reconciled_custom_data_source(custom_data_source_scope_function):
 
 
 @pytest.fixture()
-def vm_from_custom_data_import_cron(custom_data_source_scope_function, namespace, unprivileged_client):
+def vm_from_custom_data_import_cron(
+    custom_data_source_scope_function, namespace, unprivileged_client
+):
     with vm_with_data_source(
         data_source=custom_data_source_scope_function,
         namespace=namespace,
@@ -221,12 +242,18 @@ def created_data_import_cron(
     golden_images_data_import_cron_job_dict,
 ):
     cron_job_name = "data-import-cron-for-test"
-    data_import_cron_for_test_res = copy.deepcopy(golden_images_data_import_cron_job_dict)
-    data_import_cron_for_test_res["metadata"]["namespace"] = data_import_cron_namespace.name
+    data_import_cron_for_test_res = copy.deepcopy(
+        golden_images_data_import_cron_job_dict
+    )
+    data_import_cron_for_test_res["metadata"]["namespace"] = (
+        data_import_cron_namespace.name
+    )
     data_import_cron_for_test_res["metadata"]["name"] = cron_job_name
     del data_import_cron_for_test_res["metadata"]["resourceVersion"]
     del data_import_cron_for_test_res["status"]
-    data_import_cron_for_test = DataImportCron(name=cron_job_name, namespace=data_import_cron_namespace.name)
+    data_import_cron_for_test = cluster_resource(DataImportCron)(
+        name=cron_job_name, namespace=data_import_cron_namespace.name
+    )
     data_import_cron_for_test.res = data_import_cron_for_test_res
     yield data_import_cron_for_test.deploy()
     data_import_cron_for_test.clean_up()
@@ -238,7 +265,10 @@ def existing_golden_images_volumes_scope_function(
     golden_images_volume_snapshot_scope_function,
     golden_images_data_import_crons_scope_function,
 ):
-    if golden_images_data_import_crons_scope_function[0].instance.status.sourceFormat == "pvc":
+    if (
+        golden_images_data_import_crons_scope_function[0].instance.status.sourceFormat
+        == "pvc"
+    ):
         cluster_volumes = golden_images_persistent_volume_claims_scope_function
     else:
         cluster_volumes = golden_images_volume_snapshot_scope_function
@@ -252,7 +282,9 @@ def test_opt_in_data_import_cron_creation(
     golden_images_namespace,
 ):
     LOGGER.info("Verify all DataImportCrons are created when opted in")
-    wait_for_existing_auto_update_data_import_crons(admin_client=admin_client, namespace=golden_images_namespace)
+    wait_for_existing_auto_update_data_import_crons(
+        admin_client=admin_client, namespace=golden_images_namespace
+    )
 
 
 @pytest.mark.parametrize(
@@ -302,11 +334,13 @@ def test_opt_out_custom_data_import_cron_via_hco_not_deleted(
     golden_images_namespace,
 ):
     LOGGER.info("Test Custom DataImportCron is not deleted after opt-out")
-    assert DataImportCron(
-        client=admin_client,
-        name=CUSTOM_DATA_IMPORT_CRON_NAME,
-        namespace=golden_images_namespace.name,
-    ).exists, f"Custom DataImportCron {CUSTOM_DATA_IMPORT_CRON_NAME} not found after opt out"
+    assert (
+        DataImportCron(
+            client=admin_client,
+            name=CUSTOM_DATA_IMPORT_CRON_NAME,
+            namespace=golden_images_namespace.name,
+        ).exists
+    ), f"Custom DataImportCron {CUSTOM_DATA_IMPORT_CRON_NAME} not found after opt out"
 
 
 class TestDataImportCronDefaultStorageClass:
@@ -336,8 +370,13 @@ def test_data_import_cron_deletion_on_opt_out(
     disabled_common_boot_image_import_feature_gate_scope_function,
 ):
     LOGGER.info("Verify DataImportCrons are deleted after opt-out.")
-    wait_for_deleted_data_import_crons(data_import_crons=golden_images_data_import_crons_scope_function)
-    expected_volume_names = [list(datasource)[0] for datasource in py_config["auto_update_data_source_matrix"]]
+    wait_for_deleted_data_import_crons(
+        data_import_crons=golden_images_data_import_crons_scope_function
+    )
+    expected_volume_names = [
+        list(datasource)[0]
+        for datasource in py_config["auto_update_data_source_matrix"]
+    ]
     verify_expected_volumes_exist(
         existing_volume_names=existing_golden_images_volumes_scope_function,
         expected_volume_names=expected_volume_names,
@@ -349,7 +388,9 @@ def test_data_import_cron_reconciled_after_deletion(
     golden_images_data_import_crons_scope_function,
 ):
     data_import_cron = golden_images_data_import_crons_scope_function[0]
-    LOGGER.info(f"Verify dataImportCron {data_import_cron.name} is reconciled after deletion.")
+    LOGGER.info(
+        f"Verify dataImportCron {data_import_cron.name} is reconciled after deletion."
+    )
 
     data_import_cron_orig_uid = data_import_cron.instance.metadata.uid
     # Not passing 'wait' as creation time is almost instant
@@ -359,7 +400,8 @@ def test_data_import_cron_reconciled_after_deletion(
         for sample in TimeoutSampler(
             wait_timeout=TIMEOUT_5MIN,
             sleep=5,
-            func=lambda: data_import_cron.instance.metadata.uid != data_import_cron_orig_uid,
+            func=lambda: data_import_cron.instance.metadata.uid
+            != data_import_cron_orig_uid,
         ):
             if sample:
                 return
@@ -373,10 +415,18 @@ def test_data_import_cron_blocked_update(
     golden_images_data_import_crons_scope_function,
 ):
     updated_data_import_cron = golden_images_data_import_crons_scope_function[0]
-    LOGGER.info(f"Verify dataImportCron {updated_data_import_cron.name} cannot be updated.")
-    with pytest.raises(UnprocessibleEntityError, match=r".*Cannot update DataImportCron Spec.*"):
+    LOGGER.info(
+        f"Verify dataImportCron {updated_data_import_cron.name} cannot be updated."
+    )
+    with pytest.raises(
+        UnprocessibleEntityError, match=r".*Cannot update DataImportCron Spec.*"
+    ):
         with ResourceEditorValidateHCOReconcile(
-            patches={updated_data_import_cron: {"spec": {"managedDataSource": CUSTOM_DATA_SOURCE_NAME}}},
+            patches={
+                updated_data_import_cron: {
+                    "spec": {"managedDataSource": CUSTOM_DATA_SOURCE_NAME}
+                }
+            },
         ):
             return
 
@@ -402,8 +452,12 @@ def test_custom_data_import_cron_image_updated_via_hco(
     failed_volume_creation,
     updated_data_import_cron,
 ):
-    LOGGER.info("Verify custom volume is created after DataImportCron update with a valid registry URL.")
-    wait_for_created_volume_from_data_import_cron(custom_data_source=custom_data_source_scope_function)
+    LOGGER.info(
+        "Verify custom volume is created after DataImportCron update with a valid registry URL."
+    )
+    wait_for_created_volume_from_data_import_cron(
+        custom_data_source=custom_data_source_scope_function
+    )
 
 
 @pytest.mark.polarion("CNV-7669")
@@ -414,7 +468,9 @@ def test_data_import_cron_recreated_after_opt_out_opt_in(
     enabled_common_boot_image_import_feature_gate_scope_function,
 ):
     LOGGER.info("Verify dataImportCron is re-created after opt-out -> opt-in")
-    wait_for_existing_auto_update_data_import_crons(admin_client=admin_client, namespace=golden_images_namespace)
+    wait_for_existing_auto_update_data_import_crons(
+        admin_client=admin_client, namespace=golden_images_namespace
+    )
 
 
 @pytest.mark.parametrize(
@@ -476,12 +532,17 @@ def test_data_source_instancetype_preference_label(
             with create_vm_with_infer_from_volume(
                 client=unprivileged_client,
                 namespace=namespace,
-                data_source_for_test=DataSource(name=data_source_name, namespace=golden_images_namespace.name),
+                data_source_for_test=DataSource(
+                    name=data_source_name, namespace=golden_images_namespace.name
+                ),
             ):
                 pass
         except Exception as exp:
             failed_data_source_list.append(data_source_name)
-            LOGGER.error(f"VM with data source: {data_source_name} creation failed from unexpected reason: {exp}")
-    assert (
-        not failed_data_source_list
-    ), f"Could not create VMs with the following data sources: {failed_data_source_list}"
+            LOGGER.error(
+                f"VM with data source: {data_source_name} creation failed from unexpected reason: {exp}"
+            )
+    assert not failed_data_source_list, (
+        "Could not create VMs with the following data "
+        f"sources: {failed_data_source_list}"
+    )

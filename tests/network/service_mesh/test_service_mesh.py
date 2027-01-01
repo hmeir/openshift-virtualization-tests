@@ -74,7 +74,9 @@ class TestSMPeerAuthentication:
         outside_mesh_console_ready_vm,
         vmi_http_server,
     ):
-        destination_service_spec = vm_fedora_with_service_mesh_annotation.custom_service.instance.spec
+        destination_service_spec = (
+            vm_fedora_with_service_mesh_annotation.custom_service.instance.spec
+        )
         inbound_request(
             vm=outside_mesh_vm_fedora_with_service_mesh_annotation,
             destination_address=destination_service_spec.clusterIPs[0],

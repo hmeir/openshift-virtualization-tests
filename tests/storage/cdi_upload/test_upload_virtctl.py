@@ -12,6 +12,7 @@ from ocp_resources.datavolume import DataVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.route import Route
 from ocp_resources.storage_class import StorageClass
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 
 import tests.storage.utils as storage_utils
@@ -44,7 +45,10 @@ NON_CSI_POPULATED_STR = "imported/cloned/updated"
 def get_population_method_by_provisioner(storage_class, cluster_csi_drivers_names):
     return (
         POPULATED_STR
-        if StorageClass(name=storage_class).instance.get("provisioner") in cluster_csi_drivers_names
+        if cluster_resource(StorageClass)(name=storage_class).instance.get(
+            "provisioner"
+        )
+        in cluster_csi_drivers_names
         else NON_CSI_POPULATED_STR
     )
 
@@ -59,7 +63,9 @@ def skip_no_reencrypt_route(upload_proxy_route):
 @pytest.mark.polarion("CNV-2192")
 def test_successful_virtctl_upload_no_url(namespace, tmpdir):
     local_name = f"{tmpdir}/{Images.Cdi.QCOW2_IMG}"
-    downloaded_image(remote_name=f"{Images.Cdi.DIR}/{Images.Cdi.QCOW2_IMG}", local_name=local_name)
+    downloaded_image(
+        remote_name=f"{Images.Cdi.DIR}/{Images.Cdi.QCOW2_IMG}", local_name=local_name
+    )
     pvc_name = "cnv-2192"
     with virtctl_upload_dv(
         namespace=namespace.name,
@@ -87,7 +93,9 @@ def test_successful_virtctl_upload_no_route(
         route.instance
 
     local_name = f"{tmpdir}/{Images.Cdi.QCOW2_IMG}"
-    downloaded_image(remote_name=f"{Images.Cdi.DIR}/{Images.Cdi.QCOW2_IMG}", local_name=local_name)
+    downloaded_image(
+        remote_name=f"{Images.Cdi.DIR}/{Images.Cdi.QCOW2_IMG}", local_name=local_name
+    )
     pvc_name = "cnv-2191"
     with virtctl_upload_dv(
         namespace=namespace.name,
@@ -115,7 +123,9 @@ def test_image_upload_with_overridden_url(
 ):
     pvc_name = "cnv-2217"
     local_name = f"{tmpdir}/{Images.Cdi.QCOW2_IMG}"
-    downloaded_image(remote_name=f"{Images.Cdi.DIR}/{Images.Cdi.QCOW2_IMG}", local_name=local_name)
+    downloaded_image(
+        remote_name=f"{Images.Cdi.DIR}/{Images.Cdi.QCOW2_IMG}", local_name=local_name
+    )
     with virtctl_upload_dv(
         namespace=namespace.name,
         name=pvc_name,
@@ -138,7 +148,9 @@ def test_virtctl_image_upload_with_ca(
     namespace,
 ):
     local_path = f"{tmpdir}/{Images.Cdi.QCOW2_IMG}"
-    downloaded_image(remote_name=f"{Images.Cdi.DIR}/{Images.Cdi.QCOW2_IMG}", local_name=local_path)
+    downloaded_image(
+        remote_name=f"{Images.Cdi.DIR}/{Images.Cdi.QCOW2_IMG}", local_name=local_path
+    )
     pvc_name = "cnv-3031"
     with virtctl_upload_dv(
         namespace=namespace.name,
@@ -148,7 +160,9 @@ def test_virtctl_image_upload_with_ca(
         image_path=local_path,
     ) as res:
         check_upload_virtctl_result(result=res)
-        pvc = PersistentVolumeClaim(namespace=namespace.name, name=pvc_name)
+        pvc = cluster_resource(PersistentVolumeClaim)(
+            namespace=namespace.name, name=pvc_name
+        )
         assert pvc.bound()
 
 
@@ -231,7 +245,9 @@ def test_virtctl_image_upload_with_exist_dv_image(
 @pytest.mark.sno
 @pytest.mark.gating
 @pytest.mark.polarion("CNV-3728")
-def test_virtctl_image_upload_pvc(download_image, namespace, storage_class_name_scope_module):
+def test_virtctl_image_upload_pvc(
+    download_image, namespace, storage_class_name_scope_module
+):
     """
     Check that virtctl can create a new PVC and upload an image to it
     """
@@ -246,13 +262,17 @@ def test_virtctl_image_upload_pvc(download_image, namespace, storage_class_name_
         insecure=True,
     ) as res:
         check_upload_virtctl_result(result=res)
-        pvc = PersistentVolumeClaim(namespace=namespace.name, name=pvc_name)
+        pvc = cluster_resource(PersistentVolumeClaim)(
+            namespace=namespace.name, name=pvc_name
+        )
         assert pvc.bound()
 
 
 @pytest.mark.sno
 @pytest.mark.polarion("CNV-3725")
-def test_virtctl_image_upload_with_exist_dv(download_image, namespace, storage_class_name_scope_module):
+def test_virtctl_image_upload_with_exist_dv(
+    download_image, namespace, storage_class_name_scope_module
+):
     """
     Check that virtctl is able to upload a local disk image to an existing DataVolume
     """
@@ -287,12 +307,16 @@ def empty_pvc(
     storage_class_name_scope_module,
     worker_node1,
 ):
-    with PersistentVolumeClaim(
+    with cluster_resource(PersistentVolumeClaim)(
         name="empty-pvc",
         namespace=namespace.name,
         storage_class=storage_class_name_scope_module,
-        volume_mode=storage_class_matrix__module__[storage_class_name_scope_module]["volume_mode"],
-        accessmodes=storage_class_matrix__module__[storage_class_name_scope_module]["access_mode"],
+        volume_mode=storage_class_matrix__module__[storage_class_name_scope_module][
+            "volume_mode"
+        ],
+        accessmodes=storage_class_matrix__module__[storage_class_name_scope_module][
+            "access_mode"
+        ],
         size="1Gi",
         hostpath_node=worker_node1.name
         if sc_is_hpp_with_immediate_volume_binding(sc=storage_class_name_scope_module)
@@ -330,7 +354,7 @@ def test_virtctl_image_upload_with_exist_pvc(
     ) as res:
         check_upload_virtctl_result(result=res)
         if not sc_volume_binding_mode_is_wffc(sc=storage_class_name_scope_module):
-            with VirtualMachineForTests(
+            with cluster_resource(VirtualMachineForTests)(
                 name="cnv-3727-vm",
                 namespace=empty_pvc.namespace,
                 os_flavor=OS_FLAVOR_CIRROS,
@@ -422,7 +446,9 @@ def test_virtctl_image_upload_dv_with_exist_pvc(
             },
             {
                 "vm_name": f"vm-win-{py_config['latest_windows_os_dict']['os_version']}",
-                "template_labels": py_config["latest_windows_os_dict"]["template_labels"],
+                "template_labels": py_config["latest_windows_os_dict"][
+                    "template_labels"
+                ],
                 "ssh": True,
                 "os_version": py_config["latest_windows_os_dict"]["os_version"],
                 "username": py_config["windows_username"],
@@ -468,7 +494,7 @@ def test_disk_image_after_upload_virtctl(
         insecure=True,
     ) as res:
         check_upload_virtctl_result(result=res)
-        dv = DataVolume(namespace=namespace.name, name=dv_name)
+        dv = cluster_resource(DataVolume)(namespace=namespace.name, name=dv_name)
         create_vm_and_verify_image_permission(dv=dv)
         assert_use_populator(
             pvc=dv.pvc,

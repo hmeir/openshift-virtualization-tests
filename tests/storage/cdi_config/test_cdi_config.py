@@ -34,7 +34,9 @@ def test_cdi_config_exists(cdi_config, upload_proxy_route):
 
 @pytest.mark.destructive
 @pytest.mark.polarion("CNV-2209")
-def test_different_route_for_upload_proxy(hco_namespace, cdi_config, uploadproxy_route_deleted):
+def test_different_route_for_upload_proxy(
+    hco_namespace, cdi_config, uploadproxy_route_deleted
+):
     """
     Test that CDIConfig's upload_proxy_url changes when the upload-proxy route is deleted
     and recreated with a different host
@@ -54,7 +56,10 @@ def test_route_for_different_service(admin_client, cdi_config, upload_proxy_rout
     Test that CDIConfig's upload_proxy_url does not change when a route for a different service is created
     """
     with Route(
-        namespace=upload_proxy_route.namespace, name="cdi-api", service="cdi-api", client=admin_client
+        namespace=upload_proxy_route.namespace,
+        name="cdi-api",
+        service="cdi-api",
+        client=admin_client,
     ) as cdi_api_route:
         assert (
             cdi_config.upload_proxy_url != cdi_api_route.host
@@ -66,12 +71,19 @@ def test_route_for_different_service(admin_client, cdi_config, upload_proxy_rout
 
 @pytest.mark.sno
 @pytest.mark.polarion("CNV-2216")
-def test_upload_proxy_url_overridden(admin_client, cdi_config, namespace, cdi_config_upload_proxy_overridden):
+def test_upload_proxy_url_overridden(
+    admin_client, cdi_config, namespace, cdi_config_upload_proxy_overridden
+):
     """
     Test that CDIConfig's upload_proxy_url does not change when overridden
     and a new route is created for upload-proxy service
     """
-    with Route(namespace=namespace.name, name="my-route", service=CDI_UPLOADPROXY, client=admin_client) as new_route:
+    with Route(
+        namespace=namespace.name,
+        name="my-route",
+        service=CDI_UPLOADPROXY,
+        client=admin_client,
+    ) as new_route:
         assert (
             cdi_config.upload_proxy_url != new_route.host
         ), f"upload_proxy_url should remain overridden and not switch to route host {new_route.host}"
@@ -79,13 +91,16 @@ def test_upload_proxy_url_overridden(admin_client, cdi_config, namespace, cdi_co
 
 @pytest.mark.sno
 @pytest.mark.polarion("CNV-6312")
-def test_cdi_spec_reconciled_by_hco(initial_cdi_config_from_cr, cdi_with_extra_non_existent_feature_gate):
+def test_cdi_spec_reconciled_by_hco(
+    initial_cdi_config_from_cr, cdi_with_extra_non_existent_feature_gate
+):
     """
     Test that added feature gate on the CDI CR does not persist
     (HCO Should reconcile back changes on the CDI CR)
     """
     assert (
-        cdi_with_extra_non_existent_feature_gate.instance.to_dict()["spec"]["config"] == initial_cdi_config_from_cr
+        cdi_with_extra_non_existent_feature_gate.instance.to_dict()["spec"]["config"]
+        == initial_cdi_config_from_cr
     ), "HCO should have reconciled back changes"
 
 
@@ -137,11 +152,15 @@ def test_cdi_tunables_in_hco_propagated_to_cr(
         return current_cdi_config_from_cr == initial_cdi_config_from_cr
 
     with ResourceEditorValidateHCOReconcile(
-        patches={hyperconverged_resource_scope_module: {"spec": hco_updated_spec_stanza}},
+        patches={
+            hyperconverged_resource_scope_module: {"spec": hco_updated_spec_stanza}
+        },
         list_resource_reconcile=[CDI],
     ):
         propagated = False
-        for sample in TimeoutSampler(wait_timeout=20, sleep=1, func=_verify_propagation):
+        for sample in TimeoutSampler(
+            wait_timeout=20, sleep=1, func=_verify_propagation
+        ):
             if sample:
                 propagated = True
                 break

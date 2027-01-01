@@ -2,6 +2,7 @@ import pytest
 from ocp_resources.persistent_volume import PersistentVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.resource import ResourceEditor
+from ocp_utilities.infra import cluster_resource
 
 from tests.storage.constants import HPP_STORAGE_CLASSES
 from tests.storage.hpp.utils import (
@@ -48,7 +49,9 @@ def utility_pods_for_hpp_test(
     workers,
     utility_daemonset_for_hpp_test,
 ):
-    utility_pod_label = utility_daemonset_for_hpp_test.instance.metadata.labels["cnv-test"]
+    utility_pod_label = utility_daemonset_for_hpp_test.instance.metadata.labels[
+        "cnv-test"
+    ]
     return get_utility_pods_from_nodes(
         nodes=workers,
         admin_client=admin_client,
@@ -102,32 +105,46 @@ def updated_hpp_with_node_placement(
 ):
     node_placement_type = request.param[TYPE]
     with ResourceEditor(
-        patches={hostpath_provisioner_scope_module: HPP_NODE_PLACEMENT_DICT[node_placement_type]}
+        patches={
+            hostpath_provisioner_scope_module: HPP_NODE_PLACEMENT_DICT[
+                node_placement_type
+            ]
+        }
     ) as updated_resource:
         if node_placement_type == "tolerations":
-            with update_node_taint(node=worker_node2), update_node_taint(node=worker_node3):
+            with update_node_taint(node=worker_node2), update_node_taint(
+                node=worker_node3
+            ):
                 # Wait for 1 hpp pod to be running, and for others to be deleted
-                wait_for_desired_hpp_pods_running(hpp_daemonset=hpp_daemonset_scope_session, number_of_pods=1)
+                wait_for_desired_hpp_pods_running(
+                    hpp_daemonset=hpp_daemonset_scope_session, number_of_pods=1
+                )
                 yield updated_resource
         else:
             # Wait for 1 hpp pod to be running, and for others to be deleted
-            wait_for_desired_hpp_pods_running(hpp_daemonset=hpp_daemonset_scope_session, number_of_pods=1)
+            wait_for_desired_hpp_pods_running(
+                hpp_daemonset=hpp_daemonset_scope_session, number_of_pods=1
+            )
             yield updated_resource
     # Wait for hpp pods to be restored
-    wait_for_desired_hpp_pods_running(hpp_daemonset=hpp_daemonset_scope_session, number_of_pods=len(schedulable_nodes))
+    wait_for_desired_hpp_pods_running(
+        hpp_daemonset=hpp_daemonset_scope_session, number_of_pods=len(schedulable_nodes)
+    )
 
 
 @pytest.fixture()
 def cirros_pvc_on_hpp(cirros_vm_for_node_placement_tests):
-    return PersistentVolumeClaim(
+    return cluster_resource(PersistentVolumeClaim)(
         namespace=cirros_vm_for_node_placement_tests.namespace,
-        name=cirros_vm_for_node_placement_tests.data_volume_template["metadata"]["name"],
+        name=cirros_vm_for_node_placement_tests.data_volume_template["metadata"][
+            "name"
+        ],
     )
 
 
 @pytest.fixture()
 def cirros_pv_on_hpp(cirros_pvc_on_hpp):
-    return PersistentVolume(
+    return cluster_resource(PersistentVolume)(
         name=cirros_pvc_on_hpp.instance.spec.volumeName,
     )
 
@@ -135,5 +152,10 @@ def cirros_pv_on_hpp(cirros_pvc_on_hpp):
 @pytest.fixture(scope="session")
 def skip_test_if_no_hpp_requested(available_storage_classes_names):
     # Skip test if HPP is not passed with --storage-class-matrix
-    if not any(storage_class in HPP_STORAGE_CLASSES for storage_class in available_storage_classes_names):
-        pytest.skip(f"HPP is not passed with --storage-class-matrix: {available_storage_classes_names}")
+    if not any(
+        storage_class in HPP_STORAGE_CLASSES
+        for storage_class in available_storage_classes_names
+    ):
+        pytest.skip(
+            f"HPP is not passed with --storage-class-matrix: {available_storage_classes_names}"
+        )

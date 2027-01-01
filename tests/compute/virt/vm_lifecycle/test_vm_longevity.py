@@ -6,6 +6,7 @@ import logging
 import time
 
 import pytest
+from ocp_utilities.infra import cluster_resource
 
 from tests.compute.utils import get_virt_launcher_processes_memory_overuse
 from tests.compute.virt.constants import STRESS_CPU_MEM_IO_COMMAND
@@ -17,8 +18,11 @@ from tests.compute.virt.utils import (
 from utilities.constants import TIMEOUT_12HRS
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
-pytestmark = [pytest.mark.longevity]
 LOGGER = logging.getLogger(__name__)
+
+
+pytestmark = [pytest.mark.longevity]
+
 
 TOTAL_DAYS = 21
 
@@ -26,7 +30,7 @@ TOTAL_DAYS = 21
 @pytest.fixture()
 def vm_longevity(unprivileged_client, namespace):
     name = "vm-longevity"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         client=unprivileged_client,
         name=name,
         namespace=namespace.name,
@@ -42,7 +46,9 @@ def vm_longevity(unprivileged_client, namespace):
 def start_stress_ng(vm_longevity):
     start_stress_on_vm(
         vm=vm_longevity,
-        stress_command=STRESS_CPU_MEM_IO_COMMAND.format(workers="1", memory="100%", timeout="0"),
+        stress_command=STRESS_CPU_MEM_IO_COMMAND.format(
+            workers="1", memory="100%", timeout="0"
+        ),
     )
 
 
@@ -54,11 +60,15 @@ def initial_stress_ng_pid(vm_longevity):
 @pytest.fixture()
 def initial_memory_overuse(vm_longevity):
     LOGGER.info("Verifying initial memory usage")
-    return get_virt_launcher_processes_memory_overuse(pod=vm_longevity.vmi.virt_launcher_pod)
+    return get_virt_launcher_processes_memory_overuse(
+        pod=vm_longevity.vmi.virt_launcher_pod
+    )
 
 
 @pytest.mark.polarion("CNV-4684")
-def test_longevity_vm_run(vm_longevity, start_stress_ng, initial_stress_ng_pid, initial_memory_overuse):
+def test_longevity_vm_run(
+    vm_longevity, start_stress_ng, initial_stress_ng_pid, initial_memory_overuse
+):
     processes_exceed_memory_limit = {}
     if initial_memory_overuse:
         LOGGER.error(f"Initial memory overuse: {initial_memory_overuse}")
@@ -72,14 +82,21 @@ def test_longevity_vm_run(vm_longevity, start_stress_ng, initial_stress_ng_pid, 
         LOGGER.info(f"Iteration #{current_iteration}")
 
         LOGGER.info("stress-ng PID check")
-        verify_stress_ng_pid_not_changed(vm=vm_longevity, initial_pid=initial_stress_ng_pid)
+        verify_stress_ng_pid_not_changed(
+            vm=vm_longevity, initial_pid=initial_stress_ng_pid
+        )
 
         LOGGER.info("Check memory usage on the pod")
-        current_memory_overuse = get_virt_launcher_processes_memory_overuse(pod=vm_longevity.vmi.virt_launcher_pod)
+        current_memory_overuse = get_virt_launcher_processes_memory_overuse(
+            pod=vm_longevity.vmi.virt_launcher_pod
+        )
         if current_memory_overuse:
             LOGGER.error(f"Memory overuse: {current_memory_overuse}")
-            processes_exceed_memory_limit[f"{current_iteration * sleep_hrs}hrs"] = current_memory_overuse
+            processes_exceed_memory_limit[f"{current_iteration * sleep_hrs}hrs"] = (
+                current_memory_overuse
+            )
 
-    assert (
-        not processes_exceed_memory_limit
-    ), f"Some processes on virt-launcher pod exceed the memory limit: {processes_exceed_memory_limit}"
+    assert not processes_exceed_memory_limit, (
+        "Some processes on virt-launcher pod exceed the memory "
+        f"limit: {processes_exceed_memory_limit}"
+    )

@@ -8,10 +8,10 @@ from tests.install_upgrade_operators.must_gather.utils import (
     validate_must_gather_vm_file_collection,
 )
 
-pytestmark = [pytest.mark.sno, pytest.mark.post_upgrade, pytest.mark.skip_must_gather_collection]
 
-
-@pytest.mark.usefixtures("must_gather_vms_from_alternate_namespace", "nftables_ruleset_from_utility_pods")
+@pytest.mark.usefixtures(
+    "must_gather_vms_from_alternate_namespace", "nftables_ruleset_from_utility_pods"
+)
 class TestMustGatherVmDetailsWithParams:
     @pytest.mark.parametrize(
         "collected_vm_details_must_gather_with_params, expected",
@@ -35,7 +35,10 @@ class TestMustGatherVmDetailsWithParams:
                 id="test_vm_gather_vm_list",
             ),
             pytest.param(
-                {"command": "NS={alternate_namespace} " f'VM_EXP="^{MUST_GATHER_VM_NAME_PREFIX}-[1,4]"'},
+                {
+                    "command": "NS={alternate_namespace} "
+                    f'VM_EXP="^{MUST_GATHER_VM_NAME_PREFIX}-[1,4]"'
+                },
                 {"alt_ns_vm": [1, 4]},
                 marks=(pytest.mark.polarion("CNV-7867"),),
                 id="test_vm_gather_regex_namespace",
@@ -80,7 +83,9 @@ class TestMustGatherVmDetailsWithParams:
             base_path=must_gather_vms_alternate_namespace_base_path,
             must_gather_stopped_vms=must_gather_stopped_vms,
         )
-        running_vms = list(set(must_gather_vms_from_alternate_namespace) - set(must_gather_stopped_vms))
+        running_vms = list(
+            set(must_gather_vms_from_alternate_namespace) - set(must_gather_stopped_vms)
+        )
         assert_files_exists_for_running_vms(
             base_path=must_gather_vms_alternate_namespace_base_path,
             running_vms=running_vms,

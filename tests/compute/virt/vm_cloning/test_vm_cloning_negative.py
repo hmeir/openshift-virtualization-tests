@@ -1,6 +1,7 @@
 import pytest
 from kubernetes.client import ApiException
 from ocp_resources.virtual_machine_clone import VirtualMachineClone
+from ocp_utilities.infra import cluster_resource
 
 
 @pytest.mark.parametrize(
@@ -26,7 +27,7 @@ def test_cloning_job_if_source_not_exist_negative(namespace, cloning_job_bad_par
         ApiException,
         match=rf".* {cloning_job_bad_params['source_kind']} {cloning_job_bad_params['source_name']} does not exist .*",
     ):
-        with VirtualMachineClone(
+        with cluster_resource(VirtualMachineClone)(
             name="clone-job-negative-test",
             namespace=namespace.name,
             source_name=cloning_job_bad_params["source_name"],

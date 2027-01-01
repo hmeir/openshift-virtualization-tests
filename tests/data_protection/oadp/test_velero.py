@@ -1,8 +1,9 @@
 import pytest
 from ocp_resources.datavolume import DataVolume
+from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 
-from tests.data_protection.oadp.utils import check_file_in_vm, wait_for_restored_dv
-from utilities.constants import TIMEOUT_10SEC, Images
+from tests.data_protection.oadp.utils import check_file_in_vm
+from utilities.constants import TIMEOUT_10SEC, TIMEOUT_15SEC, Images
 
 pytestmark = pytest.mark.usefixtures("skip_if_no_storage_class_for_snapshot")
 
@@ -85,21 +86,30 @@ def test_backup_vm_data_volume_template_with_datamover(
 
 
 @pytest.mark.polarion("CNV-10589")
-def test_restore_vm_with_existing_dv(rhel_vm_from_existing_dv, velero_restore_second_namespace_with_datamover):
+def test_restore_vm_with_existing_dv(
+    rhel_vm_from_existing_dv, velero_restore_second_namespace_with_datamover
+):
     check_file_in_vm(vm=rhel_vm_from_existing_dv)
 
 
-@pytest.mark.polarion("CNV-10590")
-def test_restore_cloned_dv(
-    cloned_rhel_dv,
+@pytest.mark.parametrize(
+    "rhel_dv",
+    [
+        pytest.param(
+            pytest.lazy_fixture("cloned_rhel_dv"),
+            marks=pytest.mark.polarion("CNV-10590"),
+        ),
+        pytest.param(
+            pytest.lazy_fixture("uploaded_rhel_dv"),
+            marks=pytest.mark.polarion("CNV-10591"),
+        ),
+    ],
+)
+def test_restore_dv(
+    rhel_dv,
     velero_restore_second_namespace_with_datamover,
 ):
-    wait_for_restored_dv(dv=cloned_rhel_dv)
-
-
-@pytest.mark.polarion("CNV-10591")
-def test_restore_uploaded_dv(
-    uploaded_rhel_dv,
-    velero_restore_second_namespace_with_datamover,
-):
-    wait_for_restored_dv(dv=uploaded_rhel_dv)
+    rhel_dv.pvc.wait_for_status(
+        status=PersistentVolumeClaim.Status.BOUND, timeout=TIMEOUT_15SEC
+    )
+    rhel_dv.wait_for_dv_success(timeout=TIMEOUT_10SEC)

@@ -9,6 +9,7 @@ import shlex
 
 import pytest
 from ocp_resources.service import Service
+from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 from timeout_sampler import TimeoutSampler
 
@@ -45,7 +46,9 @@ from utilities.virt import (
 PING_LOG = "ping.log"
 LOGGER = logging.getLogger(__name__)
 
-pytestmark = pytest.mark.usefixtures("hyperconverged_ovs_annotations_enabled_scope_session")
+pytestmark = pytest.mark.usefixtures(
+    "hyperconverged_ovs_annotations_enabled_scope_session"
+)
 
 PASSWORD = OS_LOGIN_PARAMS[OS_FLAVOR_FEDORA]["password"]
 USERNAME = OS_LOGIN_PARAMS[OS_FLAVOR_FEDORA]["username"]
@@ -126,7 +129,7 @@ def vma(
         network_data=network_data_data,
         ipv6_network_data=dual_stack_network_data,
     )
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
         body=fedora_vm_body(name=name),
@@ -156,7 +159,7 @@ def vmb(
         ipv6_network_data=dual_stack_network_data,
     )
 
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
         body=fedora_vm_body(name=name),
@@ -267,7 +270,9 @@ def ssh_in_background(br1test_nad, running_vma, running_vmb):
 
 
 @pytest.fixture()
-def brcnv_ssh_in_background(brcnv_ovs_nad_vlan_1, brcnv_vma_with_vlan_1, brcnv_vm_for_migration):
+def brcnv_ssh_in_background(
+    brcnv_ovs_nad_vlan_1, brcnv_vma_with_vlan_1, brcnv_vm_for_migration
+):
     """
     Start ssh connection to the vm
     """
@@ -303,11 +308,14 @@ def migrated_vmb_without_waiting_for_success(vma_ip_address, running_vmb, br1tes
     """
     assert_ping_successful(src_vm=running_vmb, dst_ip=vma_ip_address, count=10)
     vmb_ip_before_migration = running_vmb.vmi.interfaces[0]["ipAddress"]
-    migrated_vmi = migrate_vm_and_verify(vm=running_vmb, wait_for_migration_success=False)
+    migrated_vmi = migrate_vm_and_verify(
+        vm=running_vmb, wait_for_migration_success=False
+    )
     for sample in TimeoutSampler(
         wait_timeout=TIMEOUT_1MIN,
         sleep=1,
-        func=lambda: vmb_ip_before_migration != running_vmb.vmi.interfaces[0]["ipAddress"],
+        func=lambda: vmb_ip_before_migration
+        != running_vmb.vmi.interfaces[0]["ipAddress"],
     ):
         if sample:
             break
@@ -368,7 +376,9 @@ def test_cnv_bridge_ssh_vm_migration(
     brcnv_ssh_in_background,
     brcnv_migrated_vm,
 ):
-    src_ip = str(get_vmi_ip_v4_by_name(vm=brcnv_vma_with_vlan_1, name=brcnv_ovs_nad_vlan_1.name))
+    src_ip = str(
+        get_vmi_ip_v4_by_name(vm=brcnv_vma_with_vlan_1, name=brcnv_ovs_nad_vlan_1.name)
+    )
     assert_ssh_alive(ssh_vm=brcnv_vma_with_vlan_1, src_ip=src_ip)
 
 
@@ -402,10 +412,14 @@ def test_migration_with_masquerade(
     running_vmb,
     migrated_vmb_and_wait_for_success,
 ):
-    LOGGER.info(f"Testing HTTP service after migration on node {running_vmb.vmi.node.name}")
+    LOGGER.info(
+        f"Testing HTTP service after migration on node {running_vmb.vmi.node.name}"
+    )
     http_port_accessible(
         vm=running_vma,
-        server_ip=running_vmb.custom_service.service_ip(ip_family=ip_stack_version_matrix__module__),
+        server_ip=running_vmb.custom_service.service_ip(
+            ip_family=ip_stack_version_matrix__module__
+        ),
         server_port=running_vmb.custom_service.service_port,
     )
 

@@ -11,12 +11,13 @@ import pytest
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.role_binding import RoleBinding
 from ocp_resources.virtual_machine_snapshot import VirtualMachineSnapshot
+from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 
 from tests.storage.snapshots.constants import WINDOWS_DIRECTORY_PATH
 from tests.storage.snapshots.utils import assert_directory_existence
 from tests.storage.utils import create_windows19_vm, set_permissions
-from utilities.constants import TIMEOUT_2MIN, TIMEOUT_5SEC, TIMEOUT_10MIN, UNPRIVILEGED_USER
+from utilities.constants import TIMEOUT_10MIN, UNPRIVILEGED_USER
 
 LOGGER = logging.getLogger(__name__)
 
@@ -62,9 +63,9 @@ def windows_vm_for_snapshot(
 @pytest.fixture()
 def snapshot_windows_directory(windows_vm_for_snapshot):
     cmd = shlex.split(
-        f'powershell -command "New-Item -Path {WINDOWS_DIRECTORY_PATH} -ItemType Directory -Force"',
+        f'powershell -command "New-Item -Path {WINDOWS_DIRECTORY_PATH} -ItemType Directory"',
     )
-    run_ssh_commands(host=windows_vm_for_snapshot.ssh_exec, commands=cmd, wait_timeout=TIMEOUT_2MIN, sleep=TIMEOUT_5SEC)
+    run_ssh_commands(host=windows_vm_for_snapshot.ssh_exec, commands=cmd)
     assert_directory_existence(
         expected_result=True,
         windows_vm=windows_vm_for_snapshot,
@@ -77,7 +78,7 @@ def windows_snapshot(
     snapshot_windows_directory,
     windows_vm_for_snapshot,
 ):
-    with VirtualMachineSnapshot(
+    with cluster_resource(VirtualMachineSnapshot)(
         name="windows-snapshot",
         namespace=windows_vm_for_snapshot.namespace,
         vm_name=windows_vm_for_snapshot.name,
@@ -91,7 +92,7 @@ def snapshot_dirctory_removed(windows_vm_for_snapshot, windows_snapshot):
     cmd = shlex.split(
         f'powershell -command "Remove-Item -Path {WINDOWS_DIRECTORY_PATH} -Recurse"',
     )
-    run_ssh_commands(host=windows_vm_for_snapshot.ssh_exec, commands=cmd, wait_timeout=TIMEOUT_2MIN, sleep=TIMEOUT_5SEC)
+    run_ssh_commands(host=windows_vm_for_snapshot.ssh_exec, commands=cmd)
     assert_directory_existence(
         expected_result=False,
         windows_vm=windows_vm_for_snapshot,
@@ -106,6 +107,6 @@ def file_created_during_snapshot(windows_vm_for_snapshot, windows_snapshot):
     cmd = shlex.split(
         f'powershell -command "for($i=1; $i -le 100; $i++){{$i| Out-File -FilePath {file} -Append}}"',
     )
-    run_ssh_commands(host=windows_vm_for_snapshot.ssh_exec, commands=cmd, wait_timeout=TIMEOUT_2MIN, sleep=TIMEOUT_5SEC)
+    run_ssh_commands(host=windows_vm_for_snapshot.ssh_exec, commands=cmd)
     windows_snapshot.wait_snapshot_done(timeout=TIMEOUT_10MIN)
     windows_vm_for_snapshot.stop(wait=True)

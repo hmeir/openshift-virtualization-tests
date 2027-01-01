@@ -339,7 +339,9 @@ class TestOperatorsModify:
         if expected["hco_spec"]:
             wait_for_spec_change(
                 expected=expected["hco_spec"]["expected"],
-                get_spec_func=lambda: get_hco_spec(admin_client=admin_client, hco_namespace=hco_namespace),
+                get_spec_func=lambda: get_hco_spec(
+                    admin_client=admin_client, hco_namespace=hco_namespace
+                ),
                 base_path=expected["hco_spec"]["base_path"],
             )
         if expected["kubevirt_spec"]:
@@ -355,13 +357,17 @@ class TestOperatorsModify:
         if expected["cdi_spec"]:
             wait_for_spec_change(
                 expected=expected["cdi_spec"],
-                get_spec_func=lambda: get_hyperconverged_cdi(admin_client=admin_client).instance.to_dict().get("spec"),
+                get_spec_func=lambda: get_hyperconverged_cdi(admin_client=admin_client)
+                .instance.to_dict()
+                .get("spec"),
                 base_path=[CDI_CR_CERT_CONFIG_KEY],
             )
         if expected["cnao_spec"]:
             wait_for_spec_change(
                 expected=expected["cnao_spec"],
-                get_spec_func=lambda: get_network_addon_config(admin_client=admin_client)
+                get_spec_func=lambda: get_network_addon_config(
+                    admin_client=admin_client
+                )
                 .instance.to_dict()
                 .get("spec"),
                 base_path=[CNAO_CR_CERT_CONFIG_KEY],
@@ -430,7 +436,9 @@ class TestOperatorsModify:
         if expected["hco_spec"]:
             wait_for_spec_change(
                 expected=expected["hco_spec"],
-                get_spec_func=lambda: get_hco_spec(admin_client=admin_client, hco_namespace=hco_namespace),
+                get_spec_func=lambda: get_hco_spec(
+                    admin_client=admin_client, hco_namespace=hco_namespace
+                ),
                 base_path=[FEATURE_GATES],
             )
         if expected["kubevirt_spec"]:

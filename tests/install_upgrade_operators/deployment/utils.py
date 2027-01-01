@@ -32,7 +32,8 @@ def validate_liveness_probe_fields(deployment):
                 "actual": container["livenessProbe"][field_name],
             }
             for field_name in field_expected_values
-            if container["livenessProbe"][field_name] != field_expected_values[field_name]
+            if container["livenessProbe"][field_name]
+            != field_expected_values[field_name]
         }
         for container in deployment.instance.spec.template.spec.containers
     }
@@ -61,7 +62,9 @@ def validate_request_fields(deployment, cpu_min_value):
     containers = deployment.instance.spec.template.spec.containers
     missing_cpu_memory_values = {
         container["name"]: [
-            field_key for field_key in field_keys if not container["resources"]["requests"].get(field_key)
+            field_key
+            for field_key in field_keys
+            if not container["resources"]["requests"].get(field_key)
         ]
         for container in containers
     }
@@ -70,11 +73,16 @@ def validate_request_fields(deployment, cpu_min_value):
         f"{missing_cpu_memory_values}"
     )
 
-    cpu_values = {container["name"]: container["resources"]["requests"].get("cpu") for container in containers}
+    cpu_values = {
+        container["name"]: container["resources"]["requests"].get("cpu")
+        for container in containers
+    }
     cpu_value_pattern = re.compile(r"^\d+")
 
     invalid_cpus = {
-        key: value for key, value in cpu_values.items() if int(cpu_value_pattern.findall(value)[0]) < cpu_min_value
+        key: value
+        for key, value in cpu_values.items()
+        if int(cpu_value_pattern.findall(value)[0]) < cpu_min_value
     }
     if invalid_cpus:
         raise ResourceMismatch(
@@ -100,9 +108,13 @@ def assert_cnv_deployment_container_image_not_in_upstream(cnv_deployment):
 def assert_cnv_deployment_container_env_image_not_in_upstream(cnv_deployment):
     cnv_deployments_env_with_upstream_image_reference = {}
     for container in cnv_deployment.instance.spec.template.spec.containers:
-        resource_env_image_mismatch = get_resource_container_env_image_mismatch(container=container)
+        resource_env_image_mismatch = get_resource_container_env_image_mismatch(
+            container=container
+        )
         if resource_env_image_mismatch:
-            cnv_deployments_env_with_upstream_image_reference[container["name"]] = resource_env_image_mismatch
+            cnv_deployments_env_with_upstream_image_reference[container["name"]] = (
+                resource_env_image_mismatch
+            )
 
     if cnv_deployments_env_with_upstream_image_reference:
         raise ResourceMismatch(

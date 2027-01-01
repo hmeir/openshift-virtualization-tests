@@ -21,18 +21,23 @@ def wait_for_ssp_custom_template_namespace(ssp_resource, namespace):
         for sample in TimeoutSampler(
             wait_timeout=TIMEOUT_1MIN,
             sleep=2,
-            func=lambda: ssp_resource.instance.spec.commonTemplates.namespace == namespace.name,
+            func=lambda: ssp_resource.instance.spec.commonTemplates.namespace
+            == namespace.name,
         ):
             if sample:
                 return
     except TimeoutExpiredError:
-        LOGGER.error(f"SSP Resource not updated with commonTemplates.namespace: {namespace.name}")
+        LOGGER.error(
+            f"SSP Resource not updated with commonTemplates.namespace: {namespace.name}"
+        )
         raise
 
 
 def get_template_by_name(client, namespace_name, name):
     template = Template(client=client, name=name, namespace=namespace_name)
-    assert template.exists, f"Template {name} was not found in namespace {namespace_name}"
+    assert (
+        template.exists
+    ), f"Template {name} was not found in namespace {namespace_name}"
     return template
 
 
@@ -63,7 +68,13 @@ def delete_template_by_name(admin_client, namespace_name, template_name):
 
 def patch_template_labels(admin_client, hco_namespace, template):
     with ResourceEditor(
-        patches={template: {"metadata": {"labels": {TEMPLATE_PATCH_LABEL: TEMPLATE_PATCH_LABEL_VALUE}}}}
+        patches={
+            template: {
+                "metadata": {
+                    "labels": {TEMPLATE_PATCH_LABEL: TEMPLATE_PATCH_LABEL_VALUE}
+                }
+            }
+        }
     ):
         yield template
 
@@ -81,13 +92,16 @@ def wait_for_edited_label_reconciliation(template, timeout=TIMEOUT_3MIN):
     for sample in TimeoutSampler(
         wait_timeout=timeout,
         sleep=5,
-        func=lambda: template.instance.metadata.labels[TEMPLATE_PATCH_LABEL] != TEMPLATE_PATCH_LABEL_VALUE,
+        func=lambda: template.instance.metadata.labels[TEMPLATE_PATCH_LABEL]
+        != TEMPLATE_PATCH_LABEL_VALUE,
     ):
         if sample:
             return
 
 
-def verify_base_templates_exist_in_namespace(client, original_base_templates, namespace):
+def verify_base_templates_exist_in_namespace(
+    client, original_base_templates, namespace
+):
     expected_template_names = {template.name for template in original_base_templates}
     missing_template_names = set()
     try:
@@ -98,13 +112,21 @@ def verify_base_templates_exist_in_namespace(client, original_base_templates, na
             client=client,
         ):
             if sample:
-                current_template_names = {template.name for template in sample if template.namespace == namespace.name}
-                missing_template_names = expected_template_names - current_template_names
+                current_template_names = {
+                    template.name
+                    for template in sample
+                    if template.namespace == namespace.name
+                }
+                missing_template_names = (
+                    expected_template_names - current_template_names
+                )
                 if not missing_template_names:
                     return True
 
     except TimeoutExpiredError:
-        LOGGER.error(f"Templates not in namespace {namespace.name}: {missing_template_names}")
+        LOGGER.error(
+            f"Templates not in namespace {namespace.name}: {missing_template_names}"
+        )
         raise
 
 
@@ -124,7 +146,9 @@ def extract_template_labels(template_labels):
 
 @contextmanager
 def diskless_vm_from_template(client, name, namespace, base_template_labels):
-    extracted_template_labels = extract_template_labels(template_labels=base_template_labels)
+    extracted_template_labels = extract_template_labels(
+        template_labels=base_template_labels
+    )
     template_labels = Template.generate_template_labels(
         os=extracted_template_labels[Template.Labels.OS],
         workload=extracted_template_labels[Template.Labels.WORKLOAD],

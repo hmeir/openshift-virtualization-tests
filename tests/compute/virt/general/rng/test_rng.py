@@ -5,6 +5,7 @@ Test VM with RNG
 import shlex
 
 import pytest
+from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
@@ -13,7 +14,7 @@ from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 @pytest.fixture()
 def rng_vm(unprivileged_client, namespace):
     name = "vmi-with-rng"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
         body=fedora_vm_body(name=name),
@@ -32,7 +33,9 @@ def test_vm_with_rng(rng_vm):
     rng_current_cmd = ["cat", "/sys/devices/virtual/misc/hw_random/rng_current"]
 
     rng_commnds = [
-        shlex.split(f"sudo dd count=10 bs=1024 if=/dev/{device} of=/tmp/{device}.txt && ls /tmp/{device}.txt | wc -l")
+        shlex.split(
+            f"sudo dd count=10 bs=1024 if=/dev/{device} of=/tmp/{device}.txt && ls /tmp/{device}.txt | wc -l"
+        )
         for device in ["random", "hwrng"]
     ] + [rng_current_cmd]
     rng_output = run_ssh_commands(

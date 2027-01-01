@@ -21,10 +21,12 @@ class TestCertRotation:
     @pytest.mark.parametrize(
         "hyperconverged_resource_certconfig_change",
         [
-            pytest.param({
-                HCO_CR_CERT_CONFIG_DURATION_KEY: "11m",
-                HCO_CR_CERT_CONFIG_RENEW_BEFORE_KEY: "10m",
-            }),
+            pytest.param(
+                {
+                    HCO_CR_CERT_CONFIG_DURATION_KEY: "11m",
+                    HCO_CR_CERT_CONFIG_RENEW_BEFORE_KEY: "10m",
+                }
+            ),
         ],
         indirect=True,
     )
@@ -34,7 +36,6 @@ class TestCertRotation:
         hyperconverged_resource_certconfig_change,
         tmpdir,
         initial_certificates_dates,
-        secrets_with_non_closed_bugs,
     ):
         """
         The test verifies the proper certificate rotation/renewal in high-level, that is using the openssl command with
@@ -47,7 +48,9 @@ class TestCertRotation:
         4. Then, it waits until the certificates are renewed, verifying that the new certificates dates are different
         from the initial ones.
         """
-        LOGGER.info("Verify that the certificate will expire beyond the configured duration time")
+        LOGGER.info(
+            "Verify that the certificate will expire beyond the configured duration time"
+        )
         certificates_not_expired = [
             certificate
             for certificate, certificate_data in initial_certificates_dates.items()
@@ -60,12 +63,10 @@ class TestCertRotation:
         verify_certificates_dates_identical_to_initial_dates(
             hco_namespace=hco_namespace,
             initial_certificates_dates=initial_certificates_dates,
-            secrets_to_skip=secrets_with_non_closed_bugs,
             tmpdir=tmpdir,
         )
         wait_for_certificates_renewal(
             hco_namespace=hco_namespace,
             initial_certificates_dates=initial_certificates_dates,
-            secrets_to_skip=secrets_with_non_closed_bugs,
             tmpdir=tmpdir,
         )

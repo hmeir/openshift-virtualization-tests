@@ -8,7 +8,7 @@ from timeout_sampler import TimeoutSampler
 
 from tests.os_params import RHEL_LATEST, RHEL_LATEST_LABELS, RHEL_LATEST_OS
 from utilities.constants import (
-    EVICTION_STRATEGY,
+    EVICTIONSTRATEGY,
     LIVE_MIGRATE,
     TIMEOUT_3MIN,
     TIMEOUT_5MIN,
@@ -41,7 +41,9 @@ def assert_vm_restarts_after_node_drain(source_node, vmi, vmi_old_uid):
     wait_for_node_schedulable_status(node=source_node, status=False)
     wait_for_vm_uid_mismatch(vmi=vmi, vmi_old_uid=vmi_old_uid)
     vmi.wait_for_status(status=vmi.Status.RUNNING, timeout=TIMEOUT_3MIN)
-    assert vmi.node != source_node, f"Target node is same as source node: {source_node_name}"
+    assert (
+        vmi.node != source_node
+    ), f"Target node is same as source node: {source_node_name}"
 
 
 @pytest.fixture()
@@ -66,7 +68,9 @@ def hco_cr_with_evictionstrategy_none(
     hyperconverged_resource_scope_function,
 ):
     with ResourceEditorValidateHCOReconcile(
-        patches={hyperconverged_resource_scope_function: {"spec": {EVICTION_STRATEGY: "None"}}},
+        patches={
+            hyperconverged_resource_scope_function: {"spec": {EVICTIONSTRATEGY: "None"}}
+        },
         list_resource_reconcile=[KubeVirt],
         wait_for_reconcile_post_update=True,
     ):
@@ -75,17 +79,27 @@ def hco_cr_with_evictionstrategy_none(
 
 @pytest.fixture()
 def vm_restarted(vm_from_template_scope_class):
-    restart_vm_wait_for_running_vm(vm=vm_from_template_scope_class, wait_for_interfaces=True)
+    restart_vm_wait_for_running_vm(
+        vm=vm_from_template_scope_class, wait_for_interfaces=True
+    )
 
 
 @pytest.fixture()
 def added_vm_evictionstrategy(request, vm_from_template_scope_class):
-    ResourceEditor({
-        vm_from_template_scope_class: {
-            "spec": {"template": {"spec": {EVICTION_STRATEGY: request.param["evictionstrategy"]}}}
+    ResourceEditor(
+        {
+            vm_from_template_scope_class: {
+                "spec": {
+                    "template": {
+                        "spec": {EVICTIONSTRATEGY: request.param["evictionstrategy"]}
+                    }
+                }
+            }
         }
-    }).update()
-    restart_vm_wait_for_running_vm(vm=vm_from_template_scope_class, wait_for_interfaces=True)
+    ).update()
+    restart_vm_wait_for_running_vm(
+        vm=vm_from_template_scope_class, wait_for_interfaces=True
+    )
 
 
 @pytest.mark.polarion("CNV-10085")
@@ -94,22 +108,25 @@ def test_evictionstrategy_not_in_templates(base_templates):
     templates_with_evictionstrategy = [
         template.name
         for template in base_templates
-        if EVICTION_STRATEGY in template.instance.objects[0].spec.template.spec.keys()
+        if EVICTIONSTRATEGY in template.instance.objects[0].spec.template.spec.keys()
     ]
-    assert (
-        not templates_with_evictionstrategy
-    ), f"{EVICTION_STRATEGY} field present in templates {templates_with_evictionstrategy}"
+    assert not templates_with_evictionstrategy, (
+        f"{EVICTIONSTRATEGY} field present"
+        f" in templates {templates_with_evictionstrategy}"
+    )
 
 
 @pytest.mark.gating
 @pytest.mark.post_upgrade
 @pytest.mark.polarion("CNV-10086")
 def test_evictionstrategy_in_kubevirt(sno_cluster, kubevirt_config_scope_module):
-    assert EVICTION_STRATEGY in kubevirt_config_scope_module, f"{EVICTION_STRATEGY} not present in Kubevirt"
-    default_evictionstrategy_value = kubevirt_config_scope_module[EVICTION_STRATEGY]
+    assert (
+        EVICTIONSTRATEGY in kubevirt_config_scope_module
+    ), f"{EVICTIONSTRATEGY} not present in Kubevirt"
+    default_evictionstrategy_value = kubevirt_config_scope_module[EVICTIONSTRATEGY]
     expected_evictionstrategy_value = "None" if sno_cluster else LIVE_MIGRATE
     assert default_evictionstrategy_value == expected_evictionstrategy_value, (
-        f"Default {EVICTION_STRATEGY} is not correct,"
+        f"Default {EVICTIONSTRATEGY} is not correct,"
         f"Expected: {expected_evictionstrategy_value}, Current: {default_evictionstrategy_value}"
     )
 
@@ -132,7 +149,11 @@ def test_evictionstrategy_in_kubevirt(sno_cluster, kubevirt_config_scope_module)
     ],
     indirect=True,
 )
-@pytest.mark.usefixtures("skip_if_sno_cluster", "skip_access_mode_rwo_scope_class", "cluster_cpu_model_scope_class")
+@pytest.mark.usefixtures(
+    "skip_if_sno_cluster",
+    "skip_access_mode_rwo_scope_class",
+    "cluster_cpu_model_scope_class",
+)
 class TestEvictionStrategy:
     @pytest.mark.polarion("CNV-10087")
     def test_hco_evictionstrategy_livemigrate_vm_no_evictionstrategy(
@@ -148,8 +169,8 @@ class TestEvictionStrategy:
             dyn_client=unprivileged_client,
             source_pod=source_virt_launcher_pod,
             vm=vm_from_template_scope_class,
-            vmi_old_uid=vmi_old_uid,
         )
+        assert vmi_old_uid == vm_from_template_scope_class.vmi.instance.metadata.uid
 
     @pytest.mark.polarion("CNV-10088")
     def test_hco_evictionstrategy_none_vm_no_evictionstrategy(
@@ -214,5 +235,5 @@ class TestEvictionStrategy:
             dyn_client=unprivileged_client,
             source_pod=source_virt_launcher_pod,
             vm=vm_from_template_scope_class,
-            vmi_old_uid=vmi_old_uid,
         )
+        assert vmi_old_uid == vm_from_template_scope_class.vmi.instance.metadata.uid

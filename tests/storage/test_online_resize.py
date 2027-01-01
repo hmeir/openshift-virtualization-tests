@@ -14,11 +14,12 @@ from kubernetes.client import ApiException
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.virtual_machine_restore import VirtualMachineRestore
 from ocp_resources.virtual_machine_snapshot import VirtualMachineSnapshot
+from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from tests.storage.utils import create_cirros_dv
-from utilities.constants import OS_FLAVOR_CIRROS, TIMEOUT_2MIN, TIMEOUT_4MIN, TIMEOUT_5SEC, Images
+from utilities.constants import OS_FLAVOR_CIRROS, TIMEOUT_4MIN, Images
 from utilities.storage import (
     ErrorMsg,
     add_dv_to_vm,
@@ -64,12 +65,10 @@ def cksum_file(vm, filename, create=False):
         run_ssh_commands(
             host=vm.ssh_exec,
             commands=shlex.split(f"dd if=/dev/urandom of={filename} count=100 && sync"),
-            wait_timeout=TIMEOUT_2MIN,
-            sleep=TIMEOUT_5SEC,
         )
 
     out = run_ssh_commands(
-        host=vm.ssh_exec, commands=shlex.split(f"sha256sum {filename}"), wait_timeout=TIMEOUT_2MIN, sleep=TIMEOUT_5SEC
+        host=vm.ssh_exec, commands=shlex.split(f"sha256sum {filename}")
     )[0]
     sha256sum = out.split()[0]
     LOGGER.info(f"File sha256sum is {sha256sum}")
@@ -100,18 +99,22 @@ def kubsize_add(a_size, b_size):
 
 def expand_pvc(dv, size_change):
     pvc = dv.pvc
-    new_size = kubsize_add(a_size=pvc.instance.spec.resources.requests.storage, b_size=size_change)
-    pvc.update({
-        "metadata": {"name": dv.name},
-        "spec": {
-            "resources": {"requests": {"storage": new_size}},
-        },
-    })
+    new_size = kubsize_add(
+        a_size=pvc.instance.spec.resources.requests.storage, b_size=size_change
+    )
+    pvc.update(
+        {
+            "metadata": {"name": dv.name},
+            "spec": {
+                "resources": {"requests": {"storage": new_size}},
+            },
+        }
+    )
 
 
 def get_resize_count(vm):
     commands = shlex.split("dmesg | grep -c 'new size' || true")
-    return int(run_ssh_commands(host=vm.ssh_exec, commands=commands, wait_timeout=TIMEOUT_2MIN, sleep=TIMEOUT_5SEC)[0])
+    return int(run_ssh_commands(host=vm.ssh_exec, commands=commands)[0])
 
 
 def check_file_unchanged(orig_cksum, vm):
@@ -141,9 +144,7 @@ def wait_for_resize(vm, count=1):
             if current_resize_count == desired_count:
                 break
     except TimeoutExpiredError:
-        dmesg = run_ssh_commands(
-            host=vm.ssh_exec, commands=shlex.split("dmesg"), wait_timeout=TIMEOUT_2MIN, sleep=TIMEOUT_5SEC
-        )[0]
+        dmesg = run_ssh_commands(host=vm.ssh_exec, commands=shlex.split("dmesg"))[0]
         LOGGER.error(f"Failed to reach resize count {desired_count}.\ndmesg:\n{dmesg}")
         raise
 
@@ -151,7 +152,7 @@ def wait_for_resize(vm, count=1):
 @contextmanager
 def vm_snapshot(vm, name):
     vm.stop(wait=True)
-    with VirtualMachineSnapshot(
+    with cluster_resource(VirtualMachineSnapshot)(
         name=name,
         namespace=vm.namespace,
         vm_name=vm.name,
@@ -164,7 +165,7 @@ def vm_snapshot(vm, name):
 @contextmanager
 def vm_restore(vm, name):
     vm.stop(wait=True)
-    with VirtualMachineRestore(
+    with cluster_resource(VirtualMachineRestore)(
         name=f"restore-{name}",
         namespace=vm.namespace,
         vm_name=vm.name,
@@ -207,7 +208,7 @@ def cirros_vm_for_online_resize(
     """
     Create a VM with a DV from the cirros_dv_for_online_resize fixture
     """
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=cirros_vm_name,
         namespace=namespace.name,
         data_volume=cirros_dv_for_online_resize,
@@ -218,7 +219,9 @@ def cirros_vm_for_online_resize(
 
 
 @pytest.fixture()
-def cirros_vm_after_expand(cirros_dv_for_online_resize, cirros_vm_for_online_resize, running_cirros_vm):
+def cirros_vm_after_expand(
+    cirros_dv_for_online_resize, cirros_vm_for_online_resize, running_cirros_vm
+):
     with wait_for_resize(vm=cirros_vm_for_online_resize):
         expand_pvc(dv=cirros_dv_for_online_resize, size_change=SMALLEST_POSSIBLE_EXPAND)
     return cirros_vm_for_online_resize
@@ -231,7 +234,9 @@ def running_cirros_vm(cirros_vm_for_online_resize):
 
 @pytest.fixture()
 def orig_cksum(cirros_vm_for_online_resize, running_cirros_vm):
-    return cksum_file(vm=cirros_vm_for_online_resize, filename=STORED_FILENAME, create=True)
+    return cksum_file(
+        vm=cirros_vm_for_online_resize, filename=STORED_FILENAME, create=True
+    )
 
 
 @pytest.fixture(scope="module")
@@ -243,7 +248,9 @@ def skip_if_storage_for_online_resize_does_not_support_snapshots(
         sc_name=sc_name,
         client=admin_client,
     ):
-        pytest.skip(f"Storage class for online resize '{sc_name}' doesn't support snapshots")
+        pytest.skip(
+            f"Storage class for online resize '{sc_name}' doesn't support snapshots"
+        )
 
 
 @pytest.mark.gating
@@ -265,7 +272,9 @@ def test_sequential_disk_expand(
     # Expand PVC and wait for resize 6 times
     for _ in range(6):
         with wait_for_resize(vm=cirros_vm_for_online_resize):
-            expand_pvc(dv=cirros_dv_for_online_resize, size_change=SMALLEST_POSSIBLE_EXPAND)
+            expand_pvc(
+                dv=cirros_dv_for_online_resize, size_change=SMALLEST_POSSIBLE_EXPAND
+            )
 
 
 @pytest.mark.polarion("CNV-6794")
@@ -283,11 +292,15 @@ def test_simultaneous_disk_expand(
     second_cirros_dv_for_online_resize,
     cirros_vm_for_online_resize,
 ):
-    add_dv_to_vm(vm=cirros_vm_for_online_resize, dv_name=second_cirros_dv_for_online_resize.name)
+    add_dv_to_vm(
+        vm=cirros_vm_for_online_resize, dv_name=second_cirros_dv_for_online_resize.name
+    )
     running_vm(vm=cirros_vm_for_online_resize, wait_for_interfaces=False)
     with wait_for_resize(vm=cirros_vm_for_online_resize, count=2):
         expand_pvc(dv=cirros_dv_for_online_resize, size_change=SMALLEST_POSSIBLE_EXPAND)
-        expand_pvc(dv=second_cirros_dv_for_online_resize, size_change=SMALLEST_POSSIBLE_EXPAND)
+        expand_pvc(
+            dv=second_cirros_dv_for_online_resize, size_change=SMALLEST_POSSIBLE_EXPAND
+        )
 
 
 @pytest.mark.polarion("CNV-8257")
@@ -356,7 +369,9 @@ def test_disk_expand_then_clone_success(
     ],
     indirect=True,
 )
-def test_disk_expand_then_migrate(cpu_for_migration, cirros_vm_after_expand, orig_cksum):
+def test_disk_expand_then_migrate(
+    cpu_for_migration, cirros_vm_after_expand, orig_cksum
+):
     migrate_vm_and_verify(
         vm=cirros_vm_after_expand,
         wait_for_interfaces=False,
@@ -381,12 +396,22 @@ def test_disk_expand_with_snapshots(
     cirros_vm_for_online_resize,
     orig_cksum,
 ):
-    with vm_snapshot(vm=cirros_vm_for_online_resize, name="snapshot-before") as vm_snapshot_before:
+    with vm_snapshot(
+        vm=cirros_vm_for_online_resize, name="snapshot-before"
+    ) as vm_snapshot_before:
         with wait_for_resize(vm=cirros_vm_for_online_resize):
-            expand_pvc(dv=cirros_dv_for_online_resize, size_change=SMALLEST_POSSIBLE_EXPAND)
+            expand_pvc(
+                dv=cirros_dv_for_online_resize, size_change=SMALLEST_POSSIBLE_EXPAND
+            )
         check_file_unchanged(orig_cksum=orig_cksum, vm=cirros_vm_for_online_resize)
-        with vm_snapshot(vm=cirros_vm_for_online_resize, name="snapshot-after") as vm_snapshot_after:
-            with vm_restore(vm=cirros_vm_for_online_resize, name=vm_snapshot_before.name) as vm_restored_before:
+        with vm_snapshot(
+            vm=cirros_vm_for_online_resize, name="snapshot-after"
+        ) as vm_snapshot_after:
+            with vm_restore(
+                vm=cirros_vm_for_online_resize, name=vm_snapshot_before.name
+            ) as vm_restored_before:
                 check_file_unchanged(orig_cksum=orig_cksum, vm=vm_restored_before)
-            with vm_restore(vm=cirros_vm_for_online_resize, name=vm_snapshot_after.name) as vm_restored_after:
+            with vm_restore(
+                vm=cirros_vm_for_online_resize, name=vm_snapshot_after.name
+            ) as vm_restored_after:
                 check_file_unchanged(orig_cksum=orig_cksum, vm=vm_restored_after)

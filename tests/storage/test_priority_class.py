@@ -1,6 +1,7 @@
 import pytest
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.priority_class import PriorityClass
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 
 from tests.os_params import RHEL_LATEST
@@ -14,9 +15,13 @@ from utilities.virt import VirtualMachineForTests, fedora_vm_body
 def priority_class(request):
     vm_priority_class_value = request.param.get("vm_priority_class_value")
     dv_priority_class_value = request.param.get("dv_priority_class_value", None)
-    with PriorityClass(name="vm-priority", value=vm_priority_class_value) as vm_priority_class:
+    with cluster_resource(PriorityClass)(
+        name="vm-priority", value=vm_priority_class_value
+    ) as vm_priority_class:
         if dv_priority_class_value:
-            with PriorityClass(name="dv-priority", value=dv_priority_class_value) as dv_priority_class:
+            with cluster_resource(PriorityClass)(
+                name="dv-priority", value=dv_priority_class_value
+            ) as dv_priority_class:
                 yield {
                     "vm_priority_class": vm_priority_class,
                     "dv_priority_class": dv_priority_class,
@@ -52,7 +57,7 @@ def vm_with_priority_class(
 ):
     vm_priority_class = priority_class["vm_priority_class"]
     vm_name = "priority-vm"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name="priority-vm",
         namespace=namespace.name,
         data_volume_template={
@@ -90,7 +95,9 @@ def test_dv_template_has_the_same_priority_as_vm_when_not_specified(
     vm_with_priority_class,
     importer_pod,
 ):
-    assert importer_pod.instance.spec.priority == priority_class["vm_priority_class"].value
+    assert (
+        importer_pod.instance.spec.priority == priority_class["vm_priority_class"].value
+    )
 
 
 @pytest.mark.parametrize(
@@ -113,4 +120,6 @@ def test_dv_template_has_the_same_priority_as_vm_when_not_specified(
 def test_dv_template_has_the_different_priority_as_vm_when_specify(
     priority_class, vm_with_priority_class, importer_pod
 ):
-    assert importer_pod.instance.spec.priority != priority_class["vm_priority_class"].value
+    assert (
+        importer_pod.instance.spec.priority != priority_class["vm_priority_class"].value
+    )

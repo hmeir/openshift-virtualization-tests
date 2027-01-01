@@ -5,6 +5,7 @@ import bitmath
 import pytest
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
+from ocp_utilities.infra import cluster_resource
 
 from tests.storage.memory_dump.utils import wait_for_memory_dump_status_completed
 from utilities.constants import TIMEOUT_2MIN, Images
@@ -33,11 +34,14 @@ def windows_vm_for_memory_dump(
 def pvc_for_windows_memory_dump(namespace, storage_class_with_filesystem_volume_mode):
     # memory_dump_size is 10Gi(Images.Windows.DEFAULT_MEMORY_SIZE + memory dump overhead size)
     memory_dump_size = (
-        (bitmath.parse_string_unsafe(Images.Windows.DEFAULT_MEMORY_SIZE) + bitmath.parse_string_unsafe("2Gi"))
+        (
+            bitmath.parse_string_unsafe(Images.Windows.DEFAULT_MEMORY_SIZE)
+            + bitmath.parse_string_unsafe("2Gi")
+        )
         .to_GiB()
         .format("{value:.2f}{unit}")[:-1]
     )
-    with PersistentVolumeClaim(
+    with cluster_resource(PersistentVolumeClaim)(
         name="dump-pvc",
         namespace=namespace.name,
         accessmodes=PersistentVolumeClaim.AccessMode.RWO,
@@ -48,7 +52,9 @@ def pvc_for_windows_memory_dump(namespace, storage_class_with_filesystem_volume_
 
 
 @pytest.fixture()
-def windows_vm_memory_dump(namespace, windows_vm_for_memory_dump, pvc_for_windows_memory_dump):
+def windows_vm_memory_dump(
+    namespace, windows_vm_for_memory_dump, pvc_for_windows_memory_dump
+):
     status, out, err = virtctl_memory_dump(
         action="get",
         namespace=namespace.name,
@@ -65,8 +71,10 @@ def windows_vm_memory_dump_completed(windows_vm_for_memory_dump):
 
 
 @pytest.fixture()
-def consumer_pod_for_verifying_windows_memory_dump(namespace, windows_vm_for_memory_dump, pvc_for_windows_memory_dump):
-    with PodWithPVC(
+def consumer_pod_for_verifying_windows_memory_dump(
+    namespace, windows_vm_for_memory_dump, pvc_for_windows_memory_dump
+):
+    with cluster_resource(PodWithPVC)(
         namespace=namespace.name,
         name="consumer-pod",
         pvc_name=pvc_for_windows_memory_dump.name,

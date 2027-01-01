@@ -7,7 +7,9 @@ from utilities.constants import SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME
 pytestmark = pytest.mark.gating
 
 
-@pytest.mark.usefixtures("hyperconverged_spec_scope_session", "hyperconverged_status_scope_session")
+@pytest.mark.usefixtures(
+    "hyperconverged_spec_scope_session", "hyperconverged_status_scope_session"
+)
 @pytest.mark.polarion("CNV-7504")
 def test_data_import_schedule_default_in_hco_cr(
     data_import_schedule,
@@ -24,7 +26,9 @@ def test_default_hco_cr_image_streams(
     image_stream_names,
     image_streams_from_common_templates_in_ssp_cr,
 ):
-    assert sorted(image_stream_names) == sorted(image_streams_from_common_templates_in_ssp_cr), (
+    assert sorted(image_stream_names) == sorted(
+        image_streams_from_common_templates_in_ssp_cr
+    ), (
         f"ImageStream resources data mismatch: namespace={golden_images_namespace.name} "
         f"cluster image streams={image_stream_names} "
         f"expected image streams names={image_streams_from_common_templates_in_ssp_cr} "
@@ -39,8 +43,9 @@ def test_default_hco_cr_image_streams(
 def test_no_data_import_template_in_hco_spec(
     hyperconverged_spec_scope_session,
 ):
-    assert SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME not in json.dumps(
-        hyperconverged_spec_scope_session
+    assert (
+        SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME
+        not in json.dumps(hyperconverged_spec_scope_session)
     ), f"{SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME} found in {hyperconverged_spec_scope_session}"
 
 

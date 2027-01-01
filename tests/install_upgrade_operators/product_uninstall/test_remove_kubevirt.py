@@ -1,21 +1,19 @@
 import pytest
 from kubernetes.dynamic.exceptions import BadRequestError
-from ocp_resources.cdi import CDI
 from ocp_resources.kubevirt import KubeVirt
+from ocp_resources.resource import ResourceEditor
 from ocp_resources.virtual_machine import VirtualMachine
+from ocp_utilities.infra import cluster_resource
 from timeout_sampler import TimeoutSampler
 
 from utilities.constants import TIMEOUT_3MIN, TIMEOUT_4MIN
-from utilities.hco import ResourceEditorValidateHCOReconcile
 from utilities.virt import VirtualMachineForTests, fedora_vm_body
 
 
 @pytest.fixture()
-def set_uninstall_strategy_remove_workloads(hyperconverged_resource_scope_function):
-    with ResourceEditorValidateHCOReconcile(
-        patches={hyperconverged_resource_scope_function: {"spec": {"uninstallStrategy": "RemoveWorkloads"}}},
-        list_resource_reconcile=[CDI, KubeVirt],
-        wait_for_reconcile_post_update=True,
+def set_uninstall_strategy_remove_workloads(kubevirt_resource):
+    with ResourceEditor(
+        patches={kubevirt_resource: {"spec": {"uninstallStrategy": "RemoveWorkloads"}}}
     ) as edits:
         yield edits
 
@@ -23,7 +21,7 @@ def set_uninstall_strategy_remove_workloads(hyperconverged_resource_scope_functi
 @pytest.fixture()
 def remove_kubevirt_vm(unprivileged_client, namespace):
     name = "remove-kubevirt-vm"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
         body=fedora_vm_body(name=name),
@@ -69,17 +67,23 @@ def test_remove_workloads(
     for sample in TimeoutSampler(
         wait_timeout=TIMEOUT_3MIN,
         sleep=5,
-        func=lambda: list(VirtualMachine.get(dyn_client=admin_client)) or kubevirt_resource.instance.uid == old_uid,
+        func=lambda: list(cluster_resource(VirtualMachine).get(dyn_client=admin_client))
+        or kubevirt_resource.instance.uid == old_uid,
     ):
         if not sample:
             break
 
     # HCO should redeploy the kubevirt cr; wait for this to finish
-    kubevirt_resource.wait_for_status(status=KubeVirt.Status.DEPLOYED, timeout=TIMEOUT_4MIN)
+    kubevirt_resource.wait_for_status(
+        status=KubeVirt.Status.DEPLOYED, timeout=TIMEOUT_4MIN
+    )
 
 
 @pytest.mark.order(after="test_remove_workloads")
 @pytest.mark.polarion("CNV-3739")
 @pytest.mark.destructive
 def test_raise_vm_after_removal(remove_kubevirt_vm):
-    assert remove_kubevirt_vm.exists and remove_kubevirt_vm.vmi.status == remove_kubevirt_vm.vmi.Status.RUNNING
+    assert (
+        remove_kubevirt_vm.exists
+        and remove_kubevirt_vm.vmi.status == remove_kubevirt_vm.vmi.Status.RUNNING
+    )

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import pytest
 from ocp_resources.custom_resource_definition import CustomResourceDefinition
+from ocp_utilities.infra import cluster_resource
 
 
 @pytest.fixture(scope="module")
@@ -15,7 +16,11 @@ def crd_operator_resources(request, admin_client):
     Returns:
         list: A list of CRD resources based on the info from request param.
     """
-    return list(CustomResourceDefinition.get(dyn_client=admin_client, group=request.param))
+    return list(
+        cluster_resource(CustomResourceDefinition).get(
+            dyn_client=admin_client, group=request.param
+        )
+    )
 
 
 @pytest.mark.parametrize(
@@ -41,7 +46,8 @@ def test_check_crd_non_structural_schema(crd_operator_resources):
         crd_resource.name
         for crd_resource in crd_operator_resources
         if any(
-            resource_condition["NonStructuralSchema"] for resource_condition in crd_resource.instance.status.conditions
+            resource_condition["NonStructuralSchema"]
+            for resource_condition in crd_resource.instance.status.conditions
         )
     ]
 

@@ -5,6 +5,7 @@ from kubernetes.dynamic.exceptions import BadRequestError
 from ocp_resources.configmap import ConfigMap
 from ocp_resources.hyperconverged import HyperConverged
 from ocp_resources.secret import Secret
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 
 from utilities.constants import CDI_SECRETS, DEFAULT_HCO_CONDITIONS, TIMEOUT_10MIN
@@ -35,7 +36,8 @@ def assert_expected_strategy(resource_objects, expected_strategy):
     }
 
     assert not incorrect_components, (
-        "Incorrect uninstallStrategy found for following component(s) " f"{incorrect_components}"
+        "Incorrect uninstallStrategy found for following component(s) "
+        f"{incorrect_components}"
     )
 
 
@@ -67,12 +69,16 @@ def assert_mismatch_related_objects(actual, expected):
         if (
             obj_record["name"] != actual[idx]["name"]
             or obj_record["kind"] != actual[idx]["kind"]
-            or (obj_record.get("namespace") and obj_record["namespace"] != actual[idx]["namespace"])
+            or (
+                obj_record.get("namespace")
+                and obj_record["namespace"] != actual[idx]["namespace"]
+            )
         ):
             mismatch_objects.append(obj_record)
 
     assert not mismatch_objects, (
-        "Related Objects missing after hco recreation" f"List of missing related objects are: {mismatch_objects}"
+        "Related Objects missing after hco recreation"
+        f"List of missing related objects are: {mismatch_objects}"
     )
 
 
@@ -92,11 +98,14 @@ def recreate_hco(client, namespace, hco_resource):
 
 def assert_missing_resources(resource_objects):
     missing_resources = {
-        resource_object.kind: resource_object.name for resource_object in resource_objects if not resource_object.exists
+        resource_object.kind: resource_object.name
+        for resource_object in resource_objects
+        if not resource_object.exists
     }
 
     assert not missing_resources, (
-        f"Resource objects are expected to exist but missing." f"Missing objects are: {missing_resources}"
+        f"Resource objects are expected to exist but missing."
+        f"Missing objects are: {missing_resources}"
     )
 
 
@@ -110,7 +119,8 @@ def assert_hco_exists_after_delete(
         hco_resource.delete(wait=True)
 
     actual_hco_status = {
-        condition["type"]: condition["status"] for condition in hco_resource.instance.status.conditions
+        condition["type"]: condition["status"]
+        for condition in hco_resource.instance.status.conditions
     }
     assert actual_hco_status == DEFAULT_HCO_CONDITIONS, (
         f"HCO condition is not stable. Actual HCO condition :{actual_hco_status}"
@@ -131,7 +141,11 @@ def hco_uninstall_strategy_remove_workloads(
     hyperconverged_resource_scope_function,
 ):
     with ResourceEditorValidateHCOReconcile(
-        patches={hyperconverged_resource_scope_function: {"spec": {"uninstallStrategy": REMOVE_STRATEGY}}}
+        patches={
+            hyperconverged_resource_scope_function: {
+                "spec": {"uninstallStrategy": REMOVE_STRATEGY}
+            }
+        }
     ):
         wait_for_hco_conditions(
             admin_client=admin_client,
@@ -144,7 +158,7 @@ def hco_uninstall_strategy_remove_workloads(
 @pytest.fixture(scope="class")
 def hco_fedora_vm(unprivileged_client, namespace):
     name = "cascade-delete-fedora-vm"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
         body=fedora_vm_body(name=name),
@@ -193,7 +207,9 @@ def recreated_hco(
 
 
 @pytest.mark.destructive
-@pytest.mark.parametrize("data_volume_scope_class", [pytest.param(DV_PARAMS)], indirect=True)
+@pytest.mark.parametrize(
+    "data_volume_scope_class", [pytest.param(DV_PARAMS)], indirect=True
+)
 class TestAttemptRemoveHCO:
     @pytest.mark.polarion("CNV-8615")
     def test_remove_hco_with_dv_no_vms(
@@ -289,10 +305,14 @@ class TestRemoveHCO:
         Remove HCO CR with default uninstallStrategy
         BlockUninstallIfWorkloadsExist
         """
-        assert not hyperconverged_resource_scope_function.exists, "hco still exists after test removed it"
+        assert (
+            not hyperconverged_resource_scope_function.exists
+        ), "hco still exists after test removed it"
 
     @pytest.mark.polarion("CNV-8618")
-    @pytest.mark.parametrize("data_volume_scope_function", [pytest.param(DV_PARAMS)], indirect=True)
+    @pytest.mark.parametrize(
+        "data_volume_scope_function", [pytest.param(DV_PARAMS)], indirect=True
+    )
     def test_remove_strategy_with_dv_no_vm(
         self,
         hco_uninstall_strategy_remove_workloads,
@@ -303,13 +323,18 @@ class TestRemoveHCO:
         """
         Remove HCO when DV exists with no VMs
         """
-        assert not hyperconverged_resource_scope_function.exists, "hco still exists after test removed it"
+        assert (
+            not hyperconverged_resource_scope_function.exists
+        ), "hco still exists after test removed it"
         LOGGER.info(
-            f"Successfully removed HCO  with {REMOVE_STRATEGY} " "uninstallStrategy, with DV and no VM in cluster"
+            f"Successfully removed HCO  with {REMOVE_STRATEGY} "
+            "uninstallStrategy, with DV and no VM in cluster"
         )
 
     @pytest.mark.polarion("CNV-8617")
-    @pytest.mark.parametrize("data_volume_scope_function", [pytest.param(DV_PARAMS)], indirect=True)
+    @pytest.mark.parametrize(
+        "data_volume_scope_function", [pytest.param(DV_PARAMS)], indirect=True
+    )
     def test_remove_strategy_with_vm_and_dv(
         self,
         hco_fedora_vm,
@@ -322,9 +347,12 @@ class TestRemoveHCO:
         Test HCO removal after setting uninstallStrategy to
         RemoveWorkloads, with VMs and DVs
         """
-        assert not hyperconverged_resource_scope_function.exists, "hco still exists after test removed it"
+        assert (
+            not hyperconverged_resource_scope_function.exists
+        ), "hco still exists after test removed it"
         LOGGER.info(
-            f"Successfully removed HCO with f{REMOVE_STRATEGY} uninstallStrategy" "with VM and DV in the cluster"
+            f"Successfully removed HCO with f{REMOVE_STRATEGY} uninstallStrategy"
+            "with VM and DV in the cluster"
         )
 
     @pytest.mark.polarion("CNV-8751")
@@ -357,7 +385,9 @@ class TestRemoveHCO:
         )
 
         # Validate related objects before HCO removal and after recreating HCO
-        related_objects_after_hco_created = hyperconverged_resource_scope_function.instance.status.relatedObjects
+        related_objects_after_hco_created = (
+            hyperconverged_resource_scope_function.instance.status.relatedObjects
+        )
         assert_mismatch_related_objects(
             actual=related_objects_after_hco_created,
             expected=hco_status_related_objects,
@@ -369,5 +399,6 @@ class TestRemoveHCO:
             hco_ns_name=hco_namespace.name,
         )
         assert hco_version_scope_class == hco_version_updated, (
-            f"HCO version mismatch, expected {hco_version_scope_class}, " f"but found {hco_version_updated}"
+            f"HCO version mismatch, expected {hco_version_scope_class}, "
+            f"but found {hco_version_updated}"
         )

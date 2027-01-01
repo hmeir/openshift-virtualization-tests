@@ -56,11 +56,16 @@ class TestRemoveNamespace:
         assert hco_namespace.exists, "HCO namespace does not exist"
 
         assert (
-            hyperconverged_resource_scope_function.instance.metadata.get("deletionTimestamp") is None
+            hyperconverged_resource_scope_function.instance.metadata.get(
+                "deletionTimestamp"
+            )
+            is None
         ), "deletionTimestamp is set on HCO namespace"
 
     @pytest.mark.polarion("CNV-5847")
-    @pytest.mark.dependency(depends=[BLOCK_REMOVAL_TEST_NODE_ID], scope=DEPENDENCY_SCOPE_SESSION)
+    @pytest.mark.dependency(
+        depends=[BLOCK_REMOVAL_TEST_NODE_ID], scope=DEPENDENCY_SCOPE_SESSION
+    )
     def test_unblock_namespace_removal(
         self,
         remove_hyperconverged_resource,

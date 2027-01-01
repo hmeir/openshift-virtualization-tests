@@ -3,6 +3,7 @@ import os
 
 import pytest
 from ocp_resources.migration_policy import MigrationPolicy
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 
 from tests.compute.virt.constants import STRESS_CPU_MEM_IO_COMMAND
@@ -23,13 +24,13 @@ from utilities.virt import migrate_vm_and_verify
 LOGGER = logging.getLogger(__name__)
 
 pytestmark = pytest.mark.usefixtures(
-    "skip_when_one_node", "skip_if_no_common_modern_cpu", "skip_access_mode_rwo_scope_module"
+    "skip_when_one_node", "skip_if_no_common_modern_cpu", "skip_rwo_default_access_mode"
 )
 
 
 @pytest.fixture(scope="class")
 def migration_policy_with_allow_auto_converge(namespace):
-    with MigrationPolicy(
+    with cluster_resource(MigrationPolicy)(
         name="migration-policy-auto-converge",
         namespace_selector={"kubernetes.io/metadata.name": namespace.name},
         allow_auto_converge=True,
@@ -41,7 +42,9 @@ def migration_policy_with_allow_auto_converge(namespace):
 def cpu_mem_io_stress_started(vm_with_memory_load):
     start_stress_on_vm(
         vm=vm_with_memory_load,
-        stress_command=STRESS_CPU_MEM_IO_COMMAND.format(workers="2", memory="50%", timeout="30m"),
+        stress_command=STRESS_CPU_MEM_IO_COMMAND.format(
+            workers="2", memory="50%", timeout="30m"
+        ),
     )
 
 
@@ -57,7 +60,9 @@ def stress_pid_before_migration(vm_with_memory_load, cpu_mem_io_stress_started):
 
 @pytest.fixture()
 def migrate_vm_with_memory_load(vm_with_memory_load):
-    migrate_vm_and_verify(vm=vm_with_memory_load, check_ssh_connectivity=True, timeout=TIMEOUT_20MIN)
+    migrate_vm_and_verify(
+        vm=vm_with_memory_load, check_ssh_connectivity=True, timeout=TIMEOUT_20MIN
+    )
 
 
 @pytest.mark.usefixtures("migration_policy_with_allow_auto_converge")
@@ -89,7 +94,9 @@ class TestMigrationVMWithMemoryLoad:
         stress_pid_before_migration,
         migrate_vm_with_memory_load,
     ):
-        verify_stress_ng_pid_not_changed(vm=vm_with_memory_load, initial_pid=stress_pid_before_migration)
+        verify_stress_ng_pid_not_changed(
+            vm=vm_with_memory_load, initial_pid=stress_pid_before_migration
+        )
 
     @pytest.mark.ibm_bare_metal
     @pytest.mark.parametrize(
@@ -98,8 +105,10 @@ class TestMigrationVMWithMemoryLoad:
             pytest.param(
                 {
                     "dv_name": "dv-win10-wsl2",
-                    "image": os.path.join(Images.Windows.UEFI_WIN_DIR, Images.Windows.WIN10_WSL2_IMG),
-                    "dv_size": Images.Windows.DEFAULT_DV_SIZE,
+                    "image": os.path.join(
+                        Images.Windows.DIR, Images.Windows.WIN10_WSL2_IMG
+                    ),
+                    "dv_size": Images.Windows.WSL2_DV_SIZE,
                     "storage_class": py_config["default_storage_class"],
                 },
                 {

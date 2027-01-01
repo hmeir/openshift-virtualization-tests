@@ -28,7 +28,11 @@ def hyperv_vm(
 ):
     hyperv_dict = request.param.get("hyperv_dict")
     if hyperv_dict:
-        request.param["vm_dict"] = {"spec": {"template": {"spec": {"domain": {"features": {"hyperv": hyperv_dict}}}}}}
+        request.param["vm_dict"] = {
+            "spec": {
+                "template": {"spec": {"domain": {"features": {"hyperv": hyperv_dict}}}}
+            }
+        }
     with vm_instance_from_template(
         request=request,
         unprivileged_client=unprivileged_client,
@@ -47,23 +51,35 @@ def get_hyperv_enabled_labels(instance_labels):
 
 
 def verify_evmcs_related_attributes(vmi_xml_dict):
-    LOGGER.info("Verify vmx policy 'required' and 'vapic' hyperv feature are added when using evcms feature")
+    LOGGER.info(
+        "Verify vmx policy 'required' and 'vapic' hyperv feature are added when using evcms feature"
+    )
     cpu_feature = vmi_xml_dict["domain"]["cpu"]["feature"]
-    vmx_feature = [feature for feature in cpu_feature for policy, name in feature.items() if name == "vmx"]
+    vmx_feature = [
+        feature
+        for feature in cpu_feature
+        for policy, name in feature.items()
+        if name == "vmx"
+    ]
     assert (
         vmx_feature and vmx_feature[0]["@policy"] == "require"
     ), f"Wrong vmx policy. Actual: {vmx_feature}, expected: 'require'"
 
     vapic_hyperv_feature = vmi_xml_dict["domain"]["features"]["hyperv"]["vapic"]
-    assert vapic_hyperv_feature["@state"] == "on", f"vapic feature in libvirt: {vapic_hyperv_feature}"
+    assert (
+        vapic_hyperv_feature["@state"] == "on"
+    ), f"vapic feature in libvirt: {vapic_hyperv_feature}"
 
 
 @pytest.fixture(scope="module")
 def skip_if_no_evmcs_support(schedulable_nodes):
     for node in schedulable_nodes:
-        if any([
-            label == "cpu-feature.node.kubevirt.io/vmx" and value == "true" for label, value in node.labels.items()
-        ]):
+        if any(
+            [
+                label == "cpu-feature.node.kubevirt.io/vmx" and value == "true"
+                for label, value in node.labels.items()
+            ]
+        ):
             return
 
     pytest.skip("Cannot run the test, none of the nodes has vmx support.")
@@ -98,7 +114,15 @@ class TestWindowsHyperVFlags:
                 {
                     "vm_name": "win-vm-with-host-passthrough",
                     "template_labels": WINDOWS_LATEST_LABELS,
-                    "vm_dict": {"spec": {"template": {"spec": {"domain": {"cpu": {"model": "host-passthrough"}}}}}},
+                    "vm_dict": {
+                        "spec": {
+                            "template": {
+                                "spec": {
+                                    "domain": {"cpu": {"model": "host-passthrough"}}
+                                }
+                            }
+                        }
+                    },
                 },
                 marks=(pytest.mark.polarion("CNV-7248")),
             ),
@@ -123,7 +147,9 @@ class TestWindowsHyperVFlags:
             f"hyperv labels are missing from {VIRT_LAUNCHER} pod node selector, "
             f"node's labels: {virt_launcher_hyperv_labels}"
         )
-        assert all(label in node_hyperv_labels for label in virt_launcher_hyperv_labels), (
+        assert all(
+            label in node_hyperv_labels for label in virt_launcher_hyperv_labels
+        ), (
             f"node selector hyperV labels don't match the {VIRT_LAUNCHER} node hyperV labels"
             f"{VIRT_LAUNCHER} labels: {virt_launcher_hyperv_labels}"
             f"{VIRT_LAUNCHER} node labels: {node_hyperv_labels}"
@@ -149,7 +175,9 @@ class TestWindowsHyperVFlags:
     ):
         LOGGER.info("Verify added hyperv feature is added to libvirt")
         vendor_id = hyperv_vm.vmi.xml_dict["domain"]["features"]["hyperv"]["vendor_id"]
-        assert vendor_id["@state"] == "on" and vendor_id["@value"] == "randomid", f"Vendor id in libvirt: {vendor_id}"
+        assert (
+            vendor_id["@state"] == "on" and vendor_id["@value"] == "randomid"
+        ), f"Vendor id in libvirt: {vendor_id}"
 
     @pytest.mark.parametrize(
         "hyperv_vm",

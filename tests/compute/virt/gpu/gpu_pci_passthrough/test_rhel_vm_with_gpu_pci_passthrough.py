@@ -5,11 +5,11 @@ GPU PCI Passthrough with RHEL VM
 import logging
 
 import pytest
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 from timeout_sampler import TimeoutSampler
 
 from tests.compute.utils import pause_optional_migrate_unpause_and_check_connectivity
-from tests.compute.virt.gpu.constants import GPU_DEVICE_NAME_STR, VGPU_DEVICE_NAME_STR
 from tests.compute.virt.gpu.utils import (
     restart_and_check_gpu_exists,
     verify_gpu_device_exists_in_vm,
@@ -18,14 +18,13 @@ from tests.compute.virt.gpu.utils import (
 )
 from tests.compute.virt.utils import running_sleep_in_linux
 from tests.os_params import RHEL_LATEST, RHEL_LATEST_LABELS, RHEL_LATEST_OS
-from utilities.constants import TIMEOUT_5SEC
+from utilities.constants import GPU_DEVICE_NAME, TIMEOUT_5SEC, VGPU_DEVICE_NAME
 from utilities.virt import CIRROS_IMAGE, VirtualMachineForTests
 
 pytestmark = [
     pytest.mark.post_upgrade,
     pytest.mark.usefixtures(
-        "fail_if_device_unbound_to_vfiopci_driver",
-        "hco_cr_with_permitted_hostdevices",
+        "skip_if_no_gpu_node", "fail_if_device_unbound_to_vfiopci_driver"
     ),
 ]
 
@@ -44,10 +43,10 @@ DATA_VOLUME_DICT = {
 LOGGER = logging.getLogger(__name__)
 
 
-def wait_for_failed_boot_without_permitted_hostdevices(vm, supported_gpu_device):
+def wait_for_failed_boot_without_permitted_hostdevices(vm):
     """A VM without permitted hostdevices attached should not be able to start."""
     expected_error = (
-        f"failed to render launch manifest: HostDevice {supported_gpu_device['vgpu_device_name']} "
+        f"failed to render launch manifest: HostDevice {VGPU_DEVICE_NAME} "
         "is not permitted in permittedHostDevices configuration"
     )
     LOGGER.info(f"Starting VM {vm.name} without permitted hostdevices")
@@ -58,19 +57,23 @@ def wait_for_failed_boot_without_permitted_hostdevices(vm, supported_gpu_device)
         sleep=1,
         func=lambda: vm.vmi.instance.status.conditions,
     ):
-        if sample and any([expected_error in condition.get("message", "") for condition in sample]):
+        if sample and any(
+            [expected_error in condition.get("message", "") for condition in sample]
+        ):
             return True
 
 
 @pytest.fixture()
-def non_permitted_hostdevices_vm(nodes_with_supported_gpus, unprivileged_client, namespace, supported_gpu_device):
-    with VirtualMachineForTests(
+def non_permitted_hostdevices_vm(
+    gpu_nodes, hco_cr_with_permitted_hostdevices, unprivileged_client, namespace
+):
+    with cluster_resource(VirtualMachineForTests)(
         client=unprivileged_client,
         name="passthrough-non-permitted-hostdevices-vm",
         namespace=namespace.name,
         image=CIRROS_IMAGE,
-        node_selector=[*nodes_with_supported_gpus][0].name,
-        host_device_name=supported_gpu_device[VGPU_DEVICE_NAME_STR],
+        node_selector=[*gpu_nodes][0].name,
+        host_device_name=VGPU_DEVICE_NAME,
         memory_requests="1Gi",
     ) as vm:
         yield vm
@@ -84,11 +87,14 @@ def non_permitted_hostdevices_vm(nodes_with_supported_gpus, unprivileged_client,
             {
                 "vm_name": "rhel-passthrough-hostdevices-spec-vm",
                 "template_labels": RHEL_LATEST_LABELS,
-                "host_device": GPU_DEVICE_NAME_STR,
+                "host_device_name": GPU_DEVICE_NAME,
             },
         ),
     ],
     indirect=True,
+)
+@pytest.mark.usefixtures(
+    "hco_cr_with_permitted_hostdevices",
 )
 class TestPCIPassthroughRHELHostDevicesSpec:
     """
@@ -96,26 +102,35 @@ class TestPCIPassthroughRHELHostDevicesSpec:
     """
 
     @pytest.mark.polarion("CNV-5638")
-    def test_permitted_hostdevices_visible(self, gpu_vma, nodes_with_supported_gpus, supported_gpu_device):
+    def test_permitted_hostdevices_visible(self, gpu_vma, gpu_nodes):
         """
         Test Permitted HostDevice is visible and count updated under Capacity/Allocatable
         section of the GPU Node.
         """
-        gpu_device_name = supported_gpu_device[GPU_DEVICE_NAME_STR]
-        verify_gpu_device_exists_on_node(gpu_nodes=nodes_with_supported_gpus, device_name=gpu_device_name)
+        verify_gpu_device_exists_on_node(
+            gpu_nodes=gpu_nodes, device_name=GPU_DEVICE_NAME
+        )
         verify_gpu_expected_count_updated_on_node(
-            gpu_nodes=nodes_with_supported_gpus, device_name=gpu_device_name, expected_count="1"
+            gpu_nodes=gpu_nodes,
+            device_name=GPU_DEVICE_NAME,
+            expected_count="1",
         )
 
-    @pytest.mark.dependency(name=f"{TESTS_CLASS_RHEL_HOSTDEVICES_NAME}::test_access_hostdevices_rhel_vm")
+    @pytest.mark.dependency(
+        name=f"{TESTS_CLASS_RHEL_HOSTDEVICES_NAME}::test_access_hostdevices_rhel_vm"
+    )
     @pytest.mark.polarion("CNV-5639")
-    def test_access_hostdevices_rhel_vm(self, supported_gpu_device, gpu_vma):
+    def test_access_hostdevices_rhel_vm(self, gpu_vma):
         """
         Test Device is accessible in VM with hostdevices spec.
         """
-        verify_gpu_device_exists_in_vm(vm=gpu_vma, supported_gpu_device=supported_gpu_device)
+        verify_gpu_device_exists_in_vm(vm=gpu_vma)
 
-    @pytest.mark.dependency(depends=[f"{TESTS_CLASS_RHEL_HOSTDEVICES_NAME}::test_access_hostdevices_rhel_vm"])
+    @pytest.mark.dependency(
+        depends=[
+            f"{TESTS_CLASS_RHEL_HOSTDEVICES_NAME}::test_access_hostdevices_rhel_vm"
+        ]
+    )
     @pytest.mark.polarion("CNV-5643")
     def test_pause_unpause_hostdevices_rhel_vm(self, gpu_vma):
         """
@@ -124,13 +139,17 @@ class TestPCIPassthroughRHELHostDevicesSpec:
         with running_sleep_in_linux(vm=gpu_vma):
             pause_optional_migrate_unpause_and_check_connectivity(vm=gpu_vma)
 
-    @pytest.mark.dependency(depends=[f"{TESTS_CLASS_RHEL_HOSTDEVICES_NAME}::test_access_hostdevices_rhel_vm"])
+    @pytest.mark.dependency(
+        depends=[
+            f"{TESTS_CLASS_RHEL_HOSTDEVICES_NAME}::test_access_hostdevices_rhel_vm"
+        ]
+    )
     @pytest.mark.polarion("CNV-5641")
-    def test_restart_hostdevices_rhel_vm(self, gpu_vma, supported_gpu_device):
+    def test_restart_hostdevices_rhel_vm(self, gpu_vma):
         """
         Test VM with Device using hostdevices spec, can be restarted successfully.
         """
-        restart_and_check_gpu_exists(vm=gpu_vma, supported_gpu_device=supported_gpu_device)
+        restart_and_check_gpu_exists(vm=gpu_vma)
 
 
 @pytest.mark.parametrize(
@@ -141,11 +160,14 @@ class TestPCIPassthroughRHELHostDevicesSpec:
             {
                 "vm_name": "rhel-passthrough-gpus-spec-vm",
                 "template_labels": RHEL_LATEST_LABELS,
-                "gpu_device": GPU_DEVICE_NAME_STR,
+                "gpu_name": GPU_DEVICE_NAME,
             },
         ),
     ],
     indirect=True,
+)
+@pytest.mark.usefixtures(
+    "hco_cr_with_permitted_hostdevices",
 )
 class TestPCIPassthroughRHELGPUSSpec:
     """
@@ -154,13 +176,15 @@ class TestPCIPassthroughRHELGPUSSpec:
 
     @pytest.mark.dependency(name=f"{TESTS_CLASS_RHEL_GPUS_NAME}::access_gpus_rhel_vm")
     @pytest.mark.polarion("CNV-5640")
-    def test_access_gpus_rhel_vm(self, supported_gpu_device, gpu_vma):
+    def test_access_gpus_rhel_vm(self, gpu_vma):
         """
         Test Device is accessible in VM with GPUS spec.
         """
-        verify_gpu_device_exists_in_vm(vm=gpu_vma, supported_gpu_device=supported_gpu_device)
+        verify_gpu_device_exists_in_vm(vm=gpu_vma)
 
-    @pytest.mark.dependency(depends=[f"{TESTS_CLASS_RHEL_GPUS_NAME}::access_gpus_rhel_vm"])
+    @pytest.mark.dependency(
+        depends=[f"{TESTS_CLASS_RHEL_GPUS_NAME}::access_gpus_rhel_vm"]
+    )
     @pytest.mark.polarion("CNV-5644")
     def test_pause_unpause_gpus_rhel_vm(self, gpu_vma):
         """
@@ -169,17 +193,19 @@ class TestPCIPassthroughRHELGPUSSpec:
         with running_sleep_in_linux(vm=gpu_vma):
             pause_optional_migrate_unpause_and_check_connectivity(vm=gpu_vma)
 
-    @pytest.mark.dependency(depends=[f"{TESTS_CLASS_RHEL_GPUS_NAME}::access_gpus_rhel_vm"])
+    @pytest.mark.dependency(
+        depends=[f"{TESTS_CLASS_RHEL_GPUS_NAME}::access_gpus_rhel_vm"]
+    )
     @pytest.mark.polarion("CNV-5642")
-    def test_restart_gpus_rhel_vm(self, gpu_vma, supported_gpu_device):
+    def test_restart_gpus_rhel_vm(self, gpu_vma):
         """
         Test VM with Device using GPUS spec, can be restarted successfully.
         """
-        restart_and_check_gpu_exists(vm=gpu_vma, supported_gpu_device=supported_gpu_device)
+        restart_and_check_gpu_exists(vm=gpu_vma)
 
 
 @pytest.mark.polarion("CNV-5645")
-def test_only_permitted_hostdevices_allowed(supported_gpu_device, non_permitted_hostdevices_vm):
+def test_only_permitted_hostdevices_allowed(non_permitted_hostdevices_vm):
     """
     Test that virt-launcher Pod creation is not allowed,
     for devices which are not in Permitted Hostdevices section of HCO CR.
@@ -187,7 +213,6 @@ def test_only_permitted_hostdevices_allowed(supported_gpu_device, non_permitted_
     Permitting GPU_DEVICE_NAME in HCO CR and assigning VGPU_DEVICE_NAME as host_device.
     """
     assert wait_for_failed_boot_without_permitted_hostdevices(
-        vm=non_permitted_hostdevices_vm,
-        supported_gpu_device=supported_gpu_device,
+        vm=non_permitted_hostdevices_vm
     ), f"VM started and Virt-launcher Pod creation of VM: {non_permitted_hostdevices_vm.name} is not allowed, "
     "for gpus which are not in Permitted Hostdevices section of HCO CR."

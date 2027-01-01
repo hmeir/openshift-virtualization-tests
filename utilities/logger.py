@@ -1,7 +1,6 @@
 import logging
-import multiprocessing
 from datetime import datetime
-from logging.handlers import QueueHandler, QueueListener, RotatingFileHandler
+from logging.handlers import RotatingFileHandler
 
 from colorlog import ColoredFormatter
 
@@ -32,24 +31,11 @@ class TestLogFormatter(ColoredFormatter):
 
 
 def setup_logging(log_level, log_file="/tmp/pytest-tests.log"):
-    """
-    Setup basic/root logging using QueueHandler/QueueListener
-    to consolidate log messages into a single stream to be written to multiple outputs.
+    logger_obj = logging.getLogger()
+    basic_logger = logging.getLogger("basic")
 
-    Args:
-        log_level (int): log level
-        log_file (str): logging output file
-
-    Returns:
-        QueueListener: Process monitoring the log Queue
-
-    Eg:
-       root QueueHandler ┐                         ┌> StreamHandler
-                         ├> Queue -> QueueListener ┤
-      basic QueueHandler ┘                         └> FileHandler
-    """
-    basic_log_formatter = logging.Formatter(fmt="%(message)s")
-    root_log_formatter = TestLogFormatter(
+    root_log_formatter = logging.Formatter(fmt="%(message)s")
+    log_formatter = TestLogFormatter(
         fmt="%(asctime)s %(name)s %(log_color)s%(levelname)s%(reset)s %(message)s",
         log_colors={
             "DEBUG": "cyan",
@@ -62,34 +48,29 @@ def setup_logging(log_level, log_file="/tmp/pytest-tests.log"):
     )
 
     console_handler = logging.StreamHandler()
-    log_file_handler = RotatingFileHandler(filename=log_file, maxBytes=100 * 1024 * 1024, backupCount=20)
-
-    log_queue = multiprocessing.Queue(maxsize=-1)
-    log_listener = QueueListener(
-        log_queue,
-        log_file_handler,
-        console_handler,
+    log_handler = RotatingFileHandler(
+        filename=log_file, maxBytes=100 * 1024 * 1024, backupCount=20
+    )
+    basic_console_handler = logging.StreamHandler()
+    basic_log_handler = RotatingFileHandler(
+        filename=log_file, maxBytes=100 * 1024 * 1024, backupCount=20
     )
 
-    basic_log_queue_handler = QueueHandler(queue=log_queue)
-    basic_log_queue_handler.set_name(name="basic")
-    basic_log_queue_handler.setFormatter(fmt=basic_log_formatter)
-
-    basic_logger = logging.getLogger("basic")
+    basic_log_handler.setFormatter(fmt=root_log_formatter)
+    basic_console_handler.setFormatter(fmt=root_log_formatter)
+    basic_logger.addHandler(hdlr=basic_log_handler)
+    basic_logger.addHandler(hdlr=basic_console_handler)
     basic_logger.setLevel(level=log_level)
-    basic_logger.addHandler(hdlr=basic_log_queue_handler)
 
-    root_log_queue_handler = QueueHandler(queue=log_queue)
-    root_log_queue_handler.set_name(name="root")
-    root_log_queue_handler.setFormatter(fmt=root_log_formatter)
+    log_handler.setFormatter(fmt=log_formatter)
+    console_handler.setFormatter(fmt=log_formatter)
 
-    root_logger = logging.getLogger()
-    root_logger.setLevel(level=log_level)
-    root_logger.addHandler(hdlr=root_log_queue_handler)
-    root_logger.addFilter(filter=DuplicateFilter())
+    logger_obj.addHandler(hdlr=console_handler)
+    logger_obj.addHandler(hdlr=log_handler)
+    logger_obj.setLevel(level=log_level)
 
-    root_logger.propagate = False
+    logger_obj.addFilter(filter=DuplicateFilter())
+    console_handler.addFilter(filter=DuplicateFilter())
+
+    logger_obj.propagate = False
     basic_logger.propagate = False
-
-    log_listener.start()
-    return log_listener

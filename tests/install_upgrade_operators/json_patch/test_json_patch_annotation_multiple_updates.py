@@ -1,8 +1,6 @@
 import logging
 
 import pytest
-from ocp_resources.cdi import CDI
-from ocp_resources.kubevirt import KubeVirt
 from ocp_resources.resource import Resource
 
 from tests.install_upgrade_operators.json_patch.constants import (
@@ -56,16 +54,19 @@ def get_metadata():
 
 
 @pytest.fixture(scope="class")
-def multiple_json_patched(admin_client, hco_namespace, prometheus, hyperconverged_resource_scope_class):
+def multiple_json_patched(
+    admin_client, hco_namespace, prometheus, hyperconverged_resource_scope_class
+):
     with ResourceEditorValidateHCOReconcile(
         patches={
             hyperconverged_resource_scope_class: get_metadata(),
         },
-        list_resource_reconcile=[CDI, KubeVirt],
     ):
         yield
 
-    assert not is_hco_tainted(admin_client=admin_client, hco_namespace=hco_namespace.name)
+    assert not is_hco_tainted(
+        admin_client=admin_client, hco_namespace=hco_namespace.name
+    )
     wait_for_firing_alert_clean_up(prometheus=prometheus, alert_name=ALERT_NAME)
 
 
@@ -99,7 +100,9 @@ class TestMultipleJsonPatch:
         validate_kubevirt_json_patch(kubevirt_resource=kubevirt_resource)
 
     @pytest.mark.polarion("CNV-8720")
-    def test_multiple_json_patch_metrics(self, prometheus, kubevirt_all_unsafe_modification_metrics_before_test):
+    def test_multiple_json_patch_metrics(
+        self, prometheus, kubevirt_all_unsafe_modification_metrics_before_test
+    ):
         component_metrics_dict = {
             component: filter_metric_by_component(
                 metrics=kubevirt_all_unsafe_modification_metrics_before_test,
@@ -109,7 +112,9 @@ class TestMultipleJsonPatch:
             for component in [COMPONENT_CDI, COMPONENT_KUBEVIRT]
         }
         for component_name in component_metrics_dict:
-            LOGGER.info(f"Waiting for metrics: {QUERY_STRING} for component: {component_name}")
+            LOGGER.info(
+                f"Waiting for metrics: {QUERY_STRING} for component: {component_name}"
+            )
             wait_for_metrics_value_update(
                 prometheus=prometheus,
                 component_name=component_name,
@@ -121,4 +126,6 @@ class TestMultipleJsonPatch:
     def test_multiple_json_patch_alert(self, prometheus):
         for component in COMPONENT_DICT.keys():
             LOGGER.info(f"Waiting for alert: {ALERT_NAME} for component: {component}")
-            wait_for_alert(prometheus=prometheus, alert_name=ALERT_NAME, component_name=component)
+            wait_for_alert(
+                prometheus=prometheus, alert_name=ALERT_NAME, component_name=component
+            )

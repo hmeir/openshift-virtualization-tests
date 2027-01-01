@@ -3,6 +3,7 @@ import logging
 import pytest
 from kubernetes.client.rest import ApiException
 from ocp_resources.datavolume import DataVolume
+from ocp_utilities.infra import cluster_resource
 
 import utilities.storage
 from tests.storage import utils
@@ -75,13 +76,17 @@ def test_disk_image_not_conform_to_registy_disk(
 
 @pytest.mark.sno
 @pytest.mark.polarion("CNV-2028")
-def test_public_registry_multiple_data_volume(admin_client, namespace, storage_class_matrix__function__):
+def test_public_registry_multiple_data_volume(
+    admin_client, namespace, storage_class_matrix__function__
+):
     dvs = []
     vms = []
     dvs_processes = {}
     vms_processes = {}
 
-    _storage_params = utils.storage_params(storage_class_matrix=storage_class_matrix__function__)
+    _storage_params = utils.storage_params(
+        storage_class_matrix=storage_class_matrix__function__
+    )
     try:
         for dv in ("dv1", "dv2", "dv3"):
             rdv = DataVolume(
@@ -100,10 +105,12 @@ def test_public_registry_multiple_data_volume(admin_client, namespace, storage_c
             dvs_processes[dv] = dv_process
             dvs.append(rdv)
 
-        wait_for_processes_exit_successfully(processes=dvs_processes, timeout=TIMEOUT_10MIN)
+        wait_for_processes_exit_successfully(
+            processes=dvs_processes, timeout=TIMEOUT_10MIN
+        )
 
         for vm in [vm for vm in dvs]:
-            rvm = VirtualMachineForTests(
+            rvm = cluster_resource(VirtualMachineForTests)(
                 name=vm.name,
                 namespace=namespace.name,
                 os_flavor=OS_FLAVOR_CIRROS,
@@ -118,7 +125,9 @@ def test_public_registry_multiple_data_volume(admin_client, namespace, storage_c
             vm_process.start()
             vms_processes[vm.name] = vm_process
 
-        wait_for_processes_exit_successfully(processes=vms_processes, timeout=TIMEOUT_5MIN)
+        wait_for_processes_exit_successfully(
+            processes=vms_processes, timeout=TIMEOUT_5MIN
+        )
         for vm in vms:
             running_vm(vm=vm, wait_for_interfaces=False)
             check_disk_count_in_vm(vm=vm)
@@ -137,7 +146,15 @@ def test_public_registry_multiple_data_volume(admin_client, namespace, storage_c
             None,
             None,
             "5Gi",
-            marks=(pytest.mark.polarion("CNV-2195"), pytest.mark.smoke()),
+            marks=(pytest.mark.polarion("CNV-2195")),
+        ),
+        pytest.param(
+            "import-public-registry-empty-content-type-dv",
+            QUAY_IMAGE,
+            None,
+            "",
+            "5Gi",
+            marks=(pytest.mark.polarion("CNV-2197"), pytest.mark.smoke()),
         ),
         pytest.param(
             "import-public-registry-quay-dv",
@@ -150,6 +167,7 @@ def test_public_registry_multiple_data_volume(admin_client, namespace, storage_c
     ],
     ids=[
         "import-public-registry-no-content-type-dv",
+        "import-public-registry-empty-content-type-dv",
         "import-public-registry-quay-dv",
     ],
 )
@@ -181,7 +199,9 @@ def test_public_registry_data_volume(
 # we can overcome by updating to the right requested volume size and import successfully
 @pytest.mark.sno
 @pytest.mark.polarion("CNV-2024")
-def test_public_registry_data_volume_low_capacity(namespace, storage_class_name_scope_function):
+def test_public_registry_data_volume_low_capacity(
+    namespace, storage_class_name_scope_function
+):
     dv_param = {
         "dv_name": "import-public-registry-low-capacity-dv",
         "source": REGISTRY_STR,
@@ -194,6 +214,7 @@ def test_public_registry_data_volume_low_capacity(namespace, storage_class_name_
         dv_name=dv_param["dv_name"],
         namespace=namespace.name,
         url=dv_param["url"],
+        content_type="",
         size="16Mi",
         storage_class=dv_param["storage_class"],
     ) as dv:
@@ -202,7 +223,9 @@ def test_public_registry_data_volume_low_capacity(namespace, storage_class_name_
             timeout=TIMEOUT_5MIN,
             stop_status=DataVolume.Status.SUCCEEDED,
         )
-        wait_for_condition_message_value(resource=dv, expected_message=ErrorMsg.DATA_VOLUME_TOO_SMALL)
+        wait_for_condition_message_value(
+            resource=dv, expected_message=ErrorMsg.DATA_VOLUME_TOO_SMALL
+        )
     # positive flow
     with create_dv(
         source=dv_param["source"],
@@ -218,8 +241,12 @@ def test_public_registry_data_volume_low_capacity(namespace, storage_class_name_
 
 @pytest.mark.sno
 @pytest.mark.polarion("CNV-2150")
-def test_public_registry_data_volume_archive(namespace, storage_class_matrix__function__):
-    with pytest.raises(ApiException, match=r".*ContentType must be kubevirt when Source is Registry.*"):
+def test_public_registry_data_volume_archive(
+    namespace, storage_class_matrix__function__
+):
+    with pytest.raises(
+        ApiException, match=r".*ContentType must be kubevirt when Source is Registry.*"
+    ):
         with create_dv(
             source=REGISTRY_STR,
             dv_name="import-public-registry-archive",

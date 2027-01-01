@@ -25,7 +25,11 @@ from utilities.hco import (
     ResourceEditorValidateHCOReconcile,
     hco_cr_jsonpatch_annotations_dict,
 )
-from utilities.infra import get_artifactory_config_map, get_artifactory_secret
+from utilities.infra import (
+    cluster_resource,
+    get_artifactory_config_map,
+    get_artifactory_secret,
+)
 from utilities.storage import (
     add_dv_to_vm,
     cdi_feature_gate_list_with_added_feature,
@@ -106,7 +110,7 @@ def _valid_vm_and_disk_count(vm):
 
 @pytest.fixture(scope="class")
 def uploaded_wffc_dv(namespace):
-    return DataVolume(namespace=namespace.name, name=WFFC_DV_NAME)
+    return cluster_resource(DataVolume)(namespace=namespace.name, name=WFFC_DV_NAME)
 
 
 @pytest.fixture(scope="class")
@@ -144,7 +148,9 @@ def vm_from_uploaded_dv(namespace, uploaded_dv_via_virtctl_wffc, uploaded_wffc_d
             vm_status = VirtualMachineInstance.Status.PENDING
             bounded_pvc = pvc
         vm_dv.vmi.wait_for_status(status=vm_status)
-        bounded_pvc.wait_for_status(status=PersistentVolumeClaim.Status.BOUND, timeout=TIMEOUT_10SEC)
+        bounded_pvc.wait_for_status(
+            status=PersistentVolumeClaim.Status.BOUND, timeout=TIMEOUT_10SEC
+        )
         uploaded_wffc_dv.wait_for_status(status=uploaded_wffc_dv.Status.UPLOAD_READY)
         yield vm_dv
 
@@ -271,7 +277,9 @@ def test_wffc_upload_dv_via_token(
         client=unprivileged_client,
         consume_wffc=True,
     ) as dv:
-        storage_utils.upload_token_request(storage_ns_name=namespace.name, pvc_name=dv.pvc.name, data=local_name)
+        storage_utils.upload_token_request(
+            storage_ns_name=namespace.name, pvc_name=dv.pvc.name, data=local_name
+        )
         dv.wait_for_dv_success()
         with storage_utils.create_vm_from_dv(dv=dv, vm_name=dv_name) as vm_dv:
             check_disk_count_in_vm(vm=vm_dv)
@@ -324,7 +332,7 @@ def test_wffc_add_dv_to_vm_with_data_volume_template(
     namespace,
     data_volume_multi_hpp_storage,
 ):
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name="cnv-4742-vm",
         namespace=namespace.name,
         os_flavor=OS_FLAVOR_CIRROS,
@@ -352,7 +360,7 @@ def test_wffc_vm_with_two_data_volume_templates(
     storage_class_matrix_hpp_matrix__module__,
 ):
     storage_class = [*storage_class_matrix_hpp_matrix__module__][0]
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name="cnv-4743-vm",
         namespace=namespace.name,
         os_flavor=OS_FLAVOR_CIRROS,

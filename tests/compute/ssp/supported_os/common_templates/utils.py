@@ -9,6 +9,7 @@ import bitmath
 from ocp_resources import pod
 from packaging import version
 from pyhelper_utils.shell import run_ssh_commands
+from pytest_testconfig import py_config
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from tests.compute.ssp.constants import HYPERV_FEATURES_LABELS_DOM_XML
@@ -22,6 +23,7 @@ from utilities.constants import (
     TIMEOUT_15SEC,
     TIMEOUT_90SEC,
 )
+from utilities.data_collector import collect_failed_migration_data
 from utilities.infra import raise_multiple_exceptions, run_virtctl_command
 from utilities.ssp import get_windows_os_info
 from utilities.virt import get_guest_os_info
@@ -59,21 +61,21 @@ def check_vm_xml_hyperv(vm):
     """Verify HyperV values in VMI"""
 
     hyperv_features = vm.vmi.xml_dict["domain"]["features"]["hyperv"]
-    failed_hyperv_features = [
+    failed_hyeperv_features = [
         hyperv_features[feature]
         for feature in HYPERV_FEATURES_LABELS_DOM_XML
         if hyperv_features[feature]["@state"] != "on"
     ]
     spinlocks_retries_value = hyperv_features["spinlocks"]["@retries"]
     if int(spinlocks_retries_value) != 8191:
-        failed_hyperv_features.append(spinlocks_retries_value)
+        failed_hyeperv_features.append(spinlocks_retries_value)
 
     stimer_direct_feature = hyperv_features["stimer"]["direct"]
     if stimer_direct_feature["@state"] != "on":
-        failed_hyperv_features.append(hyperv_features["stimer"])
+        failed_hyeperv_features.append(hyperv_features["stimer"])
 
-    assert not failed_hyperv_features, (
-        f"The following hyperV flags are not set correctly in VM spec: {failed_hyperv_features},"
+    assert not failed_hyeperv_features, (
+        f"The following hyperV flags are not set correctly in VM spec: {failed_hyeperv_features},"
         f"hyperV features in VM spec: {hyperv_features}"
     )
 
@@ -83,7 +85,9 @@ def check_vm_xml_clock(vm):
 
     clock_timer_list = vm.vmi.xml_dict["domain"]["clock"]["timer"]
     assert [i for i in clock_timer_list if i["@name"] == "hpet"][0]["@present"] == "no"
-    assert [i for i in clock_timer_list if i["@name"] == "hypervclock"][0]["@present"] == "yes"
+    assert [i for i in clock_timer_list if i["@name"] == "hypervclock"][0][
+        "@present"
+    ] == "yes"
 
 
 def check_windows_vm_hvinfo(vm):
@@ -99,7 +103,9 @@ def check_windows_vm_hvinfo(vm):
         failed_recommendations = []
         vm_recommendations_dict = hvinfo_dict["Recommendations"]
         failed_vm_recommendations = [
-            feature for feature in hyperv_windows_recommendations_list if not vm_recommendations_dict[feature]
+            feature
+            for feature in hyperv_windows_recommendations_list
+            if not vm_recommendations_dict[feature]
         ]
 
         if failed_vm_recommendations:
@@ -113,18 +119,27 @@ def check_windows_vm_hvinfo(vm):
 
     def _check_hyperv_privileges():
         hyperv_windows_privileges_list = [
+            "AccessReenlightenmentControls",
             "AccessVpRunTimeReg",
             "AccessSynicRegs",
             "AccessSyntheticTimerRegs",
             "AccessVpIndex",
         ]
         vm_privileges_dict = hvinfo_dict["Privileges"]
-        return [feature for feature in hyperv_windows_privileges_list if not vm_privileges_dict[feature]]
+        return [
+            feature
+            for feature in hyperv_windows_privileges_list
+            if not vm_privileges_dict[feature]
+        ]
 
     def _check_hyperv_features():
         hyperv_windows_features_list = ["TimerFrequenciesQuery"]
         vm_features_dict = hvinfo_dict["Features"]
-        return [feature for feature in hyperv_windows_features_list if not vm_features_dict[feature]]
+        return [
+            feature
+            for feature in hyperv_windows_features_list
+            if not vm_features_dict[feature]
+        ]
 
     hvinfo_dict = None
 
@@ -158,7 +173,11 @@ def check_windows_vm_hvinfo(vm):
 def set_vm_tablet_device_dict(tablet_params):
     """Generates VM tablet device dict"""
 
-    return {"spec": {"template": {"spec": {"domain": {"devices": {"inputs": [tablet_params]}}}}}}
+    return {
+        "spec": {
+            "template": {"spec": {"domain": {"devices": {"inputs": [tablet_params]}}}}
+        }
+    }
 
 
 def check_vm_xml_tablet_device(vm):
@@ -168,16 +187,29 @@ def check_vm_xml_tablet_device(vm):
 
     LOGGER.info("Verify VM XML - tablet device values.")
 
-    vm_instance_tablet_device_dict = vm.instance["spec"]["template"]["spec"]["domain"]["devices"]["inputs"][0]
+    vm_instance_tablet_device_dict = vm.instance["spec"]["template"]["spec"]["domain"][
+        "devices"
+    ]["inputs"][0]
 
-    tablet_dict_from_xml = [i for i in vm.vmi.xml_dict["domain"]["devices"]["input"] if i["@type"] == "tablet"][0]
+    tablet_dict_from_xml = [
+        i
+        for i in vm.vmi.xml_dict["domain"]["devices"]["input"]
+        if i["@type"] == "tablet"
+    ][0]
 
-    assert tablet_dict_from_xml["@type"] == vm_instance_tablet_device_dict["type"], "Wrong device type"
+    assert (
+        tablet_dict_from_xml["@type"] == vm_instance_tablet_device_dict["type"]
+    ), "Wrong device type"
 
     # Default bus type is usb; not added to the VM instance if it was not
     # specified during VM creation.
-    assert tablet_dict_from_xml["@bus"] == vm_instance_tablet_device_dict.get("bus", "usb"), "Wrong bus type"
-    assert tablet_dict_from_xml["alias"]["@name"] == f"ua-{vm_instance_tablet_device_dict['name']}", "Wrong device name"
+    assert tablet_dict_from_xml["@bus"] == vm_instance_tablet_device_dict.get(
+        "bus", "usb"
+    ), "Wrong bus type"
+    assert (
+        tablet_dict_from_xml["alias"]["@name"]
+        == f"ua-{vm_instance_tablet_device_dict['name']}"
+    ), "Wrong device name"
 
 
 def fetch_osinfo_memory(osinfo_file_path, memory_test, resources_arch):
@@ -196,31 +228,51 @@ def fetch_osinfo_memory(osinfo_file_path, memory_test, resources_arch):
 def validate_memory(memory_test, template_memory_value, osinfo_memory_value):
     """Validate the minimum and maximum memory values."""
     if memory_test == "minimum":
-        return bitmath.parse_string_unsafe(template_memory_value) >= bitmath.Byte(osinfo_memory_value)
+        return bitmath.parse_string_unsafe(template_memory_value) >= bitmath.Byte(
+            osinfo_memory_value
+        )
     elif memory_test == "maximum":
-        return bitmath.parse_string_unsafe(template_memory_value) < bitmath.Byte(osinfo_memory_value)
+        return bitmath.parse_string_unsafe(template_memory_value) < bitmath.Byte(
+            osinfo_memory_value
+        )
 
 
-def check_default_and_validation_memory(get_base_templates, osinfo_memory_value, os_type, memory_test, osinfo_filename):
-    for template in [template for template in get_base_templates if os_type in template.name]:
-        LOGGER.info(f"Currently validating template {template.name} against osinfo file {osinfo_filename}.xml")
+def check_default_and_validation_memory(
+    get_base_templates, osinfo_memory_value, os_type, memory_test, osinfo_filename
+):
+    for template in [
+        template for template in get_base_templates if os_type in template.name
+    ]:
+        LOGGER.info(
+            f"Currently validating template {template.name} against osinfo file {osinfo_filename}.xml"
+        )
         template_instance = template.instance
-        memory_guest = template_instance.objects[0].spec.template.spec.domain.get("memory", {}).get("guest")
+        memory_guest = (
+            template_instance.objects[0]
+            .spec.template.spec.domain.get("memory", {})
+            .get("guest")
+        )
         assert memory_guest, "Guest memory value not set in template!"
 
         validation_map = json.loads(
-            template_instance.to_dict()["objects"][0]["metadata"]["annotations"]["vm.kubevirt.io/validations"]
+            template_instance.to_dict()["objects"][0]["metadata"]["annotations"][
+                "vm.kubevirt.io/validations"
+            ]
         )
         min_validation_memory_value = validation_map[0]["min"]
 
-        LOGGER.info(f"Checking default requests.memory value against osinfo file {osinfo_filename}.xml")
+        LOGGER.info(
+            f"Checking default requests.memory value against osinfo file {osinfo_filename}.xml"
+        )
         assert validate_memory(
             memory_test=memory_test,
             template_memory_value=memory_guest,
             osinfo_memory_value=osinfo_memory_value[0],
         )
 
-        LOGGER.info(f"Checking validations minimal-required-memory value against osinfo file {osinfo_filename}.xml")
+        LOGGER.info(
+            f"Checking validations minimal-required-memory value against osinfo file {osinfo_filename}.xml"
+        )
         assert validate_memory(
             memory_test=memory_test,
             template_memory_value=min_validation_memory_value,
@@ -247,7 +299,9 @@ def check_machine_type(vm):
         vm_machine_type == vmi_machine_type
     ), f"VM and VMI machine type do not match. VM: {vm_machine_type}, VMI: {vmi_machine_type}"
 
-    assert vm_machine_type != "", f"Machine type does not exist in VM: {vm_machine_type}"
+    assert (
+        vm_machine_type != ""
+    ), f"Machine type does not exist in VM: {vm_machine_type}"
 
 
 def restart_qemu_guest_agent_service(vm):
@@ -259,9 +313,9 @@ def restart_qemu_guest_agent_service(vm):
         container="compute",
     )
     qemu_guest_agent_version = get_linux_guest_agent_version(ssh_exec=vm.ssh_exec)
-    if version.parse(qemu_kvm_version.split()[3]) >= version.parse("5.1.0") and version.parse(
-        qemu_guest_agent_version
-    ) >= version.parse("4.2.0-40"):
+    if version.parse(qemu_kvm_version.split()[3]) >= version.parse(
+        "5.1.0"
+    ) and version.parse(qemu_guest_agent_version) >= version.parse("4.2.0-40"):
         return
 
     LOGGER.warning(
@@ -283,7 +337,9 @@ def validate_os_info_virtctl_vs_linux_os(vm):
         linux_info = get_linux_os_info(ssh_exec=vm.ssh_exec)
         return virtctl_info, cnv_info, libvirt_info, linux_info
 
-    os_info_sampler = TimeoutSampler(wait_timeout=330, sleep=30, func=_get_os_info, vm=vm)
+    os_info_sampler = TimeoutSampler(
+        wait_timeout=330, sleep=30, func=_get_os_info, vm=vm
+    )
     check_guest_agent_sampler_data(sampler=os_info_sampler)
 
 
@@ -297,7 +353,9 @@ def validate_fs_info_virtctl_vs_linux_os(vm):
 
     orig_virtctl_info = cnv_info = libvirt_info = orig_linux_info = None
 
-    fs_info_sampler = TimeoutSampler(wait_timeout=TIMEOUT_90SEC, sleep=1, func=_get_fs_info, vm=vm)
+    fs_info_sampler = TimeoutSampler(
+        wait_timeout=TIMEOUT_90SEC, sleep=1, func=_get_fs_info, vm=vm
+    )
 
     try:
         for virtctl_info, cnv_info, libvirt_info, linux_info in fs_info_sampler:
@@ -306,7 +364,9 @@ def validate_fs_info_virtctl_vs_linux_os(vm):
                 orig_linux_info = linux_info.copy()
 
                 # Disk usage may not be bit exact; allowing up to 5% diff
-                disk_usage_diff_validation = 1 - virtctl_info.pop("used") / linux_info.pop("used") <= 0.05
+                disk_usage_diff_validation = (
+                    1 - virtctl_info.pop("used") / linux_info.pop("used") <= 0.05
+                )
                 if disk_usage_diff_validation and virtctl_info == linux_info:
                     return
     except TimeoutExpiredError as exp:
@@ -329,7 +389,9 @@ def validate_user_info_virtctl_vs_linux_os(vm):
         linux_info = get_linux_user_info(ssh_exec=vm.ssh_exec)
         return virtctl_info, cnv_info, libvirt_info, linux_info
 
-    user_info_sampler = TimeoutSampler(wait_timeout=30, sleep=10, func=_get_user_info, vm=vm)
+    user_info_sampler = TimeoutSampler(
+        wait_timeout=30, sleep=10, func=_get_user_info, vm=vm
+    )
     check_guest_agent_sampler_data(sampler=user_info_sampler)
 
 
@@ -347,7 +409,9 @@ def validate_os_info_virtctl_vs_windows_os(vm):
     windows_info = get_windows_os_info(ssh_exec=vm.ssh_exec)
 
     data_mismatch = []
-    if version.parse(virtctl_info["guestAgentVersion"]) != version.parse(windows_info["guestAgentVersion"]):
+    if version.parse(virtctl_info["guestAgentVersion"]) != version.parse(
+        windows_info["guestAgentVersion"]
+    ):
         data_mismatch.append("GA version mismatch")
     if virtctl_info["hostname"] != windows_info["hostname"]:
         data_mismatch.append("hostname mismatch")
@@ -372,7 +436,9 @@ def validate_fs_info_virtctl_vs_windows_os(vm):
         return virtctl_info, cnv_info, libvirt_info, windows_info
 
     orig_virtctl_info = cnv_info = libvirt_info = orig_windows_info = None
-    fs_info_sampler = TimeoutSampler(wait_timeout=TIMEOUT_90SEC, sleep=1, func=_get_fs_info, vm=vm)
+    fs_info_sampler = TimeoutSampler(
+        wait_timeout=TIMEOUT_90SEC, sleep=1, func=_get_fs_info, vm=vm
+    )
 
     try:
         for virtctl_info, cnv_info, libvirt_info, windows_info in fs_info_sampler:
@@ -381,7 +447,9 @@ def validate_fs_info_virtctl_vs_windows_os(vm):
                 orig_windows_info = windows_info.copy()
 
                 # Disk usage may not be bit exact; allowing up to 10% diff (to allow deviation after conversion to GB)
-                disk_usage_diff_validation = 1 - virtctl_info.pop("used") / windows_info.pop("used") <= 0.1
+                disk_usage_diff_validation = (
+                    1 - virtctl_info.pop("used") / windows_info.pop("used") <= 0.1
+                )
                 if disk_usage_diff_validation and virtctl_info == windows_info:
                     return
     except TimeoutExpiredError as exp:
@@ -410,19 +478,26 @@ def validate_user_info_virtctl_vs_windows_os(vm):
         return virtctl_info, cnv_info, libvirt_info
 
     def _user_info_sampler_win(_vm):
-        for sample in TimeoutSampler(wait_timeout=TIMEOUT_90SEC, sleep=10, func=_get_user_info_win, _vm=vm):
+        for sample in TimeoutSampler(
+            wait_timeout=TIMEOUT_90SEC, sleep=10, func=_get_user_info_win, _vm=vm
+        ):
             if all(sample):
                 return sample
 
     virtctl_info, cnv_info, libvirt_info = _user_info_sampler_win(_vm=vm)
-    windows_info = run_ssh_commands(host=vm.ssh_exec, commands=["quser"], tcp_timeout=TCP_TIMEOUT_30SEC)[0]
+    windows_info = run_ssh_commands(
+        host=vm.ssh_exec, commands=["quser"], tcp_timeout=TCP_TIMEOUT_30SEC
+    )[0]
     # Match timezone to VM's timezone and not use UTC
     virtctl_time = virtctl_info["loginTime"] - _get_vm_timezone_diff()
     data_mismatch = []
     if virtctl_info["userName"].lower() not in windows_info:
         data_mismatch.append("user name mismatch")
     # Windows date format - 11/4/2020 (-m/-d/Y)
-    if datetime.utcfromtimestamp(virtctl_time).strftime("%-m/%-d/%Y") not in windows_info:
+    if (
+        datetime.utcfromtimestamp(virtctl_time).strftime("%-m/%-d/%Y")
+        not in windows_info
+    ):
         data_mismatch.append("login time mismatch")
 
     assert not data_mismatch, (
@@ -559,7 +634,9 @@ def get_virtctl_fs_info(vm):
 
     if vm.os_flavor == OS_FLAVOR_WINDOWS:
         # For Windows, returned format is \\\\?\\Volume{ede1c0f3-0000-0000-0000-602200000000}\\
-        virtctl_info["name"] = re.search(r".*Volume{(?P<name>.*)}.*", virtctl_info["name"])["name"]
+        virtctl_info["name"] = re.search(
+            r".*Volume{(?P<name>.*)}.*", virtctl_info["name"]
+        )["name"]
         # Windows guest reports size in GB, virtctl in Byte
         virtctl_info["used"] = _convert_bytes_to_gb(size=virtctl_info["used"])
         virtctl_info["total"] = _convert_bytes_to_gb(size=virtctl_info["total"])
@@ -613,13 +690,21 @@ def get_linux_fs_info(ssh_exec):
 
 def get_windows_fs_info(ssh_exec):
     disk_name_cmd = shlex.split("fsutil volume list")
-    disk_name = run_ssh_commands(host=ssh_exec, commands=disk_name_cmd, tcp_timeout=TCP_TIMEOUT_30SEC)[0]
+    disk_name = run_ssh_commands(
+        host=ssh_exec, commands=disk_name_cmd, tcp_timeout=TCP_TIMEOUT_30SEC
+    )[0]
     disk_space_cmd = shlex.split("fsutil volume diskfree C:")
     disk_space = (
-        run_ssh_commands(host=ssh_exec, commands=disk_space_cmd, tcp_timeout=TCP_TIMEOUT_30SEC)[0].strip().split("\r\n")
+        run_ssh_commands(
+            host=ssh_exec, commands=disk_space_cmd, tcp_timeout=TCP_TIMEOUT_30SEC
+        )[0]
+        .strip()
+        .split("\r\n")
     )
     fs_type_cmd = shlex.split("fsutil fsinfo volumeinfo C:")
-    fs_type = run_ssh_commands(host=ssh_exec, commands=fs_type_cmd, tcp_timeout=TCP_TIMEOUT_30SEC)[0]
+    fs_type = run_ssh_commands(
+        host=ssh_exec, commands=fs_type_cmd, tcp_timeout=TCP_TIMEOUT_30SEC
+    )[0]
 
     windows_info = f"{disk_name} {windows_disk_space_parser(disk_space)} {fs_type}"
     windows_fs_info = re.search(
@@ -674,8 +759,12 @@ def get_linux_user_info(ssh_exec):
     cmd = shlex.split("lastlog | grep tty; who | awk \"'{print$3}'\"")
     out = run_ssh_commands(host=ssh_exec, commands=cmd)[0]
     users = out.strip().split()
-    date = datetime.strptime(f"{users[7]}-{users[3]}-{users[4]} {users[5]}", "%Y-%b-%d %H:%M:%S")
-    timestamp = date.replace(tzinfo=timezone(timedelta(seconds=int(ssh_exec.os.timezone.offset) * 36))).timestamp()
+    date = datetime.strptime(
+        f"{users[7]}-{users[3]}-{users[4]} {users[5]}", "%Y-%b-%d %H:%M:%S"
+    )
+    timestamp = date.replace(
+        tzinfo=timezone(timedelta(seconds=int(ssh_exec.os.timezone.offset) * 36))
+    ).timestamp()
     return {
         "userName": users[0],
         "loginTime": int(timestamp),
@@ -735,13 +824,17 @@ def validate_virtctl_guest_agent_data_over_time(vm):
     Returns:
         bool: True - if virtctl guest info is available after timeout else False
     """
-    samples = TimeoutSampler(wait_timeout=TIMEOUT_3MIN, sleep=TIMEOUT_5SEC, func=get_virtctl_os_info, vm=vm)
+    samples = TimeoutSampler(
+        wait_timeout=TIMEOUT_3MIN, sleep=TIMEOUT_5SEC, func=get_virtctl_os_info, vm=vm
+    )
     consecutive_check = 0
     try:
         for sample in samples:
             if not sample:
                 consecutive_check += 1
                 if consecutive_check == 3:
+                    if py_config.get("data_collector"):
+                        collect_failed_migration_data(namespaces=[vm.namespace])
                     return False
             else:
                 consecutive_check = 0

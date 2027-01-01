@@ -1,4 +1,5 @@
 import pytest
+from ocp_utilities.infra import cluster_resource
 
 from utilities.constants import (
     ES_NONE,
@@ -34,9 +35,11 @@ def vm_nad_networks_data(upgrade_linux_macspoof_nad):
 
 
 @pytest.fixture(scope="session")
-def vma_upgrade_mac_spoof(worker_node1, unprivileged_client, upgrade_linux_macspoof_nad, vm_nad_networks_data):
+def vma_upgrade_mac_spoof(
+    worker_node1, unprivileged_client, upgrade_linux_macspoof_nad, vm_nad_networks_data
+):
     name = "vma-macspoof"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=upgrade_linux_macspoof_nad.namespace,
         networks=vm_nad_networks_data,
@@ -52,9 +55,11 @@ def vma_upgrade_mac_spoof(worker_node1, unprivileged_client, upgrade_linux_macsp
 
 
 @pytest.fixture(scope="session")
-def vmb_upgrade_mac_spoof(worker_node1, unprivileged_client, upgrade_linux_macspoof_nad, vm_nad_networks_data):
+def vmb_upgrade_mac_spoof(
+    worker_node1, unprivileged_client, upgrade_linux_macspoof_nad, vm_nad_networks_data
+):
     name = "vmb-macspoof"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=upgrade_linux_macspoof_nad.namespace,
         networks=vm_nad_networks_data,
@@ -94,7 +99,7 @@ def running_vm_with_bridge(
     upgrade_br1test_nad,
 ):
     name = "vm-bridge-connected"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=upgrade_namespace_scope_session.name,
         networks={upgrade_br1test_nad.name: upgrade_br1test_nad.name},

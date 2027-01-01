@@ -2,6 +2,7 @@ import shlex
 
 import pytest
 from ocp_resources.datavolume import DataVolume
+from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 
 from tests.compute.virt.vm_cloning.constants import (
@@ -42,7 +43,7 @@ FEDORA_VM_FOR_CLONING = "fedora-vm-with-labels-annotations-mac-smbios"
 
 
 def dv_dict_for_vm_cloning(namespace, storage_class, dv_template):
-    dv = DataVolume(
+    dv = cluster_resource(DataVolume)(
         name=dv_template["name"],
         namespace=namespace.name,
         source=dv_template["source"],
@@ -65,7 +66,11 @@ def dv_template_for_vm_cloning(
     storage_class_for_snapshot,
 ):
     source = request.param["source"]
-    request.param["url"] = f"{get_images_server_url()}{request.param['image']}" if source == "http" else None
+    request.param["url"] = (
+        f"{get_images_server_url()}{request.param['image']}"
+        if source == "http"
+        else None
+    )
 
     return dv_dict_for_vm_cloning(
         namespace=namespace,
@@ -75,16 +80,17 @@ def dv_template_for_vm_cloning(
 
 
 @pytest.fixture()
-def vm_with_dv_for_cloning(request, namespace, dv_template_for_vm_cloning, storage_class_for_snapshot):
-    with VirtualMachineForCloning(
+def vm_with_dv_for_cloning(
+    request, namespace, dv_template_for_vm_cloning, storage_class_for_snapshot
+):
+    with cluster_resource(VirtualMachineForCloning)(
         name=request.param["vm_name"],
         namespace=namespace.name,
         data_volume_template=dv_template_for_vm_cloning,
         memory_requests=request.param["memory_requests"],
         cpu_cores=request.param.get("cpu_cores", 1),
+        disk_type=request.param.get("disk_type", "virtio"),
         os_flavor=request.param["vm_name"].split("-")[0],
-        smm_enabled=True,
-        efi_params={"secureBoot": True},
     ) as vm:
         # Add second DV when needed
         if request.param.get("dv_extra"):
@@ -150,7 +156,7 @@ def fedora_target_vm_instance(fedora_target_vm):
             {
                 "name": "rhel-dv-root-disk",
                 "source": "http",
-                "image": f"{Images.Rhel.DIR}/{Images.Rhel.RHEL9_4_IMG}",
+                "image": f"{Images.Rhel.DIR}/{Images.Rhel.RHEL9_3_IMG}",
                 "size": Images.Rhel.DEFAULT_DV_SIZE,
             },
             {
@@ -170,7 +176,9 @@ def test_clone_vm_two_pvc_disks(
     cloning_job_scope_function,
     target_vm_scope_function,
 ):
-    assert_target_vm_has_new_pvc_disks(source_vm=vm_with_dv_for_cloning, target_vm=target_vm_scope_function)
+    assert_target_vm_has_new_pvc_disks(
+        source_vm=vm_with_dv_for_cloning, target_vm=target_vm_scope_function
+    )
     check_disk_count_in_vm(vm=target_vm_scope_function)
     check_if_files_present_after_cloning(vm=target_vm_scope_function)
 
@@ -201,13 +209,14 @@ def test_clone_vm_with_instance_type_and_preference(
             {
                 "name": "windows-dv-root-disk",
                 "source": "http",
-                "image": f"{Images.Windows.HA_DIR}/{Images.Windows.WIN2k19_HA_IMG}",
+                "image": f"{Images.Windows.DIR}/{Images.Windows.WIN10_IMG}",
                 "size": Images.Windows.DEFAULT_DV_SIZE,
             },
             {
                 "vm_name": WINDOWS_VM_FOR_CLONING,
                 "memory_requests": Images.Windows.DEFAULT_MEMORY_SIZE,
                 "cpu_cores": Images.Windows.DEFAULT_CPU_CORES,
+                "disk_type": "sata",
             },
             {"source_name": WINDOWS_VM_FOR_CLONING},
             marks=pytest.mark.polarion("CNV-10296"),
@@ -221,7 +230,9 @@ def test_clone_windows_vm(
     cloning_job_scope_function,
     target_vm_scope_function,
 ):
-    assert_target_vm_has_new_pvc_disks(source_vm=vm_with_dv_for_cloning, target_vm=target_vm_scope_function)
+    assert_target_vm_has_new_pvc_disks(
+        source_vm=vm_with_dv_for_cloning, target_vm=target_vm_scope_function
+    )
 
 
 @pytest.mark.parametrize(
@@ -286,21 +297,27 @@ class TestVMCloneAndMigrate:
 
     @pytest.mark.polarion("CNV-10354")
     def test_check_new_mac_address_on_clone(self, fedora_target_vm_instance):
-        for iface in fedora_target_vm_instance.spec.template.spec.domain.devices.interfaces:
+        for (
+            iface
+        ) in fedora_target_vm_instance.spec.template.spec.domain.devices.interfaces:
             assert (
                 iface.macAddress == NEW_MAC_ADDRESS_CLONE_STR
             ), f"MAC Address on the target VM is not correct: {iface.macAddress}"
 
     @pytest.mark.polarion("CNV-10355")
     def test_check_new_smbios_serial_on_clone(self, fedora_target_vm_instance):
-        current_serial = fedora_target_vm_instance.spec.template.spec.domain.get("firmware", {}).get("serial")
+        current_serial = fedora_target_vm_instance.spec.template.spec.domain.get(
+            "firmware", {}
+        ).get("serial")
         assert current_serial == NEW_SMBIOS_SERIAL_CLONE_STR, (
             f"SMBIOS Serial is not correct on the target VM. Current: {current_serial}, "
             f"Expected: {NEW_SMBIOS_SERIAL_CLONE_STR}"
         )
 
     @pytest.mark.polarion("CNV-10320")
-    def test_migrate_the_vm_clone(self, skip_when_one_node, skip_if_no_common_cpu, fedora_target_vm):
+    def test_migrate_the_vm_clone(
+        self, skip_when_one_node, skip_if_no_common_cpu, fedora_target_vm
+    ):
         migrate_vm_and_verify(vm=fedora_target_vm)
 
     @pytest.mark.parametrize(
@@ -317,5 +334,7 @@ class TestVMCloneAndMigrate:
         indirect=True,
     )
     @pytest.mark.polarion("CNV-10294")
-    def test_clone_vm_with_clone_as_source(self, cloning_job_scope_function, target_vm_scope_function):
+    def test_clone_vm_with_clone_as_source(
+        self, cloning_job_scope_function, target_vm_scope_function
+    ):
         check_disk_count_in_vm(vm=target_vm_scope_function)

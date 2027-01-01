@@ -2,6 +2,7 @@ import pytest
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.resource import ResourceEditor
 from ocp_resources.template import Template
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 
 from tests.compute.ssp.constants import PVC_NOT_FOUND_ERROR
@@ -41,16 +42,30 @@ class DataVolumeTemplatesVirtualMachine(VirtualMachineForTestsFromTemplate):
 
     def to_dict(self):
         super().to_dict()
-        vm_datavolumetemplates_storage_spec = self.res["spec"]["dataVolumeTemplates"][0]["spec"]["storage"]
+        vm_datavolumetemplates_storage_spec = self.res["spec"]["dataVolumeTemplates"][
+            0
+        ]["spec"]["storage"]
         if self.updated_storage_class_params:
             # Update SC params
-            vm_datavolumetemplates_storage_spec["storageClassName"] = self.updated_storage_class_params["storage_class"]
-            vm_datavolumetemplates_storage_spec["volumeMode"] = self.updated_storage_class_params["volume_mode"]
-            vm_datavolumetemplates_storage_spec["accessModes"] = [self.updated_storage_class_params["access_mode"]]
+            vm_datavolumetemplates_storage_spec["storageClassName"] = (
+                self.updated_storage_class_params["storage_class"]
+            )
+            vm_datavolumetemplates_storage_spec["volumeMode"] = (
+                self.updated_storage_class_params["volume_mode"]
+            )
+            vm_datavolumetemplates_storage_spec["accessModes"] = [
+                self.updated_storage_class_params["access_mode"]
+            ]
 
         if self.updated_source_pvc_name:
             ResourceEditor(
-                patches={self.data_source: {"spec": {"source": {"pvc": {"name": self.updated_source_pvc_name}}}}}
+                patches={
+                    self.data_source: {
+                        "spec": {
+                            "source": {"pvc": {"name": self.updated_source_pvc_name}}
+                        }
+                    }
+                }
             ).update()
 
 
@@ -61,7 +76,7 @@ def vm_from_golden_image_multi_storage(
     namespace,
     golden_image_data_source_multi_storage_scope_function,
 ):
-    with DataVolumeTemplatesVirtualMachine(
+    with cluster_resource(DataVolumeTemplatesVirtualMachine)(
         name="vm-from-golden-image",
         namespace=namespace.name,
         client=unprivileged_client,
@@ -80,7 +95,7 @@ def vm_from_golden_image(
     namespace,
     golden_image_data_source_scope_function,
 ):
-    with DataVolumeTemplatesVirtualMachine(
+    with cluster_resource(DataVolumeTemplatesVirtualMachine)(
         name="vm-from-golden-image",
         namespace=namespace.name,
         client=unprivileged_client,
@@ -139,7 +154,9 @@ def test_vm_from_golden_image_cluster_default_storage_class(
     ],
     indirect=True,
 )
-def test_vm_with_existing_dv(data_volume_scope_function, vm_from_template_with_existing_dv):
+def test_vm_with_existing_dv(
+    data_volume_scope_function, vm_from_template_with_existing_dv
+):
     vm_from_template_with_existing_dv.ssh_exec.executor().is_connective()
 
 

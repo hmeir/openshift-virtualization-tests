@@ -6,23 +6,36 @@ from ocp_resources.virtual_machine_cluster_instance_types import (
 from ocp_resources.virtual_machine_cluster_preferences import (
     VirtualMachineClusterPreference,
 )
+from ocp_utilities.infra import cluster_resource
 
-from tests.utils import (
-    VirtualMachineClusterInstanceTypeForTest,
+from tests.infrastructure.instance_types.utils import (
+    VirtualMachineClusterPreferenceForTest,
 )
+from tests.utils import VirtualMachineClusterInstanceTypeForTest
 
-COMMON_INSTANCETYPE_SELECTOR = f"{Resource.ApiGroup.INSTANCETYPE_KUBEVIRT_IO}/vendor=redhat.com"
+COMMON_INSTANCETYPE_SELECTOR = (
+    f"{Resource.ApiGroup.APP_KUBERNETES_IO}/name=common-instancetypes"
+)
 
 
 @pytest.fixture(scope="class")
 def cluster_instance_type_for_test_scope_class(common_instance_type_param_dict):
-    return VirtualMachineClusterInstanceTypeForTest(**common_instance_type_param_dict)
+    return cluster_resource(VirtualMachineClusterInstanceTypeForTest)(
+        **common_instance_type_param_dict
+    )
+
+
+@pytest.fixture(scope="class")
+def vm_cluster_preference_for_test(common_vm_preference_param_dict):
+    return cluster_resource(VirtualMachineClusterPreferenceForTest)(
+        **common_vm_preference_param_dict
+    )
 
 
 @pytest.fixture(scope="session")
 def base_vm_cluster_preferences():
     return list(
-        VirtualMachineClusterPreference.get(
+        cluster_resource(VirtualMachineClusterPreference).get(
             label_selector=COMMON_INSTANCETYPE_SELECTOR,
         )
     )
@@ -31,7 +44,7 @@ def base_vm_cluster_preferences():
 @pytest.fixture(scope="session")
 def base_vm_cluster_instancetypes():
     return list(
-        VirtualMachineClusterInstancetype.get(
+        cluster_resource(VirtualMachineClusterInstancetype).get(
             label_selector=COMMON_INSTANCETYPE_SELECTOR,
         )
     )

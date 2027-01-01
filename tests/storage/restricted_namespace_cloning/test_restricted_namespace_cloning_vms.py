@@ -6,14 +6,14 @@ import logging
 
 import pytest
 from kubernetes.client.rest import ApiException
+from ocp_utilities.infra import cluster_resource
 
-from tests.storage.constants import ADMIN_NAMESPACE_PARAM
+from tests.storage.constants import ADMIN_NAMESPACE_PARAM, DV_PARAMS
 from tests.storage.restricted_namespace_cloning.constants import (
     ALL,
     DATAVOLUMES,
     DATAVOLUMES_AND_DVS_SRC,
     DATAVOLUMES_SRC,
-    DV_PARAMS,
     METADATA,
     PERMISSIONS_DST,
     PERMISSIONS_DST_SA,
@@ -26,7 +26,9 @@ from tests.storage.restricted_namespace_cloning.constants import (
     VERBS_SRC_SA,
     VM_FOR_TEST,
 )
-from tests.storage.restricted_namespace_cloning.utils import verify_snapshot_used_namespace_transfer
+from tests.storage.restricted_namespace_cloning.utils import (
+    verify_snapshot_used_namespace_transfer,
+)
 from utilities.constants import OS_FLAVOR_CIRROS, Images
 from utilities.storage import ErrorMsg
 from utilities.virt import VirtualMachineForTests
@@ -57,14 +59,16 @@ def create_vm_negative(
         ApiException,
         match=ErrorMsg.CANNOT_CREATE_RESOURCE,
     ):
-        with VirtualMachineForTests(
+        with cluster_resource(VirtualMachineForTests)(
             name=VM_FOR_TEST,
             namespace=namespace,
             os_flavor=OS_FLAVOR_CIRROS,
             service_accounts=service_accounts,
             client=unprivileged_client,
             memory_requests=Images.Cirros.DEFAULT_MEMORY_SIZE,
-            data_volume_template=get_dv_template(data_volume_clone_settings=data_volume_clone_settings),
+            data_volume_template=get_dv_template(
+                data_volume_clone_settings=data_volume_clone_settings
+            ),
         ):
             return
 

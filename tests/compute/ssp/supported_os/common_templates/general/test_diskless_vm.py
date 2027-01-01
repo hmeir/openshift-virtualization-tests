@@ -61,4 +61,6 @@ def test_diskless_vm_creation(
     vm_from_template_scope_function,
 ):
     LOGGER.info("Verify diskless VM is created.")
-    assert vm_from_template_scope_function.exists, f"{vm_from_template_scope_function.name} VM was not created."
+    assert (
+        vm_from_template_scope_function.exists
+    ), f"{vm_from_template_scope_function.name} VM was not created."

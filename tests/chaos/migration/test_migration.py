@@ -24,7 +24,9 @@ from utilities.constants import (
 
 pytestmark = [
     pytest.mark.chaos,
-    pytest.mark.usefixtures("skip_when_one_node", "chaos_namespace", "cluster_monitoring_process"),
+    pytest.mark.usefixtures(
+        "skip_when_one_node", "chaos_namespace", "cluster_monitoring_process"
+    ),
 ]
 
 
@@ -70,7 +72,9 @@ def test_pod_delete_migration(
     is running on a different node at the end of the test
     """
 
-    verify_vmi_was_migrated(vm=chaos_vm_rhel9, initial_node=tainted_node_for_vm_chaos_rhel9_migration)
+    verify_vmi_was_migrated(
+        vm=chaos_vm_rhel9, initial_node=tainted_node_for_vm_chaos_rhel9_migration
+    )
 
 
 @pytest.mark.parametrize(

@@ -4,7 +4,6 @@ import glob
 import logging
 import os
 import re
-import shutil
 from collections import defaultdict
 
 import pytest
@@ -13,10 +12,9 @@ from kubernetes.dynamic.client import ResourceField
 from ocp_resources.resource import Resource
 from ocp_resources.service import Service
 
-from tests.install_upgrade_operators.constants import PART_OF_LABEL_KEY
-from utilities.constants import HCO_PART_OF_LABEL_VALUE, NamespacesNames
-from utilities.data_collector import get_data_collector_base_directory
-from utilities.infra import ResourceMismatch
+from utilities.constants import NamespacesNames
+from utilities.data_collector import get_data_collector_dict
+from utilities.infra import ResourceMismatch, cluster_resource
 
 LOGGER = logging.getLogger(__name__)
 MUST_GATHER_VM_NAME_PREFIX = "must-gather-vm"
@@ -72,7 +70,9 @@ class ResourceFieldEqBugWorkaround(object):
 def compare_resource_values(resource, path, checks):
     with open(path) as resource_file:
         file_content = yaml.safe_load(resource_file.read())
-    compare_resource_contents(resource=resource, file_content=file_content, checks=checks)
+    compare_resource_contents(
+        resource=resource, file_content=file_content, checks=checks
+    )
 
 
 def compare_resource_contents(resource, file_content, checks):
@@ -114,7 +114,9 @@ def check_list_of_resources(
     label_selector=None,
     filter_resource=None,
 ):
-    list_of_resources = resource_type.get(dyn_client=dyn_client, namespace=namespace, label_selector=label_selector)
+    list_of_resources = cluster_resource(resource_type).get(
+        dyn_client=dyn_client, namespace=namespace, label_selector=label_selector
+    )
     assert list_of_resources, f"{resource_type} is empty"
     for resource_instance in list_of_resources:
         if filter_resource is None or filter_resource in resource_instance.name:
@@ -148,7 +150,9 @@ class NodeResourceException(Exception):
 
 
 def nft_chains(raw_str):
-    return [line for line in raw_str.splitlines(keepends=True) if line.startswith("\tchain")]
+    return [
+        line for line in raw_str.splitlines(keepends=True) if line.startswith("\tchain")
+    ]
 
 
 def compare_node_data(file_content, cmd_output, compare_method):
@@ -189,7 +193,9 @@ def check_node_resource(temp_dir, cmd, utility_pod, results_file, compare_method
         )
 
 
-def _pod_logfile_path(pod_name, container_name, previous, cnv_must_gather_path, namespace):
+def _pod_logfile_path(
+    pod_name, container_name, previous, cnv_must_gather_path, namespace
+):
     log = "previous" if previous else "current"
     return (
         f"{cnv_must_gather_path}/namespaces/{namespace}/pods/{pod_name}/"
@@ -210,8 +216,14 @@ def pod_logfile(pod_name, container_name, previous, cnv_must_gather_path, namesp
         return log_file.read()
 
 
-def pod_logfile_size(pod_name, container_name, previous, cnv_must_gather_path, namespace):
-    return os.path.getsize(_pod_logfile_path(pod_name, container_name, previous, cnv_must_gather_path, namespace))
+def pod_logfile_size(
+    pod_name, container_name, previous, cnv_must_gather_path, namespace
+):
+    return os.path.getsize(
+        _pod_logfile_path(
+            pod_name, container_name, previous, cnv_must_gather_path, namespace
+        )
+    )
 
 
 def filter_pods(running_hco_containers, labels):
@@ -238,7 +250,9 @@ def check_logs(cnv_must_gather, running_hco_containers, namespace, label_selecto
             # Skip comparison of empty/large files. Large files could be ratated, and hence not equal.
             if log_size > 10000 or log_size == 0:
                 continue
-            pod_log = pod.log(previous=is_previous, container=container_name, timestamps=True)
+            pod_log = pod.log(
+                previous=is_previous, container=container_name, timestamps=True
+            )
             log_file = pod_logfile(
                 pod_name=pod.name,
                 container_name=container_name,
@@ -246,19 +260,15 @@ def check_logs(cnv_must_gather, running_hco_containers, namespace, label_selecto
                 cnv_must_gather_path=cnv_must_gather,
                 namespace=namespace,
             )
-            assert log_file in pod_log, f"Log file are different for pod/container {pod.name}/{container_name}"
+            assert (
+                log_file in pod_log
+            ), f"Log file are different for pod/container {pod.name}/{container_name}"
 
 
-def compare_webhook_svc_contents(webhook_resources, cnv_must_gather, dyn_client, checks):
+def compare_webhook_svc_contents(
+    webhook_resources, cnv_must_gather, dyn_client, checks
+):
     for webhook_resource in webhook_resources:
-        if not webhook_resource.instance.webhooks:
-            if webhook_resource.labels.get(PART_OF_LABEL_KEY) == HCO_PART_OF_LABEL_VALUE:
-                raise AssertionError(
-                    f"CNV webhook '{webhook_resource.name}' ({webhook_resource.kind}) has no webhooks configured."
-                )
-            else:
-                LOGGER.warning(f"Non-CNV webhook '{webhook_resource.name}' has no webhooks configured.")
-                continue
         if webhook_resource.kind == "MutatingWebhookConfiguration":
             service_file = os.path.join(
                 cnv_must_gather,
@@ -269,14 +279,22 @@ def compare_webhook_svc_contents(webhook_resources, cnv_must_gather, dyn_client,
                 cnv_must_gather,
                 f"webhooks/validating/{webhook_resource.name}/service.yaml",
             )
-        webhooks_resource_instance_service = webhook_resource.instance.webhooks[0]["clientConfig"].get("service")
+        webhooks_resource_instance_service = webhook_resource.instance.webhooks[0][
+            "clientConfig"
+        ].get("service")
         if webhooks_resource_instance_service:
             webhooks_svc_name = webhooks_resource_instance_service["name"]
             webhooks_svc_namespace = webhooks_resource_instance_service["namespace"]
-            svc_resources = list(Service.get(dyn_client=dyn_client, namespace=webhooks_svc_namespace))
+            svc_resources = list(
+                cluster_resource(Service).get(
+                    dyn_client=dyn_client, namespace=webhooks_svc_namespace
+                )
+            )
             for svc_resource in svc_resources:
                 if webhooks_svc_name == svc_resource.name:
-                    compare_resource_values(resource=svc_resource, path=service_file, checks=checks)
+                    compare_resource_values(
+                        resource=svc_resource, path=service_file, checks=checks
+                    )
         else:
             continue
 
@@ -294,7 +312,8 @@ def validate_files_collected(base_path, vm_list, nftables_ruleset_from_utility_p
             files_not_found = [
                 file_suffix
                 for file_suffix in VM_FILE_SUFFIX
-                if f"{folder_path}/{virt_launcher.name}.{file_suffix}" not in files_collected
+                if f"{folder_path}/{virt_launcher.name}.{file_suffix}"
+                not in files_collected
             ]
             if f"{folder_path}/{namespace}_{vm_name}.log" not in files_collected:
                 files_not_found.append("qemu.log")
@@ -305,7 +324,10 @@ def validate_files_collected(base_path, vm_list, nftables_ruleset_from_utility_p
             for file_name in files_collected:
                 file_size = os.stat(file_name).st_size
                 if file_size < 2:
-                    if "ruletables.txt" in file_name and not nftables_ruleset_from_utility_pods.values():
+                    if (
+                        "ruletables.txt" in file_name
+                        and not nftables_ruleset_from_utility_pods.values()
+                    ):
                         LOGGER.warning(
                             f"For file: {file_name}, found empty file, while nftables"
                             f" output: {nftables_ruleset_from_utility_pods}"
@@ -317,30 +339,43 @@ def validate_files_collected(base_path, vm_list, nftables_ruleset_from_utility_p
         else:
             errors["path_not_found"][vm.name] = folder_path
 
-    assert not errors, f"Following errors found in must-gather {errors.keys()}. {errors}"
+    assert (
+        not errors
+    ), f"Following errors found in must-gather {errors.keys()}. {errors}"
 
 
 def assert_files_exists_for_running_vms(base_path, running_vms):
     # Check all files are present in the running VM.
     files_not_collected = defaultdict(dict)
-    files_info = collect_path_and_files_for_all_vms(base_path=base_path, vms_list=running_vms)
+    files_info = collect_path_and_files_for_all_vms(
+        base_path=base_path, vms_list=running_vms
+    )
     for vm in running_vms:
         files_not_present = [
-            file_suffix for file_suffix in VM_FILE_SUFFIX if file_suffix not in str(files_info[vm.name]["files"])
+            file_suffix
+            for file_suffix in VM_FILE_SUFFIX
+            if file_suffix not in str(files_info[vm.name]["files"])
         ]
         if files_not_present:
             files_not_collected[vm.name] = files_not_present
 
-    assert (
-        not files_not_collected
-    ), f"Files are not present:{files_not_collected} for running VM's. Current data:{files_info}"
+    assert not files_not_collected, (
+        f"Files are not present:{files_not_collected} for "
+        f"running VM's. Current data:{files_info}"
+    )
 
 
 def assert_path_not_exists_for_stopped_vms(base_path, stopped_vms):
     # Check path is absent for stopped VM's.
-    path_info = collect_path_and_files_for_all_vms(base_path=base_path, vms_list=stopped_vms)
-    path_exists_for_vm = [vm.name for vm in stopped_vms if path_info[vm.name]["path_present"]]
-    assert not path_exists_for_vm, f"Path exists for Stopped VM's {path_exists_for_vm}. Current data:{path_info}"
+    path_info = collect_path_and_files_for_all_vms(
+        base_path=base_path, vms_list=stopped_vms
+    )
+    path_exists_for_vm = [
+        vm.name for vm in stopped_vms if path_info[vm.name]["path_present"]
+    ]
+    assert (
+        not path_exists_for_vm
+    ), f"Path exists for Stopped VM's {path_exists_for_vm}. Current data:{path_info}"
 
 
 def collect_path_and_files_for_all_vms(base_path, vms_list):
@@ -369,26 +404,37 @@ def validate_must_gather_vm_file_collection(
         must_gather_vms_from_alternate_namespace=must_gather_vms_from_alternate_namespace,
     )
 
-    LOGGER.info(f"Validating path for vms: {[vm.name for vm in vm_list['vms_collected']]}")
+    LOGGER.info(
+        f"Validating path for vms: {[vm.name for vm in vm_list['vms_collected']]}"
+    )
     validate_files_collected(
         base_path=collected_vm_details_must_gather_with_params,
         vm_list=vm_list["vms_collected"],
         nftables_ruleset_from_utility_pods=nftables_ruleset_from_utility_pods,
     )
     not_collected_vm_names = [vm.name for vm in vm_list["vms_not_collected"]]
-    LOGGER.info(f"Validating following vms were not collected: {not_collected_vm_names}")
+    LOGGER.info(
+        f"Validating following vms were not collected: {not_collected_vm_names}"
+    )
     with pytest.raises(AssertionError) as exeption_found:
         validate_files_collected(
             base_path=collected_vm_details_must_gather_with_params,
             vm_list=vm_list["vms_not_collected"],
             nftables_ruleset_from_utility_pods=nftables_ruleset_from_utility_pods,
         )
-    assert all(entry in str(exeption_found.value) for entry in not_collected_vm_names + ["path_not_found"]), (
-        f"Failed to find {not_collected_vm_names} " "in exception message:" f" {str(exeption_found.value)}"
+    assert all(
+        entry in str(exeption_found.value)
+        for entry in not_collected_vm_names + ["path_not_found"]
+    ), (
+        f"Failed to find {not_collected_vm_names} "
+        "in exception message:"
+        f" {str(exeption_found.value)}"
     )
 
 
-def assert_must_gather_stopped_vm_yaml_file_collection(base_path, must_gather_stopped_vms):
+def assert_must_gather_stopped_vm_yaml_file_collection(
+    base_path, must_gather_stopped_vms
+):
     # Check "'running': False" in the stopped VM's yaml file.
     vms_path_and_running_status = defaultdict(dict)
     for vm in must_gather_stopped_vms:
@@ -406,9 +452,13 @@ def assert_must_gather_stopped_vm_yaml_file_collection(base_path, must_gather_st
                 file_content = yaml.safe_load(vm_yaml.read())
                 # VM's ["spec"]["running"] has boolean value.
                 if file_content["spec"]["running"]:
-                    vms_path_and_running_status["vm_running_status"][vm_name] = vm.instance.spec.running
+                    vms_path_and_running_status["vm_running_status"][vm_name] = (
+                        vm.instance.spec.running
+                    )
         else:
-            vms_path_and_running_status["path_not_exists"][vm_name] = vm_yaml_file_path_exists
+            vms_path_and_running_status["path_not_exists"][vm_name] = (
+                vm_yaml_file_path_exists
+            )
     assert not vms_path_and_running_status, (
         f"Stopped VM's validation failed due to {vms_path_and_running_status.keys()}. "
         f"All data: {vms_path_and_running_status}"
@@ -421,8 +471,15 @@ def get_vm_list_for_validation(
     must_gather_vms_from_alternate_namespace,
 ):
     if expected and "alt_ns_vm" in expected:
-        vm_list_collected = [must_gather_vms_from_alternate_namespace[index] for index in expected["alt_ns_vm"]]
-        vm_list_not_collected = [vm for vm in must_gather_vms_from_alternate_namespace if vm not in vm_list_collected]
+        vm_list_collected = [
+            must_gather_vms_from_alternate_namespace[index]
+            for index in expected["alt_ns_vm"]
+        ]
+        vm_list_not_collected = [
+            vm
+            for vm in must_gather_vms_from_alternate_namespace
+            if vm not in vm_list_collected
+        ]
         if "must_gather_ns_vm" in expected:
             vm_list_collected.append(must_gather_vm)
         else:
@@ -438,18 +495,9 @@ def get_vm_list_for_validation(
 
 
 def get_must_gather_dir(directory_name):
-    return os.path.join(get_data_collector_base_directory(), directory_name)
-
-
-def clean_up_collected_must_gather(failed, target_path):
-    if failed:
-        LOGGER.warning(f"{failed} tests using this fixture failed. Not removing must-gather")
-    else:
-        LOGGER.warning(f"No tests using this must gather collection failed. Removing data collected {target_path}")
-        shutil.rmtree(
-            target_path,
-            ignore_errors=True,
-        )
+    data_collector_dict = get_data_collector_dict()
+    base_directory = data_collector_dict["data_collector_base_directory"]
+    return os.path.join(base_directory, directory_name)
 
 
 def validate_guest_console_logs_collected(collected_vm_details_must_gather, vm):
@@ -468,7 +516,9 @@ def validate_guest_console_logs_collected(collected_vm_details_must_gather, vm):
     for path in files_to_search_path:
         if not os.path.exists(path):
             missing_files.append(path)
-    assert not (missing_files), f"Following guest-console-log files are missing: {missing_files}"
+    assert not (
+        missing_files
+    ), f"Following guest-console-log files are missing: {missing_files}"
     assert os.path.getsize(files_to_search_path[0]) > 0
 
 
@@ -519,15 +569,21 @@ def extracted_data_from_must_gather_on_vm_node(
     ), f"There are missing/empty files: Missing:{missing_files}, empty: {empty_files}"
 
 
-def missing_and_duplicate_files(missing_files, duplicate_files, file_name, file_str, must_gather_vm_file_list):
-    file_counter = [file for file in must_gather_vm_file_list if file.endswith(file_str)]
+def missing_and_duplicate_files(
+    missing_files, duplicate_files, file_name, file_str, must_gather_vm_file_list
+):
+    file_counter = [
+        file for file in must_gather_vm_file_list if file.endswith(file_str)
+    ]
     if not file_counter:
         missing_files.append(file_name)
     elif len(file_counter) > 1:
         duplicate_files.append(file_name)
 
 
-def check_no_duplicate_and_missing_files_collected_from_migrated_vm(must_gather_vm_file_list, vm_namespace, vm_name):
+def check_no_duplicate_and_missing_files_collected_from_migrated_vm(
+    must_gather_vm_file_list, vm_namespace, vm_name
+):
     missing_files = []
     duplicate_files = []
     missing_and_duplicate_files(
@@ -551,7 +607,9 @@ def check_no_duplicate_and_missing_files_collected_from_migrated_vm(must_gather_
     )
 
 
-def validate_no_empty_files_collected_must_gather_vm(vm, must_gather_vm_file_list, must_gather_vm_path):
+def validate_no_empty_files_collected_must_gather_vm(
+    vm, must_gather_vm_file_list, must_gather_vm_path
+):
     namespace = vm.namespace
     vm_name = vm.name
     empty_files = []

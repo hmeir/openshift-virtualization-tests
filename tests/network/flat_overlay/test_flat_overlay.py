@@ -20,14 +20,20 @@ class TestFlatOverlayConnectivity:
     @pytest.mark.gating
     @pytest.mark.polarion("CNV-10158")
     @pytest.mark.dependency(name="test_flat_overlay_basic_ping")
-    def test_flat_overlay_basic_ping(self, flat_overlay_vma_vmb_nad, vma_flat_overlay, vmb_flat_overlay):
+    def test_flat_overlay_basic_ping(
+        self, flat_overlay_vma_vmb_nad, vma_flat_overlay, vmb_flat_overlay
+    ):
         assert_ping_successful(
             src_vm=vma_flat_overlay,
-            dst_ip=get_vmi_ip_v4_by_name(vm=vmb_flat_overlay, name=flat_overlay_vma_vmb_nad.name),
+            dst_ip=get_vmi_ip_v4_by_name(
+                vm=vmb_flat_overlay, name=flat_overlay_vma_vmb_nad.name
+            ),
         )
 
     @pytest.mark.polarion("CNV-10159")
-    @pytest.mark.dependency(name="test_flat_overlay_separate_nads", depends=["test_flat_overlay_basic_ping"])
+    @pytest.mark.dependency(
+        name="test_flat_overlay_separate_nads", depends=["test_flat_overlay_basic_ping"]
+    )
     def test_flat_overlay_separate_nads(
         self,
         vma_flat_overlay,
@@ -73,7 +79,9 @@ class TestFlatOverlayConnectivity:
         )
         assert_ping_successful(
             src_vm=vma_flat_overlay,
-            dst_ip=get_vmi_ip_v4_by_name(vm=vme_flat_overlay, name=flat_overlay_vma_vmb_nad.name),
+            dst_ip=get_vmi_ip_v4_by_name(
+                vm=vme_flat_overlay, name=flat_overlay_vma_vmb_nad.name
+            ),
         )
 
     @pytest.mark.polarion("CNV-10173")
@@ -103,5 +111,7 @@ class TestFlatOverlayJumboConnectivity:
         assert_ping_successful(
             src_vm=vma_jumbo_flat_l2,
             packet_size=flat_l2_jumbo_frame_packet_size,
-            dst_ip=get_vmi_ip_v4_by_name(vm=vmb_jumbo_flat_l2, name=flat_overlay_jumbo_frame_nad.name),
+            dst_ip=get_vmi_ip_v4_by_name(
+                vm=vmb_jumbo_flat_l2, name=flat_overlay_jumbo_frame_nad.name
+            ),
         )

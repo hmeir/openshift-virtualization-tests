@@ -7,13 +7,10 @@ import time
 from contextlib import contextmanager
 from datetime import datetime
 
-from kubernetes.dynamic.exceptions import ResourceNotFoundError
-from ocp_resources.deployment import Deployment
 from ocp_resources.node import Node
 from ocp_resources.service import Service
-from ocp_resources.virtual_machine_cluster_instance_types import (
-    VirtualMachineClusterInstancetype,
-)
+from ocp_utilities.infra import cluster_resource
+from ocp_wrapper_data_collector.data_collector import write_to_file
 from pytest_testconfig import py_config
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler, TimeoutWatch
 
@@ -29,7 +26,6 @@ from utilities.constants import (
     TIMEOUT_10SEC,
     TIMEOUT_30MIN,
 )
-from utilities.data_collector import write_to_file
 from utilities.infra import (
     ExecCommandOnPod,
     get_daemonsets,
@@ -38,7 +34,6 @@ from utilities.infra import (
     get_hyperconverged_resource,
     get_pod_by_name_prefix,
     get_pods,
-    get_resources_by_name_prefix,
     wait_for_node_status,
 )
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
@@ -87,9 +82,14 @@ def create_pod_deleting_process(
             get_all=True,
         )
         number_of_deleted_pods = round(number=ratio * len(initial_pods))
-        LOGGER.info(f"Number of pods to delete: {number_of_deleted_pods} out of {len(initial_pods)}.")
+        LOGGER.info(
+            f"Number of pods to delete: {number_of_deleted_pods} out of {len(initial_pods)}."
+        )
         surviving_pods = [
-            pod for pod in random.sample(population=initial_pods, k=len(initial_pods) - number_of_deleted_pods)
+            pod
+            for pod in random.sample(
+                population=initial_pods, k=len(initial_pods) - number_of_deleted_pods
+            )
         ]
         LOGGER.info(f"Surviving pods: {[pod.name for pod in surviving_pods]}")
 
@@ -108,7 +108,9 @@ def create_pod_deleting_process(
                 with resource_log_level_error(resource=pod) as _pod:
                     _pod.delete()
 
-    def _delete_pods_continuously(dyn_client, pod_prefix, namespace_name, ratio, interval, max_duration):
+    def _delete_pods_continuously(
+        dyn_client, pod_prefix, namespace_name, ratio, interval, max_duration
+    ):
         surviving_pods = _choose_surviving_pods(
             dyn_client=dyn_client,
             pod_prefix=pod_prefix,
@@ -177,7 +179,9 @@ def create_nginx_monitoring_process(
     ):
         timeout_watch = TimeoutWatch(timeout=_sampling_duration)
         while timeout_watch.remaining_time() > 0:
-            if not is_http_ok(utility_pods=_utility_pods, node=_master_host_node, url=_url):
+            if not is_http_ok(
+                utility_pods=_utility_pods, node=_master_host_node, url=_url
+            ):
                 raise Exception("Wrong status code from server.")
             time.sleep(_sampling_interval)
         LOGGER.info("HTTP querying finished successfully.")
@@ -212,13 +216,17 @@ def get_pods_status(admin_client, namespaces):
 def get_deployment_replicas(admin_client, namespaces):
     deployments_replicas = {"deployment_replicas": {}}
     for namespace in namespaces:
-        deployments = get_deployments(admin_client=admin_client, namespace=namespace.name)
+        deployments = get_deployments(
+            admin_client=admin_client, namespace=namespace.name
+        )
         deployments_replicas["deployment_replicas"][namespace.name] = {}
         for deployment in deployments:
             # Set the log level to ERROR to avoid cluttering the console
             with resource_log_level_error(resource=deployment) as _deployment:
                 deployment_instance = _deployment.instance
-                deployments_replicas["deployment_replicas"][namespace.name][_deployment.name] = {
+                deployments_replicas["deployment_replicas"][namespace.name][
+                    _deployment.name
+                ] = {
                     "desired": deployment_instance.spec.replicas,
                     "available": deployment_instance.status.availableReplicas,
                 }
@@ -235,7 +243,9 @@ def get_daemonset_replicas(admin_client, namespaces):
             # Set the log level to ERROR to avoid cluttering the console
             with resource_log_level_error(resource=daemonset) as _daemonset:
                 daemonset_instance = _daemonset.instance
-                daemonsets_replicas["daemonset_replicas"][namespace.name][_daemonset.name] = {
+                daemonsets_replicas["daemonset_replicas"][namespace.name][
+                    _daemonset.name
+                ] = {
                     "desired": daemonset_instance.status.desiredNumberScheduled,
                     "ready": daemonset_instance.status.numberReady,
                 }
@@ -248,15 +258,23 @@ def get_nodes_status():
     for node in Node.get():
         # Set loglevel to ERROR to avoid cluttering with the logs resulting from getting node status
         with resource_log_level_error(resource=node) as _node:
-            nodes_status["nodes"][node.name] = "ready" if _node.kubelet_ready else "not ready"
+            nodes_status["nodes"][node.name] = (
+                "ready" if _node.kubelet_ready else "not ready"
+            )
 
     return nodes_status
 
 
 def get_hyperconverged_status_conditions(client, hco_namespace):
-    hco_instance = get_hyperconverged_resource(client=client, hco_ns_name=hco_namespace.name).instance
+    hco_instance = get_hyperconverged_resource(
+        client=client, hco_ns_name=hco_namespace.name
+    ).instance
     hco_status_summary = (
-        "OK" if not get_hco_mismatch_statuses(hco_instance.status.conditions, DEFAULT_HCO_CONDITIONS) else "NOK"
+        "OK"
+        if not get_hco_mismatch_statuses(
+            hco_instance.status.conditions, DEFAULT_HCO_CONDITIONS
+        )
+        else "NOK"
     )
 
     return {
@@ -270,10 +288,16 @@ def get_hyperconverged_status_conditions(client, hco_namespace):
 def collect_cluster_health_info(client, hco_namespace, additional_namespaces):
     namespaces_to_monitor = additional_namespaces + [hco_namespace]
     pods_status = get_pods_status(admin_client=client, namespaces=namespaces_to_monitor)
-    deployments_replicas = get_deployment_replicas(admin_client=client, namespaces=namespaces_to_monitor)
-    daemonset_replicas = get_daemonset_replicas(admin_client=client, namespaces=namespaces_to_monitor)
+    deployments_replicas = get_deployment_replicas(
+        admin_client=client, namespaces=namespaces_to_monitor
+    )
+    daemonset_replicas = get_daemonset_replicas(
+        admin_client=client, namespaces=namespaces_to_monitor
+    )
     nodes_status = get_nodes_status()
-    hco_status_conditions = get_hyperconverged_status_conditions(client=client, hco_namespace=hco_namespace)
+    hco_status_conditions = get_hyperconverged_status_conditions(
+        client=client, hco_namespace=hco_namespace
+    )
 
     log_content = json.dumps(
         {
@@ -332,9 +356,11 @@ def resource_log_level_error(resource):
     resource.logger.setLevel(level=logging.INFO)
 
 
-def create_vm_with_nginx_service(chaos_namespace, admin_client, utility_pods, node, node_selector_label=None):
+def create_vm_with_nginx_service(
+    chaos_namespace, admin_client, utility_pods, node, node_selector_label=None
+):
     name = "nginx"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=chaos_namespace.name,
         name=name,
         body=fedora_vm_body(name=name),
@@ -343,7 +369,9 @@ def create_vm_with_nginx_service(chaos_namespace, admin_client, utility_pods, no
         additional_labels=MIGRATION_POLICY_VM_LABEL,
     ) as vm:
         running_vm(vm=vm, check_ssh_connectivity=False)
-        vm.custom_service_enable(service_name=name, port=PORT_80, service_type=Service.Type.CLUSTER_IP)
+        vm.custom_service_enable(
+            service_name=name, port=PORT_80, service_type=Service.Type.CLUSTER_IP
+        )
         verify_vm_service_reachable(
             utility_pods=utility_pods,
             node=node,
@@ -379,31 +407,9 @@ def is_http_ok(utility_pods, node, url):
 
 def rebooting_node(node, utility_pods):
     LOGGER.info(f"Rebooting node {node.name}")
-    ExecCommandOnPod(utility_pods=utility_pods, node=node).exec(command="shutdown -r", ignore_rc=True)
+    ExecCommandOnPod(utility_pods=utility_pods, node=node).exec(
+        command="shutdown -r", ignore_rc=True
+    )
     wait_for_node_status(node=node, status=False, wait_timeout=TIMEOUT_5MIN)
     yield node
     wait_for_node_status(node=node, status=True, wait_timeout=TIMEOUT_10MIN)
-
-
-def pod_deleting_process_recover(resource, namespace, pod_prefix):
-    resource_objs = get_resources_by_name_prefix(
-        prefix=pod_prefix,
-        namespace=namespace,
-        api_resource_name=resource,
-    )
-    if not resource_objs:
-        raise ResourceNotFoundError(f"No resources found with prefix {pod_prefix} in namespace {namespace}")
-
-    for resource_obj in resource_objs:
-        if resource_obj.kind == Deployment.kind:
-            resource_obj.wait_for_replicas()
-
-
-def get_instance_type(name):
-    """
-    Function to check if the instance type exists
-    """
-    instance_type = VirtualMachineClusterInstancetype(name=name)
-    if not instance_type.exists:
-        raise ResourceNotFoundError(f"Required instance type {name} does not exist")
-    return instance_type

@@ -8,6 +8,7 @@ from tests.observability.metrics.constants import (
 )
 from tests.observability.metrics.utils import (
     assert_vm_metric_virt_handler_pod,
+    assert_vmi_dommemstat_with_metric_value,
     get_vm_metrics,
 )
 from utilities.constants import KUBEVIRT_HCO_HYPERCONVERGED_CR_EXISTS
@@ -129,7 +130,40 @@ def test_metrics(prometheus, single_metric_vm, query):
 def test_cnv_installation_with_hco_cr_metrics(
     prometheus,
 ):
-    query_result = prometheus.query(query=KUBEVIRT_HCO_HYPERCONVERGED_CR_EXISTS)["data"]["result"]
+    query_result = prometheus.query(query=KUBEVIRT_HCO_HYPERCONVERGED_CR_EXISTS)[
+        "data"
+    ]["result"]
     assert str(query_result[0]["value"][1]) == "1", (
-        f"Metrics query: {KUBEVIRT_HCO_HYPERCONVERGED_CR_EXISTS}, " f" result: {query_result}"
+        f"Metrics query: {KUBEVIRT_HCO_HYPERCONVERGED_CR_EXISTS}, "
+        f" result: {query_result}"
     )
+
+
+class TestVMIMetrics:
+    @pytest.mark.polarion("CNV-8262")
+    def test_vmi_domain_total_memory_bytes(
+        self,
+        single_metric_vm,
+        vmi_domain_total_memory_in_bytes_from_vm,
+        vmi_domain_total_memory_bytes_metric_value_from_prometheus,
+    ):
+        """This test will check the domain total memory of VMI with given metrics output in bytes."""
+        assert (
+            vmi_domain_total_memory_in_bytes_from_vm
+            == vmi_domain_total_memory_bytes_metric_value_from_prometheus
+        ), (
+            f"VM {single_metric_vm.name}'s domain memory total {vmi_domain_total_memory_in_bytes_from_vm} "
+            f"is not matching with metrics value {vmi_domain_total_memory_bytes_metric_value_from_prometheus} bytes."
+        )
+
+    @pytest.mark.polarion("CNV-8931")
+    def test_vmi_used_memory_bytes(
+        self,
+        prometheus,
+        single_metric_vm,
+        updated_dommemstat,
+    ):
+        """This test will check the used memory of VMI with given metrics output in bytes."""
+        assert_vmi_dommemstat_with_metric_value(
+            prometheus=prometheus, vm=single_metric_vm
+        )

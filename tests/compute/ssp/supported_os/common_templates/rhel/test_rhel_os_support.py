@@ -48,11 +48,15 @@ class TestCommonTemplatesRhel:
         """Test CNV VM creation from template"""
 
         LOGGER.info("Create VM from template.")
-        golden_image_vm_object_from_template_multi_rhel_os_multi_storage_scope_class.create(wait=True)
+        golden_image_vm_object_from_template_multi_rhel_os_multi_storage_scope_class.create(
+            wait=True
+        )
 
     @pytest.mark.sno
     @pytest.mark.smoke
-    @pytest.mark.dependency(name=f"{TESTS_CLASS_NAME}::start_vm", depends=[f"{TESTS_CLASS_NAME}::create_vm"])
+    @pytest.mark.dependency(
+        name=f"{TESTS_CLASS_NAME}::start_vm", depends=[f"{TESTS_CLASS_NAME}::create_vm"]
+    )
     @pytest.mark.polarion("CNV-3266")
     def test_start_vm(
         self,
@@ -122,7 +126,9 @@ class TestCommonTemplatesRhel:
     ):
         """Test CNV common templates EFI secureboot status"""
 
-        vm = golden_image_vm_object_from_template_multi_rhel_os_multi_storage_scope_class
+        vm = (
+            golden_image_vm_object_from_template_multi_rhel_os_multi_storage_scope_class
+        )
         assert_vm_xml_efi(vm=vm)
         assert_linux_efi(vm=vm)
 
@@ -144,7 +150,8 @@ class TestCommonTemplatesRhel:
             "labels"
         ]["kubevirt.io/domain"]
         assert (
-            label == golden_image_vm_object_from_template_multi_rhel_os_multi_storage_scope_class.name
+            label
+            == golden_image_vm_object_from_template_multi_rhel_os_multi_storage_scope_class.name
         ), f"Wrong domain label: {label}"
 
     @pytest.mark.sno
@@ -221,7 +228,9 @@ class TestCommonTemplatesRhel:
         rhel_os_matrix__class__,
         golden_image_vm_object_from_template_multi_rhel_os_multi_storage_scope_class,
     ):
-        with console.RHEL(vm=golden_image_vm_object_from_template_multi_rhel_os_multi_storage_scope_class):
+        with console.RHEL(
+            vm=golden_image_vm_object_from_template_multi_rhel_os_multi_storage_scope_class
+        ):
             common_templates_utils.validate_user_info_virtctl_vs_linux_os(
                 vm=golden_image_vm_object_from_template_multi_rhel_os_multi_storage_scope_class
             )
@@ -364,7 +373,9 @@ class TestCommonTemplatesRhel:
         golden_image_data_volume_multi_rhel_os_multi_storage_scope_class,
         golden_image_vm_object_from_template_multi_rhel_os_multi_storage_scope_class,
     ):
-        vm = golden_image_vm_object_from_template_multi_rhel_os_multi_storage_scope_class
+        vm = (
+            golden_image_vm_object_from_template_multi_rhel_os_multi_storage_scope_class
+        )
         update_vm_efi_spec_and_restart(vm=vm, spec={"secureBoot": False})
         assert_vm_xml_efi(vm=vm, secure_boot_enabled=False)
         assert_linux_efi(vm=vm)
@@ -383,4 +394,6 @@ class TestCommonTemplatesRhel:
         golden_image_vm_object_from_template_multi_rhel_os_multi_storage_scope_class,
     ):
         """Test CNV common templates VM deletion"""
-        golden_image_vm_object_from_template_multi_rhel_os_multi_storage_scope_class.delete(wait=True)
+        golden_image_vm_object_from_template_multi_rhel_os_multi_storage_scope_class.delete(
+            wait=True
+        )

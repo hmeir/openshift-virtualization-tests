@@ -77,7 +77,9 @@ class TestDeployCNVOnSubsetOfClusterNodes:
         ],
         indirect=True,
     )
-    @pytest.mark.dependency(name="test_change_infrastructure_components_on_selected_node_before_workload")
+    @pytest.mark.dependency(
+        name="test_change_infrastructure_components_on_selected_node_before_workload"
+    )
     def test_change_infrastructure_components_on_selected_node_before_workload(
         self,
         admin_client,
@@ -112,7 +114,9 @@ class TestDeployCNVOnSubsetOfClusterNodes:
     )
     @pytest.mark.dependency(
         name="test_change_workload_components_on_selected_node_before_workload",
-        depends=["test_change_infrastructure_components_on_selected_node_before_workload"],
+        depends=[
+            "test_change_infrastructure_components_on_selected_node_before_workload"
+        ],
     )
     def test_change_workload_components_on_selected_node_before_workload(
         self,
@@ -160,14 +164,24 @@ class TestDeployCNVOnSubsetOfClusterNodes:
         vm_placement_vm_work3,
         hyperconverged_resource_scope_function,
     ):
-        LOGGER.info("Attempting to update HCO with node placement, expecting it to fail")
+        LOGGER.info(
+            "Attempting to update HCO with node placement, expecting it to fail"
+        )
         try:
             with ResourceEditorValidateHCOReconcile(
-                patches={hyperconverged_resource_scope_function: {"spec": {"workloads": WORK_LABEL_1}}},
+                patches={
+                    hyperconverged_resource_scope_function: {
+                        "spec": {"workloads": WORK_LABEL_1}
+                    }
+                },
             ):
-                LOGGER.info("Expected ability to change workloads label {WORK_LABEL_1} while VM/Workload is present.")
+                LOGGER.info(
+                    "Expected ability to change workloads label {WORK_LABEL_1} while VM/Workload is present."
+                )
         except ForbiddenError:
-            LOGGER.error("Unable to change workload label  {WORK_LABEL_1} while vm/workload is present")
+            LOGGER.error(
+                "Unable to change workload label  {WORK_LABEL_1} while vm/workload is present"
+            )
             raise
 
     @pytest.mark.polarion("CNV-5232")
@@ -219,7 +233,9 @@ class TestDeployCNVOnSubsetOfClusterNodes:
         indirect=True,
     )
     @pytest.mark.dependency(
-        depends=["test_infrastructure_components_selection_change_allowed_with_workloads"],
+        depends=[
+            "test_infrastructure_components_selection_change_allowed_with_workloads"
+        ],
     )
     def test_operator_components_selection_change_allowed_with_workloads(
         self,
@@ -256,7 +272,9 @@ class TestDeployCNVOnSubsetOfClusterNodes:
     )
     @pytest.mark.dependency(
         name="test_infrastructure_components_selection_change_allowed_after_workloads",
-        depends=["test_infrastructure_components_selection_change_allowed_with_workloads"],
+        depends=[
+            "test_infrastructure_components_selection_change_allowed_with_workloads"
+        ],
     )
     def test_infrastructure_components_selection_change_allowed_after_workloads(
         self,
@@ -295,7 +313,9 @@ class TestDeployCNVOnSubsetOfClusterNodes:
         indirect=True,
     )
     @pytest.mark.dependency(
-        depends=["test_infrastructure_components_selection_change_allowed_after_workloads"],
+        depends=[
+            "test_infrastructure_components_selection_change_allowed_after_workloads"
+        ],
     )
     def test_operator_components_selection_change_allowed_after_workloads(
         self,
@@ -330,7 +350,9 @@ class TestDeployCNVOnSubsetOfClusterNodes:
         indirect=True,
     )
     @pytest.mark.dependency(
-        depends=["test_infrastructure_components_selection_change_allowed_after_workloads"],
+        depends=[
+            "test_infrastructure_components_selection_change_allowed_after_workloads"
+        ],
     )
     def test_workload_components_selection_change_allowed_after_workloads(
         self,

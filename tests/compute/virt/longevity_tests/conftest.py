@@ -62,17 +62,23 @@ def multi_vms(
 
 @pytest.fixture()
 def linux_vms_with_pids(multi_vms, container_disk_vms):
-    return wait_vms_booted_and_start_processes(vms_list=multi_vms + container_disk_vms, os_type=LINUX_OS_PREFIX)
+    return wait_vms_booted_and_start_processes(
+        vms_list=multi_vms + container_disk_vms, os_type=LINUX_OS_PREFIX
+    )
 
 
 @pytest.fixture()
 def windows_vms_with_pids(multi_vms):
-    return wait_vms_booted_and_start_processes(vms_list=multi_vms, os_type=WINDOWS_OS_PREFIX)
+    return wait_vms_booted_and_start_processes(
+        vms_list=multi_vms, os_type=WINDOWS_OS_PREFIX
+    )
 
 
 @pytest.fixture()
 def wsl2_vms_with_pids(multi_vms):
-    return wait_vms_booted_and_start_processes(vms_list=multi_vms, os_type=WINDOWS_OS_PREFIX, wsl2_guest=True)
+    return wait_vms_booted_and_start_processes(
+        vms_list=multi_vms, os_type=WINDOWS_OS_PREFIX, wsl2_guest=True
+    )
 
 
 @pytest.fixture()

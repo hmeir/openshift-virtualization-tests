@@ -111,7 +111,9 @@ def tainted_all_nodes_but_one(schedulable_nodes, migration_vm_1):
     # Taint all nodes NoSchedule except one where migration_vm_1 is deployed
     # to ensure 2nd vm is deployed on same node
     node_editors = [
-        taint_node_no_schedule(node) for node in schedulable_nodes if node.name != migration_vm_1.vmi.node.name
+        taint_node_no_schedule(node)
+        for node in schedulable_nodes
+        if node.name != migration_vm_1.vmi.node.name
     ]
     for editor in node_editors:
         editor.update(backup_resources=True)
@@ -143,7 +145,9 @@ def migration_vm_2(
 
 
 @pytest.fixture(scope="module")
-def virt_handler_pods_with_migration_network(admin_client, hco_namespace, dedicated_migration_network_hco_config):
+def virt_handler_pods_with_migration_network(
+    admin_client, hco_namespace, dedicated_migration_network_hco_config
+):
     return get_virt_handler_pods(client=admin_client, namespace=hco_namespace)
 
 

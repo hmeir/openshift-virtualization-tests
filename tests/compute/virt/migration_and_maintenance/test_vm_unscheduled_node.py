@@ -55,7 +55,7 @@ def unscheduled_node_vm(
 @pytest.mark.polarion("CNV-4157")
 def test_schedule_vm_on_cordoned_node(
     skip_when_one_node,
-    skip_access_mode_rwo_scope_function,
+    skip_rwo_default_access_mode,
     nodes,
     data_volume_scope_function,
     unscheduled_node_vm,
@@ -70,12 +70,18 @@ def test_schedule_vm_on_cordoned_node(
     6. Wait for VMI status to be 'Running'
     7. Verify VMI is running on the selected node
     """
-    vm_node = [node for node in nodes if node.name == unscheduled_node_vm.node_selector][0]
+    vm_node = [
+        node for node in nodes if node.name == unscheduled_node_vm.node_selector
+    ][0]
     with node_mgmt_console(node=vm_node, node_mgmt="cordon"):
         wait_for_node_schedulable_status(node=vm_node, status=False)
         unscheduled_node_vm.start()
-        unscheduled_node_vm.vmi.wait_for_status(status=VirtualMachineInstance.Status.SCHEDULING, timeout=TIMEOUT_20SEC)
-    unscheduled_node_vm.vmi.wait_for_status(status=VirtualMachineInstance.Status.RUNNING)
+        unscheduled_node_vm.vmi.wait_for_status(
+            status=VirtualMachineInstance.Status.SCHEDULING, timeout=TIMEOUT_20SEC
+        )
+    unscheduled_node_vm.vmi.wait_for_status(
+        status=VirtualMachineInstance.Status.RUNNING
+    )
     vmi_node_name = unscheduled_node_vm.vmi.virt_launcher_pod.node.name
     assert (
         vmi_node_name == vm_node.name

@@ -31,7 +31,9 @@ def test_kubevirt_pods_are_critical(virt_pods):
     """
     Positive: ensure infra pods are critical
     """
-    verify_pods_priority_class_value(pods=virt_pods, expected_value="kubevirt-cluster-critical")
+    verify_pods_priority_class_value(
+        pods=virt_pods, expected_value="kubevirt-cluster-critical"
+    )
 
     failed_pods = {}
     for pod in virt_pods:
@@ -40,7 +42,11 @@ def test_kubevirt_pods_are_critical(virt_pods):
         if not toleration_data:
             failed_pods[pod.name] = "Pod does not have assigned tolerations"
             continue
-        if not [entry for entry in toleration_data if entry == {"key": "CriticalAddonsOnly", "operator": "Exists"}]:
+        if not [
+            entry
+            for entry in toleration_data
+            if entry == {"key": "CriticalAddonsOnly", "operator": "Exists"}
+        ]:
             failed_pods[pod.name] = "Pod does not have CriticalAddonsOnly toleration"
 
     assert not failed_pods, f"Failed pods: {failed_pods}"

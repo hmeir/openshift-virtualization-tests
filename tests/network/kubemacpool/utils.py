@@ -30,13 +30,17 @@ def vm_network_config(mac_pool, all_nads, end_ip_octet, mac_uid):
             mac_address=mac_pool.get_mac_from_pool(),
             name=all_nads[0],
         ),
-        "eth2": IfaceTuple(ip_address=f"10.200.2.{end_ip_octet}", mac_address="auto", name=all_nads[1]),
+        "eth2": IfaceTuple(
+            ip_address=f"10.200.2.{end_ip_octet}", mac_address="auto", name=all_nads[1]
+        ),
         "eth3": IfaceTuple(
             ip_address=f"10.200.3.{end_ip_octet}",
             mac_address=f"02:0{mac_uid}:00:00:00:00",
             name=all_nads[2],
         ),
-        "eth4": IfaceTuple(ip_address=f"10.200.4.{end_ip_octet}", mac_address="auto", name=all_nads[3]),
+        "eth4": IfaceTuple(
+            ip_address=f"10.200.4.{end_ip_octet}", mac_address="auto", name=all_nads[3]
+        ),
     }
 
 
@@ -135,8 +139,12 @@ class VirtualMachineWithMultipleAttachments(VirtualMachineForTests):
 
 def assert_macs_preseved(vm):
     for iface in vm.get_interfaces():
-        assert iface.macAddress == get_vmi_mac_address_by_iface_name(vmi=vm.vmi, iface_name=iface.name)
+        assert iface.macAddress == get_vmi_mac_address_by_iface_name(
+            vmi=vm.vmi, iface_name=iface.name
+        )
 
 
 def assert_manual_mac_configured(vm, iface_config):
-    assert iface_config.mac_address == get_vmi_mac_address_by_iface_name(vmi=vm.vmi, iface_name=iface_config.name)
+    assert iface_config.mac_address == get_vmi_mac_address_by_iface_name(
+        vmi=vm.vmi, iface_name=iface_config.name
+    )

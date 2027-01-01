@@ -24,7 +24,9 @@ TESTS_CLASS_NAME = "TestCustomNamespace"
 @pytest.mark.usefixtures("base_templates", "opt_in_custom_template_namespace")
 class TestCustomNamespace:
     @pytest.mark.polarion("CNV-8144")
-    @pytest.mark.dependency(name=f"{TESTS_CLASS_NAME}::test_base_templates_exist_in_custom_namespace")
+    @pytest.mark.dependency(
+        name=f"{TESTS_CLASS_NAME}::test_base_templates_exist_in_custom_namespace"
+    )
     def test_base_templates_exist_in_custom_namespace(
         self,
         admin_client,
@@ -95,7 +97,9 @@ class TestCustomNamespace:
         edited_custom_namespace_template,
     ):
         try:
-            wait_for_edited_label_reconciliation(template=edited_custom_namespace_template)
+            wait_for_edited_label_reconciliation(
+                template=edited_custom_namespace_template
+            )
         except TimeoutExpiredError:
             LOGGER.error(
                 f"Template {edited_custom_namespace_template.name} in custom namespace "
@@ -126,7 +130,9 @@ class TestCustomNamespace:
     @pytest.mark.polarion("CNV-8143")
     @pytest.mark.dependency(
         name=f"{TESTS_CLASS_NAME}::test_base_templates_exist_in_default_namespace_after_revert",
-        depends=[f"{TESTS_CLASS_NAME}::test_unprivileged_user_cannot_access_custom_namespace"],
+        depends=[
+            f"{TESTS_CLASS_NAME}::test_unprivileged_user_cannot_access_custom_namespace"
+        ],
     )
     def test_base_templates_exist_in_default_namespace_after_revert(
         self,
@@ -176,7 +182,9 @@ class TestCustomNamespace:
         self, admin_client, edited_default_namespace_template
     ):
         try:
-            wait_for_edited_label_reconciliation(template=edited_default_namespace_template)
+            wait_for_edited_label_reconciliation(
+                template=edited_default_namespace_template
+            )
         except TimeoutExpiredError:
             LOGGER.error(
                 f"Template {edited_default_namespace_template.name} in default namespace "
@@ -198,7 +206,9 @@ class TestCustomNamespace:
         edited_custom_namespace_template,
     ):
         with pytest.raises(TimeoutExpiredError):
-            wait_for_edited_label_reconciliation(template=edited_custom_namespace_template)
+            wait_for_edited_label_reconciliation(
+                template=edited_custom_namespace_template
+            )
             LOGGER.error(
                 f"Template {edited_custom_namespace_template.name} in custom namespace "
                 f"{custom_vm_template_namespace.name} reconciled after label edit post-revert."

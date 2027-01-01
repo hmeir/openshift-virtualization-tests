@@ -8,6 +8,7 @@ import shlex
 
 import pytest
 from ocp_resources.template import Template
+from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 from timeout_sampler import TimeoutSampler
 
@@ -80,7 +81,7 @@ def sriov_vm(
 
     if worker:
         vm_kwargs["node_selector"] = worker.name
-    with VirtualMachineForTests(**vm_kwargs) as vm:
+    with cluster_resource(VirtualMachineForTests)(**vm_kwargs) as vm:
         running_vm(vm=vm, wait_for_cloud_init=True)
         yield vm
 
@@ -97,7 +98,9 @@ def sriov_iface_with_vlan(sriov_unused_ifaces, vlan_base_iface):
 
 
 @pytest.fixture(scope="session")
-def sriov_with_vlan_node_policy(sriov_nodes_states, sriov_iface_with_vlan, sriov_namespace):
+def sriov_with_vlan_node_policy(
+    sriov_nodes_states, sriov_iface_with_vlan, sriov_namespace
+):
     yield from create_sriov_node_policy(
         nncp_name="test-sriov-on-vlan-policy",
         namespace=sriov_namespace.name,
@@ -123,7 +126,9 @@ def sriov_network(sriov_node_policy, namespace, sriov_namespace):
 
 
 @pytest.fixture(scope="class")
-def sriov_network_vlan(sriov_with_vlan_node_policy, namespace, sriov_namespace, vlan_index_number):
+def sriov_network_vlan(
+    sriov_with_vlan_node_policy, namespace, sriov_namespace, vlan_index_number
+):
     """
     Create a SR-IOV VLAN network linked to SR-IOV policy.
     """
@@ -139,7 +144,9 @@ def sriov_network_vlan(sriov_with_vlan_node_policy, namespace, sriov_namespace, 
 
 
 @pytest.fixture(scope="class")
-def sriov_vm1(index_number, sriov_workers_node1, namespace, unprivileged_client, sriov_network):
+def sriov_vm1(
+    index_number, sriov_workers_node1, namespace, unprivileged_client, sriov_network
+):
     yield from sriov_vm(
         mac_suffix_index=next(index_number),
         unprivileged_client=unprivileged_client,
@@ -157,7 +164,9 @@ def running_sriov_vm1(sriov_vm1):
 
 
 @pytest.fixture(scope="class")
-def sriov_vm2(index_number, unprivileged_client, sriov_workers_node2, namespace, sriov_network):
+def sriov_vm2(
+    index_number, unprivileged_client, sriov_workers_node2, namespace, sriov_network
+):
     yield from sriov_vm(
         mac_suffix_index=next(index_number),
         unprivileged_client=unprivileged_client,
@@ -224,7 +233,9 @@ def running_sriov_vm4(sriov_vm4):
 
 @pytest.fixture(scope="class")
 def vm4_interfaces(running_sriov_vm4):
-    sampler = TimeoutSampler(wait_timeout=60, sleep=10, func=lambda: running_sriov_vm4.vmi.interfaces)
+    sampler = TimeoutSampler(
+        wait_timeout=60, sleep=10, func=lambda: running_sriov_vm4.vmi.interfaces
+    )
     for sample in sampler:
         if len(sample) == 2:
             # 2 is used to make sure that number of interfaces before reboot are 2 then proceed.
@@ -254,7 +265,9 @@ def set_vm_sriov_network_mtu(vm, mtu):
         commands=[shlex.split(f"sudo ip link set {VM_SRIOV_IFACE_NAME} mtu {mtu}")],
     )
     LOGGER.info(f"wait for {vm.name} {VM_SRIOV_IFACE_NAME} mtu to be {mtu}")
-    for sample in TimeoutSampler(wait_timeout=30, sleep=1, func=get_vm_sriov_network_mtu, vm=vm):
+    for sample in TimeoutSampler(
+        wait_timeout=30, sleep=1, func=get_vm_sriov_network_mtu, vm=vm
+    ):
         if sample == mtu:
             return
 
@@ -361,7 +374,9 @@ def vm_dpdk_numa_cpu(sriov_dpdk_vm1):
         commands=["lscpu"],
     )[0]
 
-    return re.search(r"NUMA node(\d) CPU\(s\):\s+(?P<numa_cpu>.*)\n.*", lscpu_output)["numa_cpu"]
+    return re.search(r"NUMA node(\d) CPU\(s\):\s+(?P<numa_cpu>.*)\n.*", lscpu_output)[
+        "numa_cpu"
+    ]
 
 
 @pytest.fixture()
@@ -371,7 +386,9 @@ def testpmd_output(vm_dpdk_pci_slot, vm_dpdk_numa_cpu, sriov_dpdk_vm1):
     test_output = run_ssh_commands(
         host=sriov_dpdk_vm1.ssh_exec,
         commands=[
-            shlex.split(f"(sleep 30; echo -ne '\n') | sudo dpdk-testpmd  -l {vm_dpdk_numa_cpu} -w {vm_dpdk_pci_slot}")
+            shlex.split(
+                f"(sleep 30; echo -ne '\n') | sudo dpdk-testpmd  -l {vm_dpdk_numa_cpu} -w {vm_dpdk_pci_slot}"
+            )
         ],
     )[0]
 
@@ -381,7 +398,11 @@ def testpmd_output(vm_dpdk_pci_slot, vm_dpdk_numa_cpu, sriov_dpdk_vm1):
 @pytest.fixture(scope="session")
 def sriov_worker_with_allocatable_1gi_huge_pages(sriov_workers):
     for node in sriov_workers:
-        if node.instance.to_dict()["status"]["allocatable"].get(NODE_HUGE_PAGES_1GI_KEY, "").endswith("Gi"):
+        if (
+            node.instance.to_dict()["status"]["allocatable"]
+            .get(NODE_HUGE_PAGES_1GI_KEY, "")
+            .endswith("Gi")
+        ):
             return node
 
 

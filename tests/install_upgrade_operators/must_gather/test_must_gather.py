@@ -17,6 +17,7 @@ from ocp_resources.pod import Pod
 from ocp_resources.resource import Resource
 from ocp_resources.template import Template
 from ocp_resources.validating_webhook_config import ValidatingWebhookConfiguration
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 
 from tests.install_upgrade_operators.must_gather.utils import (
@@ -40,20 +41,19 @@ from utilities.constants import (
 )
 from utilities.must_gather import get_must_gather_output_file
 
-pytestmark = [pytest.mark.sno, pytest.mark.post_upgrade, pytest.mark.skip_must_gather_collection]
+pytestmark = [pytest.mark.sno, pytest.mark.post_upgrade]
 LOGGER = logging.getLogger(__name__)
 
 
-@pytest.mark.usefixtures(
-    "collected_cluster_must_gather", "collected_must_gather_all_images", "cnv_image_path_must_gather_all_images"
-)
+@pytest.mark.usefixtures("collected_cluster_must_gather")
 class TestMustGatherCluster:
     @pytest.mark.parametrize(
         ("resource_type", "resource_path", "checks"),
         [
             pytest.param(
                 NodeNetworkState,
-                f"cluster-scoped-resources/{NodeNetworkState.ApiGroup.NMSTATE_IO}/" "nodenetworkstates/{name}.yaml",
+                f"cluster-scoped-resources/{NodeNetworkState.ApiGroup.NMSTATE_IO}/"
+                "nodenetworkstates/{name}.yaml",
                 VALIDATE_UID_NAME,
                 marks=(pytest.mark.polarion("CNV-2707")),
                 id="test_nodenetworkstate_resources",
@@ -69,7 +69,8 @@ class TestMustGatherCluster:
             ),
             pytest.param(
                 CDIConfig,
-                f"cluster-scoped-resources/cdiconfigs.{CDIConfig.ApiGroup.CDI_KUBEVIRT_IO}/" "{name}.yaml",
+                f"cluster-scoped-resources/cdiconfigs.{CDIConfig.ApiGroup.CDI_KUBEVIRT_IO}/"
+                "{name}.yaml",
                 VALIDATE_FIELDS,
                 marks=(pytest.mark.polarion("CNV-3373")),
                 id="test_cdi_config_resources",
@@ -80,7 +81,7 @@ class TestMustGatherCluster:
     def test_resource_type(
         self,
         admin_client,
-        must_gather_for_test,
+        collected_cluster_must_gather,
         resource_type,
         resource_path,
         checks,
@@ -88,24 +89,26 @@ class TestMustGatherCluster:
         check_list_of_resources(
             dyn_client=admin_client,
             resource_type=resource_type,
-            temp_dir=must_gather_for_test,
+            temp_dir=collected_cluster_must_gather,
             resource_path=resource_path,
             checks=checks,
         )
 
     @pytest.mark.polarion("CNV-2982")
-    def test_namespace(self, hco_namespace, must_gather_for_test):
+    def test_namespace(self, hco_namespace, collected_cluster_must_gather):
         namespace_name = hco_namespace.name
         check_resource(
             resource=Namespace,
             resource_name=namespace_name,
-            temp_dir=must_gather_for_test,
+            temp_dir=collected_cluster_must_gather,
             resource_path=f"namespaces/{namespace_name}/{namespace_name}.yaml",
             checks=VALIDATE_FIELDS,
         )
 
     @pytest.mark.polarion("CNV-5885")
-    def test_no_upstream_only_namespaces(self, must_gather_for_test, sriov_namespace):
+    def test_no_upstream_only_namespaces(
+        self, collected_cluster_must_gather, sriov_namespace
+    ):
         """
         After running must-gather command on the cluster, there are some upstream-only namespaces
         present. We counter "POD Error from server (NotFound)" in the logs as there no upstream-only
@@ -119,17 +122,22 @@ class TestMustGatherCluster:
             "kubevirt-web-ui",
             "cdi",
         ]
-        with open(get_must_gather_output_file(must_gather_for_test)) as file_content:
+        with open(
+            get_must_gather_output_file(collected_cluster_must_gather)
+        ) as file_content:
             must_gather_output = file_content.read()
         match_output = re.findall(
             r"Error from server \(NotFound\): namespaces \"(\S+)\" not found",
             must_gather_output,
         )
         LOGGER.info(f"Matching: {match_output}")
-        matching_upstream_namespaces = [namespace for namespace in match_output if namespace in upstream_namespaces]
-        assert (
-            not matching_upstream_namespaces
-        ), f"Found namespace errors in must-gather for the following namespaces {matching_upstream_namespaces}"
+        matching_upstream_namespaces = [
+            namespace for namespace in match_output if namespace in upstream_namespaces
+        ]
+        assert not matching_upstream_namespaces, (
+            "Found namespace errors in must-gather for the following"
+            f" namespaces {matching_upstream_namespaces}"
+        )
 
     @pytest.mark.parametrize(
         "label_selector, resource_namespace",
@@ -181,14 +189,14 @@ class TestMustGatherCluster:
     def test_pods(
         self,
         admin_client,
-        must_gather_for_test,
+        collected_cluster_must_gather,
         label_selector,
         resource_namespace,
     ):
         check_list_of_resources(
             dyn_client=admin_client,
             resource_type=Pod,
-            temp_dir=must_gather_for_test,
+            temp_dir=collected_cluster_must_gather,
             resource_path="namespaces/{namespace}/pods/{name}/{name}.yaml",
             checks=VALIDATE_UID_NAME,
             namespace=resource_namespace,
@@ -196,12 +204,16 @@ class TestMustGatherCluster:
         )
 
     @pytest.mark.polarion("CNV-2727")
-    def test_template_in_openshift_ns_data(self, admin_client, must_gather_for_test):
+    def test_template_in_openshift_ns_data(
+        self, admin_client, collected_cluster_must_gather
+    ):
         template_resources = list(
-            Template.get(dyn_client=admin_client, singular_name="template", namespace="openshift")
+            cluster_resource(Template).get(
+                dyn_client=admin_client, singular_name="template", namespace="openshift"
+            )
         )
         template_log = os.path.join(
-            must_gather_for_test,
+            collected_cluster_must_gather,
             "namespaces/openshift/templates/openshift.yaml",
         )
         with open(template_log, "r") as _file:
@@ -213,20 +225,27 @@ class TestMustGatherCluster:
         )
 
     @pytest.mark.polarion("CNV-2809")
-    def test_node_nftables(self, skip_no_rhcos, collected_nft_files_must_gather, nftables_from_utility_pods):
+    def test_node_nftables(
+        self, skip_no_rhcos, collected_nft_files_must_gather, nftables_from_utility_pods
+    ):
         table_not_found_errors = []
         for node_name in collected_nft_files_must_gather:
             nftables = nftables_from_utility_pods[node_name]
             file_name = collected_nft_files_must_gather[node_name]
             with open(file_name) as _file:
                 gathered_data = _file.read()
-                not_found_tables = [table for table in nftables if table not in gathered_data]
+                not_found_tables = [
+                    table for table in nftables if table not in gathered_data
+                ]
                 if not_found_tables:
                     table_not_found_errors.append(
-                        f"File:{file_name} - does not contain follwowing nftables:" f"{not_found_tables}"
+                        f"File:{file_name} - does not contain follwowing nftables:"
+                        f"{not_found_tables}"
                     )
 
-        assert not table_not_found_errors, f"Following nftables were not collected: {table_not_found_errors}"
+        assert (
+            not table_not_found_errors
+        ), f"Following nftables were not collected: {table_not_found_errors}"
 
     @pytest.mark.parametrize(
         "cmd, results_file, compare_method",
@@ -256,7 +275,7 @@ class TestMustGatherCluster:
     )
     def test_node_resource(
         self,
-        must_gather_for_test,
+        collected_cluster_must_gather,
         workers_utility_pods,
         cmd,
         results_file,
@@ -264,7 +283,7 @@ class TestMustGatherCluster:
     ):
         for pod in workers_utility_pods:
             check_node_resource(
-                temp_dir=must_gather_for_test,
+                temp_dir=collected_cluster_must_gather,
                 cmd=cmd,
                 utility_pod=pod,
                 results_file=results_file,
@@ -272,11 +291,11 @@ class TestMustGatherCluster:
             )
 
     @pytest.mark.polarion("CNV-2801")
-    def test_nmstate_config_data(self, admin_client, must_gather_for_test):
+    def test_nmstate_config_data(self, admin_client, collected_cluster_must_gather):
         check_list_of_resources(
             dyn_client=admin_client,
             resource_type=NodeNetworkState,
-            temp_dir=must_gather_for_test,
+            temp_dir=collected_cluster_must_gather,
             resource_path=f"cluster-scoped-resources/{NodeNetworkState.ApiGroup.NMSTATE_IO}/"
             "nodenetworkstates/{name}.yaml",
             checks=(("metadata", "name"), ("metadata", "uid")),
@@ -284,11 +303,17 @@ class TestMustGatherCluster:
 
     @pytest.mark.parametrize(
         "label_selector",
-        [pytest.param({"app": "cni-plugins"}, marks=(pytest.mark.polarion("CNV-2715")))],
+        [
+            pytest.param(
+                {"app": "cni-plugins"}, marks=(pytest.mark.polarion("CNV-2715"))
+            )
+        ],
     )
-    def test_logs_gathering(self, must_gather_for_test, running_hco_containers, label_selector):
+    def test_logs_gathering(
+        self, collected_cluster_must_gather, running_hco_containers, label_selector
+    ):
         check_logs(
-            cnv_must_gather=must_gather_for_test,
+            cnv_must_gather=collected_cluster_must_gather,
             running_hco_containers=running_hco_containers,
             label_selector=label_selector,
             namespace=py_config["hco_namespace"],
@@ -308,7 +333,7 @@ class TestMustGatherCluster:
     )
     def test_gathered_config_maps(
         self,
-        must_gather_for_test,
+        collected_cluster_must_gather,
         config_maps_file,
         config_map_by_name,
         has_owner,
@@ -317,7 +342,8 @@ class TestMustGatherCluster:
             resource=config_map_by_name,
             file_content=next(
                 filter(
-                    lambda resource: resource["metadata"]["name"] == config_map_by_name.name,
+                    lambda resource: resource["metadata"]["name"]
+                    == config_map_by_name.name,
                     config_maps_file["items"],
                 )
             ),
@@ -325,46 +351,56 @@ class TestMustGatherCluster:
         )
 
     @pytest.mark.polarion("CNV-2723")
-    def test_apiservice_resources(self, admin_client, must_gather_for_test):
+    def test_apiservice_resources(self, admin_client, collected_cluster_must_gather):
         check_list_of_resources(
             dyn_client=admin_client,
             resource_type=APIService,
-            temp_dir=must_gather_for_test,
+            temp_dir=collected_cluster_must_gather,
             resource_path="apiservices/{name}.yaml",
             checks=VALIDATE_FIELDS,
             filter_resource="kubevirt",
         )
 
     @pytest.mark.polarion("CNV-2726")
-    def test_webhookconfig_resources(self, admin_client, must_gather_for_test):
+    def test_webhookconfig_resources(self, admin_client, collected_cluster_must_gather):
         check_list_of_resources(
             dyn_client=admin_client,
             resource_type=ValidatingWebhookConfiguration,
-            temp_dir=must_gather_for_test,
+            temp_dir=collected_cluster_must_gather,
             resource_path="webhooks/validating/{name}/validatingwebhookconfiguration.yaml",
             checks=VALIDATE_UID_NAME,
         )
         check_list_of_resources(
             dyn_client=admin_client,
             resource_type=MutatingWebhookConfiguration,
-            temp_dir=must_gather_for_test,
+            temp_dir=collected_cluster_must_gather,
             resource_path="webhooks/mutating/{name}/mutatingwebhookconfiguration.yaml",
             checks=VALIDATE_UID_NAME,
         )
 
         for webhook_resources in [
-            list(ValidatingWebhookConfiguration.get(dyn_client=admin_client)),
-            list(MutatingWebhookConfiguration.get(dyn_client=admin_client)),
+            list(
+                cluster_resource(ValidatingWebhookConfiguration).get(
+                    dyn_client=admin_client
+                )
+            ),
+            list(
+                cluster_resource(MutatingWebhookConfiguration).get(
+                    dyn_client=admin_client
+                )
+            ),
         ]:
             compare_webhook_svc_contents(
                 webhook_resources=webhook_resources,
-                cnv_must_gather=must_gather_for_test,
+                cnv_must_gather=collected_cluster_must_gather,
                 dyn_client=admin_client,
                 checks=VALIDATE_UID_NAME,
             )
 
     @pytest.mark.polarion("CNV-2724")
-    def test_crd_resources(self, admin_client, must_gather_for_test, kubevirt_crd_by_type):
+    def test_crd_resources(
+        self, admin_client, collected_cluster_must_gather, kubevirt_crd_by_type
+    ):
         crd_name = kubevirt_crd_by_type.name
         for version in kubevirt_crd_by_type.instance.spec.versions:
             resource_objs = admin_client.resources.get(
@@ -378,18 +414,18 @@ class TestMustGatherCluster:
                 if "namespace" in resource_metadata:
                     if crd_name == VM_CRD:
                         resource_file = os.path.join(
-                            must_gather_for_test,
+                            collected_cluster_must_gather,
                             f"namespaces/{resource_metadata['namespace']}/{Resource.ApiGroup.KUBEVIRT_IO}"
                             f"/virtualmachines/custom/{name}.yaml",
                         )
                     else:
                         resource_file = os.path.join(
-                            must_gather_for_test,
+                            collected_cluster_must_gather,
                             f"namespaces/{resource_metadata['namespace']}/crs/{crd_name}/{name}.yaml",
                         )
                 else:
                     resource_file = os.path.join(
-                        must_gather_for_test,
+                        collected_cluster_must_gather,
                         f"cluster-scoped-resources/{crd_name}/{name}.yaml",
                     )
 
@@ -401,7 +437,8 @@ class TestMustGatherCluster:
                 resource_uid_from_file = file_content["metadata"]["uid"]
                 actual_resource_uid = resource_metadata["uid"]
                 assert name == resource_name_from_file, (
-                    f"Actual resource name: {name}, must-gather " f"collected resource name: {resource_name_from_file}"
+                    f"Actual resource name: {name}, must-gather "
+                    f"collected resource name: {resource_name_from_file}"
                 )
 
                 assert actual_resource_uid == resource_uid_from_file, (
@@ -411,21 +448,28 @@ class TestMustGatherCluster:
                 )
 
     @pytest.mark.polarion("CNV-2939")
-    def test_image_stream_tag_resources(self, admin_client, must_gather_for_test):
+    def test_image_stream_tag_resources(
+        self, admin_client, collected_cluster_must_gather
+    ):
         resource_path = (
-            f"namespaces/{NamespacesNames.OPENSHIFT}/" f"{ImageStreamTag.ApiGroup.IMAGE_OPENSHIFT_IO}/imagestreamtags"
+            f"namespaces/{NamespacesNames.OPENSHIFT}/"
+            f"{ImageStreamTag.ApiGroup.IMAGE_OPENSHIFT_IO}/imagestreamtags"
         )
         istag_dir = os.path.join(
-            must_gather_for_test,
+            collected_cluster_must_gather,
             resource_path,
         )
         assert len(os.listdir(istag_dir)) == len(
-            list(ImageStreamTag.get(dyn_client=admin_client, namespace=NamespacesNames.OPENSHIFT))
+            list(
+                cluster_resource(ImageStreamTag).get(
+                    dyn_client=admin_client, namespace=NamespacesNames.OPENSHIFT
+                )
+            )
         )
         check_list_of_resources(
             dyn_client=admin_client,
             resource_type=ImageStreamTag,
-            temp_dir=must_gather_for_test,
+            temp_dir=collected_cluster_must_gather,
             resource_path=f"{resource_path}/" "{name}.yaml",
             checks=VALIDATE_UID_NAME,
             namespace=NamespacesNames.OPENSHIFT,
@@ -438,12 +482,12 @@ class TestSriovMustGather:
     def test_node_sriov_resource(
         self,
         skip_when_no_sriov,
-        must_gather_for_test,
+        collected_cluster_must_gather,
         workers_utility_pods,
     ):
         for pod in workers_utility_pods:
             check_node_resource(
-                temp_dir=must_gather_for_test,
+                temp_dir=collected_cluster_must_gather,
                 cmd=["ls", "-al", "/host/dev/vfio"],
                 utility_pod=pod,
                 results_file="dev_vfio",
@@ -453,7 +497,9 @@ class TestSriovMustGather:
 
 class TestCNVCollectsLogs:
     @pytest.mark.polarion("CNV-9906")
-    def test_kubevirt_logs_collected(self, gathered_kubevirt_logs, running_hco_containers, hco_namespace):
+    def test_kubevirt_logs_collected(
+        self, gathered_kubevirt_logs, running_hco_containers, hco_namespace
+    ):
         LOGGER.info(f"Pod containers: {running_hco_containers}")
         check_logs(
             cnv_must_gather=gathered_kubevirt_logs,

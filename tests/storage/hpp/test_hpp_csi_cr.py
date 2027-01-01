@@ -10,6 +10,7 @@ import pytest
 import yaml
 from ocp_resources.hostpath_provisioner import HostPathProvisioner
 from ocp_resources.storage_class import StorageClass
+from ocp_utilities.infra import cluster_resource
 
 from tests.storage.hpp.utils import (
     check_disk_count_in_vm_and_image_location,
@@ -36,11 +37,19 @@ pytestmark = pytest.mark.usefixtures("skip_test_if_no_hpp_requested")
 
 
 @pytest.fixture(scope="module")
-def deteled_hostpath_provisioner_cr(admin_client, hco_namespace, schedulable_nodes, hostpath_provisioner_scope_module):
+def deteled_hostpath_provisioner_cr(
+    admin_client, hco_namespace, schedulable_nodes, hostpath_provisioner_scope_module
+):
     if hostpath_provisioner_scope_module.exists:
-        yaml_object = io.StringIO(yaml.dump(hostpath_provisioner_scope_module.instance.to_dict()))
-        LOGGER.warning(f"Custom Resource {HostPathProvisioner.Name.HOSTPATH_PROVISIONER} already exists, deleting it")
-        is_cr_with_pvc_template = is_hpp_cr_with_pvc_template(hpp_custom_resource=hostpath_provisioner_scope_module)
+        yaml_object = io.StringIO(
+            yaml.dump(hostpath_provisioner_scope_module.instance.to_dict())
+        )
+        LOGGER.warning(
+            f"Custom Resource {HostPathProvisioner.Name.HOSTPATH_PROVISIONER} already exists, deleting it"
+        )
+        is_cr_with_pvc_template = is_hpp_cr_with_pvc_template(
+            hpp_custom_resource=hostpath_provisioner_scope_module
+        )
         hostpath_provisioner_scope_module.clean_up()
         verify_hpp_cr_deleted_successfully(
             hco_namespace=hco_namespace,
@@ -50,7 +59,9 @@ def deteled_hostpath_provisioner_cr(admin_client, hco_namespace, schedulable_nod
         )
         yield
         # Recreate HPP CR after the test if it was deleted
-        recreated_hpp_cr = HostPathProvisioner(name=HostPathProvisioner.Name.HOSTPATH_PROVISIONER)
+        recreated_hpp_cr = cluster_resource(HostPathProvisioner)(
+            name=cluster_resource(HostPathProvisioner).Name.HOSTPATH_PROVISIONER
+        )
         recreated_hpp_cr.yaml_file = yaml_object
         recreated_hpp_cr.deploy()
         verify_hpp_cr_installed_successfully(
@@ -78,8 +89,10 @@ def hpp_csi_custom_resource(
     assert os.path.exists(file_path)
 
     is_cr_with_pvc_template = False
-    with HostPathProvisioner(yaml_file=file_path) as hpp_csi_cr:
-        is_cr_with_pvc_template = is_hpp_cr_with_pvc_template(hpp_custom_resource=hpp_csi_cr)
+    with cluster_resource(HostPathProvisioner)(yaml_file=file_path) as hpp_csi_cr:
+        is_cr_with_pvc_template = is_hpp_cr_with_pvc_template(
+            hpp_custom_resource=hpp_csi_cr
+        )
         verify_hpp_cr_installed_successfully(
             hco_namespace=hco_namespace,
             schedulable_nodes=schedulable_nodes,
@@ -102,7 +115,9 @@ def deleted_hpp_storage_classes(request, cluster_storage_classes):
     for storage_class in request.param:
         storage_class_object = StorageClass(name=storage_class)
         if storage_class_object.exists:
-            yaml_object = io.StringIO(yaml.dump(storage_class_object.instance.to_dict()))
+            yaml_object = io.StringIO(
+                yaml.dump(storage_class_object.instance.to_dict())
+            )
             storage_class_object.clean_up()
             deleted_storage_classes_list.append((storage_class_object, yaml_object))
     yield
@@ -125,7 +140,9 @@ def hpp_csi_storage_classes(request, cluster_storage_classes):
             created_storage_classes_dict["basic"] = sc
         elif HppCsiStorageClass.Name.HOSTPATH_CSI_PVC_TEMPLATE_OCS_FS == storage_class:
             created_storage_classes_dict["pvc-ocs-fs"] = sc
-        elif HppCsiStorageClass.Name.HOSTPATH_CSI_PVC_TEMPLATE_OCS_BLOCK == storage_class:
+        elif (
+            HppCsiStorageClass.Name.HOSTPATH_CSI_PVC_TEMPLATE_OCS_BLOCK == storage_class
+        ):
             created_storage_classes_dict["pvc-ocs-block"] = sc
     yield created_storage_classes_dict
 
@@ -249,7 +266,9 @@ def test_install_and_delete_hpp_csi_cr_with_pvc_template(
     cirros_data_volume_on_hpp_pvc,
     vm_from_template_with_existing_dv_on_hpp_pvc,
 ):
-    storage_class = hpp_csi_storage_classes.get("pvc-ocs-fs", hpp_csi_storage_classes.get("pvc-ocs-block"))
+    storage_class = hpp_csi_storage_classes.get(
+        "pvc-ocs-fs", hpp_csi_storage_classes.get("pvc-ocs-block")
+    )
     check_disk_count_in_vm_and_image_location(
         vm=vm_from_template_with_existing_dv_on_hpp_pvc,
         dv=cirros_data_volume_on_hpp_pvc,

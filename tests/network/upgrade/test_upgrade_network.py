@@ -47,13 +47,17 @@ class TestUpgradeNetwork:
     @pytest.mark.sno
     @pytest.mark.polarion("CNV-2743")
     @pytest.mark.order(before=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
-    @pytest.mark.dependency(name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_nmstate_bridge_before_upgrade")
+    @pytest.mark.dependency(
+        name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_nmstate_bridge_before_upgrade"
+    )
     def test_nmstate_bridge_before_upgrade(self, bridge_on_one_node):
         assert_nmstate_bridge_creation(bridge=bridge_on_one_node)
 
     @pytest.mark.polarion("CNV-2744")
     @pytest.mark.order(before=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
-    @pytest.mark.dependency(name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_bridge_marker_before_upgrade")
+    @pytest.mark.dependency(
+        name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_bridge_marker_before_upgrade"
+    )
     def test_bridge_marker_before_upgrade(
         self,
         skip_if_sno_cluster,
@@ -67,11 +71,15 @@ class TestUpgradeNetwork:
             vm_b=running_vm_upgrade_b,
             bridge=bridge_on_one_node,
         )
-        assert_node_is_marked_by_bridge(bridge_nad=upgrade_bridge_marker_nad, vm=running_vm_upgrade_b)
+        assert_node_is_marked_by_bridge(
+            bridge_nad=upgrade_bridge_marker_nad, vm=running_vm_upgrade_b
+        )
 
     @pytest.mark.polarion("CNV-2750")
     @pytest.mark.order(before=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
-    @pytest.mark.dependency(name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_linux_bridge_before_upgrade")
+    @pytest.mark.dependency(
+        name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_linux_bridge_before_upgrade"
+    )
     def test_linux_bridge_before_upgrade(
         self,
         skip_if_sno_cluster,
@@ -82,13 +90,17 @@ class TestUpgradeNetwork:
     ):
         assert_ping_successful(
             src_vm=running_vm_upgrade_a,
-            dst_ip=get_vmi_ip_v4_by_name(vm=running_vm_upgrade_b, name=upgrade_bridge_marker_nad.name),
+            dst_ip=get_vmi_ip_v4_by_name(
+                vm=running_vm_upgrade_b, name=upgrade_bridge_marker_nad.name
+            ),
         )
 
     @pytest.mark.sno
     @pytest.mark.polarion("CNV-5944")
     @pytest.mark.order(before=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
-    @pytest.mark.dependency(name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_kubemacpool_disabled_ns_before_upgrade")
+    @pytest.mark.dependency(
+        name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_kubemacpool_disabled_ns_before_upgrade"
+    )
     def test_kubemacpool_disabled_ns_before_upgrade(
         self,
         namespace_with_disabled_kmp,
@@ -101,7 +113,9 @@ class TestUpgradeNetwork:
 
     @pytest.mark.polarion("CNV-2745")
     @pytest.mark.order(before=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
-    @pytest.mark.dependency(name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_kubemacpool_before_upgrade")
+    @pytest.mark.dependency(
+        name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_kubemacpool_before_upgrade"
+    )
     def test_kubemacpool_before_upgrade(
         self,
         skip_if_sno_cluster,
@@ -112,13 +126,17 @@ class TestUpgradeNetwork:
     ):
         for vm in (running_vm_upgrade_a, running_vm_upgrade_b):
             assert mac_pool.mac_is_within_range(
-                mac=get_vmi_mac_address_by_iface_name(vmi=vm.vmi, iface_name=upgrade_bridge_marker_nad.name)
+                mac=get_vmi_mac_address_by_iface_name(
+                    vmi=vm.vmi, iface_name=upgrade_bridge_marker_nad.name
+                )
             )
 
     @pytest.mark.sno
     @pytest.mark.polarion("CNV-5659")
     @pytest.mark.order(before=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
-    @pytest.mark.dependency(name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_install_ovs_with_annotations_before_upgrade")
+    @pytest.mark.dependency(
+        name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_install_ovs_with_annotations_before_upgrade"
+    )
     def test_install_ovs_with_annotations_before_upgrade(
         self,
         admin_client,
@@ -129,12 +147,16 @@ class TestUpgradeNetwork:
         hyperconverged_ovs_annotations_fetched,
     ):
         # Verify ovs annotation has been enabled (opt-in)
-        assert hyperconverged_ovs_annotations_fetched, "OVS hasn't been opt-in as needed."
+        assert (
+            hyperconverged_ovs_annotations_fetched
+        ), "OVS hasn't been opt-in as needed."
 
     @pytest.mark.sno
     @pytest.mark.polarion("CNV-7343")
     @pytest.mark.order(before=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
-    @pytest.mark.dependency(name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_vm_connectivity_with_macspoofing_before_upgrade")
+    @pytest.mark.dependency(
+        name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_vm_connectivity_with_macspoofing_before_upgrade"
+    )
     def test_vm_connectivity_with_macspoofing_before_upgrade(
         self,
         vma_upgrade_mac_spoof,
@@ -203,7 +225,9 @@ class TestUpgradeNetwork:
             vm_b=running_vm_upgrade_b,
             bridge=bridge_on_one_node,
         )
-        assert_node_is_marked_by_bridge(bridge_nad=upgrade_bridge_marker_nad, vm=running_vm_upgrade_b)
+        assert_node_is_marked_by_bridge(
+            bridge_nad=upgrade_bridge_marker_nad, vm=running_vm_upgrade_b
+        )
 
     @pytest.mark.polarion("CNV-2748")
     @pytest.mark.order(after=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
@@ -222,7 +246,9 @@ class TestUpgradeNetwork:
         upgrade_bridge_marker_nad,
         bridge_on_one_node,
     ):
-        dst_ip_address = ip_interface(address=running_vm_upgrade_b.vmi.instance.status.interfaces[1].ipAddress).ip
+        dst_ip_address = ip_interface(
+            address=running_vm_upgrade_b.vmi.instance.status.interfaces[1].ipAddress
+        ).ip
         assert_ping_successful(src_vm=running_vm_upgrade_a, dst_ip=str(dst_ip_address))
 
     @pytest.mark.polarion("CNV-2746")
@@ -244,7 +270,9 @@ class TestUpgradeNetwork:
     ):
         for vm in (running_vm_upgrade_a, running_vm_upgrade_b):
             assert mac_pool.mac_is_within_range(
-                mac=get_vmi_mac_address_by_iface_name(vmi=vm.vmi, iface_name=upgrade_bridge_marker_nad.name)
+                mac=get_vmi_mac_address_by_iface_name(
+                    vmi=vm.vmi, iface_name=upgrade_bridge_marker_nad.name
+                )
             )
 
     @pytest.mark.sno

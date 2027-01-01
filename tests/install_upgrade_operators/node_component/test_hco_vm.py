@@ -3,6 +3,7 @@ import logging
 import pytest
 from kubernetes.dynamic.exceptions import ForbiddenError
 from ocp_resources.resource import ResourceEditor
+from ocp_utilities.infra import cluster_resource
 
 from tests.install_upgrade_operators.node_component.utils import (
     NODE_PLACEMENT_INFRA,
@@ -25,7 +26,7 @@ LOGGER = logging.getLogger(__name__)
 @pytest.fixture()
 def hco_vm(unprivileged_client, namespace):
     name = "hco-vm"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
         body=fedora_vm_body(name=name),
@@ -55,9 +56,15 @@ def test_remove_workload_label_from_node_while_vm_running(
     node_name = hco_vm.vmi.node.name
     LOGGER.info(f"Removing workload label from node: {node_name}")
     try:
-        with ResourceEditor(patches={hco_vm.vmi.node: {"metadata": {"labels": {"work-comp": None}}}}):
-            LOGGER.info("Workload label removed from node: {node_name} while VM is running as expected")
+        with ResourceEditor(
+            patches={hco_vm.vmi.node: {"metadata": {"labels": {"work-comp": None}}}}
+        ):
+            LOGGER.info(
+                "Workload label removed from node: {node_name} while VM is running as expected"
+            )
 
     except ForbiddenError:
-        LOGGER.error(f"Unable to remove workload label from node: {node_name} while vm/workload is present")
+        LOGGER.error(
+            f"Unable to remove workload label from node: {node_name} while vm/workload is present"
+        )
         raise

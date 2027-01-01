@@ -66,14 +66,16 @@ class TestNegativeFeatureGates:
         hco_with_non_default_feature_gates,
     ):
         default_hco_fg = hco_spec_scope_module[FEATURE_GATES]
-        updated_hco_fg = get_hco_spec(admin_client=admin_client, hco_namespace=hco_namespace)[FEATURE_GATES]
+        updated_hco_fg = get_hco_spec(
+            admin_client=admin_client, hco_namespace=hco_namespace
+        )[FEATURE_GATES]
         assert (
             updated_hco_fg == default_hco_fg
         ), f"HCO featuregates: {default_hco_fg} got updated with invalid featuregates {updated_hco_fg}"
 
-        kv_current_fg = get_kubevirt_hyperconverged_spec(admin_client=admin_client, hco_namespace=hco_namespace)[
-            "configuration"
-        ]["developerConfiguration"][FEATURE_GATES]
+        kv_current_fg = get_kubevirt_hyperconverged_spec(
+            admin_client=admin_client, hco_namespace=hco_namespace
+        )["configuration"]["developerConfiguration"][FEATURE_GATES]
         assert kubevirt_feature_gates_scope_module == kv_current_fg, (
             f"Kubevirt featuregates: {kubevirt_feature_gates_scope_module} got updated with invalid values:"
             f"{kv_current_fg}"
@@ -121,17 +123,21 @@ class TestNegativeFeatureGates:
         wait_for_hco_conditions(admin_client=admin_client, hco_namespace=hco_namespace)
         assert (
             kubevirt_feature_gates_scope_module
-            == get_kubevirt_hyperconverged_spec(admin_client=admin_client, hco_namespace=hco_namespace)[
-                "configuration"
-            ]["developerConfiguration"][FEATURE_GATES]
+            == get_kubevirt_hyperconverged_spec(
+                admin_client=admin_client, hco_namespace=hco_namespace
+            )["configuration"]["developerConfiguration"][FEATURE_GATES]
         )
 
 
 class TestHCOOptionalFeatureGatesSuite:
     @pytest.mark.polarion("CNV-6268")
-    def test_with_host_passthrough_cpu_not_exist_in_kubevirt_cr(self, kubevirt_feature_gates):
+    def test_with_host_passthrough_cpu_not_exist_in_kubevirt_cr(
+        self, kubevirt_feature_gates
+    ):
         assert WITH_HOST_PASSTHROUGH_CPU not in kubevirt_feature_gates, (
-            f"{WITH_HOST_PASSTHROUGH_CPU} is present in" " KubeVirt's feature gate list:" f" {kubevirt_feature_gates}"
+            f"{WITH_HOST_PASSTHROUGH_CPU} is present in"
+            " KubeVirt's feature gate list:"
+            f" {kubevirt_feature_gates}"
         )
 
     @pytest.mark.parametrize(
@@ -178,8 +184,12 @@ class TestHCOOptionalFeatureGatesSuite:
         hco_fg_not_enabled = [fg for fg in expected_hco_feature_gates if not hco_fg[fg]]
         assert not hco_fg_not_enabled, f"{hco_fg_not_enabled} were not enabled {hco_fg}"
 
-        kv_not_found_fg = [fg for fg in expected_kv_feature_gates if fg not in kubevirt_feature_gates]
-        assert not kv_not_found_fg, f"{kv_not_found_fg} were not enabled {kubevirt_feature_gates}"
+        kv_not_found_fg = [
+            fg for fg in expected_kv_feature_gates if fg not in kubevirt_feature_gates
+        ]
+        assert (
+            not kv_not_found_fg
+        ), f"{kv_not_found_fg} were not enabled {kubevirt_feature_gates}"
 
     @pytest.mark.polarion("CNV-6277")
     @pytest.mark.parametrize(
