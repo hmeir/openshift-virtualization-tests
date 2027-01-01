@@ -1,13 +1,13 @@
 import logging
 
 import pytest
-from ocp_resources.kubevirt import KubeVirt
+from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.pod import Pod
+from pytest_testconfig import py_config
 
 from tests.compute.utils import generate_rhsm_secret
 from tests.compute.virt.utils import append_feature_gate_to_hco
 from utilities.constants import AMD, INTEL
-from utilities.hco import update_hco_annotations
 from utilities.storage import create_or_update_data_source
 from utilities.virt import vm_instance_from_template
 
@@ -17,6 +17,12 @@ LOGGER = logging.getLogger(__name__)
 @pytest.fixture(scope="session")
 def nodes_intel_cpu_model(cluster_common_modern_node_cpu, nodes_cpu_vendor):
     return cluster_common_modern_node_cpu if nodes_cpu_vendor == INTEL else None
+
+
+@pytest.fixture()
+def skip_rwo_default_access_mode():
+    if py_config["default_access_mode"] == PersistentVolumeClaim.AccessMode.RWO:
+        pytest.skip("Skipping, default storage access mode is RWO")
 
 
 @pytest.fixture()
@@ -39,8 +45,12 @@ def enabled_featuregate_scope_function(
 
 
 @pytest.fixture(scope="class")
-def golden_image_dv_scope_module_data_source_scope_class(admin_client, golden_image_data_volume_scope_module):
-    yield from create_or_update_data_source(admin_client=admin_client, dv=golden_image_data_volume_scope_module)
+def golden_image_dv_scope_module_data_source_scope_class(
+    admin_client, golden_image_data_volume_scope_module
+):
+    yield from create_or_update_data_source(
+        admin_client=admin_client, dv=golden_image_data_volume_scope_module
+    )
 
 
 @pytest.fixture(scope="module")
@@ -48,7 +58,7 @@ def virt_pods(request, admin_client, hco_namespace):
     podprefix = request.param
     pods_list = list(
         Pod.get(
-            dyn_client=admin_client,
+            admin_client,
             namespace=hco_namespace.name,
             label_selector=f"kubevirt.io={podprefix}",
         )
@@ -112,33 +122,3 @@ def vm_with_memory_load(
 def skip_if_no_rwx_fs_storage(rwx_fs_available_storage_classes_names):
     if not rwx_fs_available_storage_classes_names:
         pytest.skip("No RWX FS storage class available on cluster!")
-
-
-@pytest.fixture(scope="module")
-def enabled_vm_live_update_features_featuregate(
-    admin_client,
-    hco_namespace,
-    hyperconverged_resource_scope_module,
-    kubevirt_feature_gates_scope_module,
-):
-    kubevirt_feature_gates_scope_module.append("VMLiveUpdateFeatures")
-    with append_feature_gate_to_hco(
-        feature_gate=kubevirt_feature_gates_scope_module,
-        resource=hyperconverged_resource_scope_module,
-        client=admin_client,
-        namespace=hco_namespace,
-    ):
-        yield
-
-
-@pytest.fixture(scope="module")
-def enabled_live_update_vm_rollout_strategy(
-    hyperconverged_resource_scope_module,
-):
-    with update_hco_annotations(
-        resource=hyperconverged_resource_scope_module,
-        path="vmRolloutStrategy",
-        value="LiveUpdate",
-        resource_list=[KubeVirt],
-    ):
-        yield

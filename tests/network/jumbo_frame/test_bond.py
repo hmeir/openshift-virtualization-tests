@@ -5,6 +5,7 @@ VM to VM connectivity over BOND with custom MTU (jumbo frame)
 from collections import OrderedDict
 
 import pytest
+from ocp_utilities.infra import cluster_resource
 
 from tests.network.utils import assert_no_ping
 from utilities.network import (
@@ -41,7 +42,7 @@ def jumbo_frame_bond1_worker_1(
     """
     Create BOND if setup support BOND
     """
-    with BondNodeNetworkConfigurationPolicy(
+    with cluster_resource(BondNodeNetworkConfigurationPolicy)(
         name=f"jumbo-frame-bond{next(index_number)}-nncp",
         bond_name=BOND_NAME,
         bond_ports=nodes_available_nics[worker_node1.name][-2:],
@@ -62,7 +63,7 @@ def jumbo_frame_bond1_worker_2(
     """
     Create BOND if setup support BOND
     """
-    with BondNodeNetworkConfigurationPolicy(
+    with cluster_resource(BondNodeNetworkConfigurationPolicy)(
         name=f"jumbo-frame-bond{next(index_number)}-nncp",
         bond_name=BOND_NAME,
         bond_ports=nodes_available_nics[worker_node2.name][-2:],
@@ -145,7 +146,7 @@ def bond_bridge_attached_vma(
     network_data_data = {"ethernets": {"eth1": {"addresses": ["10.200.1.1/24"]}}}
     cloud_init_data = cloud_init_network_data(data=network_data_data)
 
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
         body=fedora_vm_body(name=name),
@@ -173,7 +174,7 @@ def bond_bridge_attached_vmb(
     network_data_data = {"ethernets": {"eth1": {"addresses": ["10.200.1.2/24"]}}}
     cloud_init_data = cloud_init_network_data(data=network_data_data)
 
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
         body=fedora_vm_body(name=name),
@@ -217,7 +218,9 @@ class TestBondJumboFrame:
         ip_header = 20
         assert_ping_successful(
             src_vm=bond_bridge_attached_vma,
-            dst_ip=get_vmi_ip_v4_by_name(vm=running_bond_bridge_attached_vmb, name=br1bond_nad.name),
+            dst_ip=get_vmi_ip_v4_by_name(
+                vm=running_bond_bridge_attached_vmb, name=br1bond_nad.name
+            ),
             packet_size=br1bond_nad.mtu - ip_header - icmp_header,
         )
 
@@ -238,6 +241,8 @@ class TestBondJumboFrame:
         """
         assert_no_ping(
             src_vm=bond_bridge_attached_vma,
-            dst_ip=get_vmi_ip_v4_by_name(vm=running_bond_bridge_attached_vmb, name=br1bond_nad.name),
+            dst_ip=get_vmi_ip_v4_by_name(
+                vm=running_bond_bridge_attached_vmb, name=br1bond_nad.name
+            ),
             packet_size=br1bond_nad.mtu + 100,
         )

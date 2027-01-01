@@ -24,7 +24,9 @@ DISABLED_KUBEVIRT_FEATUREGATES_IN_SNO = ["LiveMigration", "SRIOVLiveMigration"]
 
 
 @pytest.fixture()
-def deleted_stanza_on_hco_cr(request, hyperconverged_resource_scope_function, admin_client, hco_namespace):
+def deleted_stanza_on_hco_cr(
+    request, hyperconverged_resource_scope_function, admin_client, hco_namespace
+):
     with ResourceEditorValidateHCOReconcile(
         patches={hyperconverged_resource_scope_function: request.param["rpatch"]},
         action="replace",
@@ -35,7 +37,9 @@ def deleted_stanza_on_hco_cr(request, hyperconverged_resource_scope_function, ad
 
 
 @pytest.fixture()
-def hco_cr_custom_values(hyperconverged_resource_scope_function, admin_client, hco_namespace):
+def hco_cr_custom_values(
+    hyperconverged_resource_scope_function, admin_client, hco_namespace
+):
     """
     This fixture updates HCO CR with custom values for spec.CertConfig, spec.liveMigrationConfig and
     spec.featureGates and cleans those up at the end.
@@ -84,13 +88,23 @@ def updated_cnao_cr(request, cnao_resource, admin_client, hco_namespace):
 
 
 @pytest.fixture()
-def updated_kv_with_feature_gates(request, admin_client, hco_namespace, kubevirt_resource):
+def updated_kv_with_feature_gates(
+    request, admin_client, hco_namespace, kubevirt_resource
+):
     kv_dict = kubevirt_resource.instance.to_dict()
-    fgs = kv_dict["spec"]["configuration"]["developerConfiguration"]["featureGates"].copy()
+    fgs = kv_dict["spec"]["configuration"]["developerConfiguration"][
+        "featureGates"
+    ].copy()
     fgs.extend(request.param)
 
     with ResourceEditorValidateHCOReconcile(
-        patches={kubevirt_resource: {"spec": {"configuration": {"developerConfiguration": {"featureGates": fgs}}}}},
+        patches={
+            kubevirt_resource: {
+                "spec": {
+                    "configuration": {"developerConfiguration": {"featureGates": fgs}}
+                }
+            }
+        },
         list_resource_reconcile=[KubeVirt],
         wait_for_reconcile_post_update=True,
     ):
@@ -98,12 +112,16 @@ def updated_kv_with_feature_gates(request, admin_client, hco_namespace, kubevirt
 
 
 @pytest.fixture()
-def updated_cdi_with_feature_gates(request, cdi_resource_scope_function, admin_client, hco_namespace):
+def updated_cdi_with_feature_gates(
+    request, cdi_resource_scope_function, admin_client, hco_namespace
+):
     cdi_dict = cdi_resource_scope_function.instance.to_dict()
     fgs = cdi_dict["spec"]["config"]["featureGates"].copy()
     fgs.extend(request.param)
     with ResourceEditorValidateHCOReconcile(
-        patches={cdi_resource_scope_function: {"spec": {"config": {"featureGates": fgs}}}},
+        patches={
+            cdi_resource_scope_function: {"spec": {"config": {"featureGates": fgs}}}
+        },
         list_resource_reconcile=[CDI],
         wait_for_reconcile_post_update=True,
     ):
@@ -118,12 +136,16 @@ def hco_with_non_default_feature_gates(
     hyperconverged_resource_scope_function,
 ):
     new_fgs = request.param["fgs"]
-    hco_fgs = hyperconverged_resource_scope_function.instance.to_dict()["spec"]["featureGates"]
+    hco_fgs = hyperconverged_resource_scope_function.instance.to_dict()["spec"][
+        "featureGates"
+    ]
 
     for fg in new_fgs:
         hco_fgs[fg] = True
     with ResourceEditorValidateHCOReconcile(
-        patches={hyperconverged_resource_scope_function: {"spec": {"featureGates": hco_fgs}}},
+        patches={
+            hyperconverged_resource_scope_function: {"spec": {"featureGates": hco_fgs}}
+        },
         list_resource_reconcile=[KubeVirt],
         wait_for_reconcile_post_update=True,
     ):
@@ -155,12 +177,15 @@ def reconciled_cr_post_hco_update(
         hco_related_objects=hco_status_related_objects_scope_function, resource=resource
     )
     assert start_resource_version is not None, (
-        f"For resource: {resource.name}, no resource version found " "from hco.status.relatedObject"
+        f"For resource: {resource.name}, no resource version found "
+        "from hco.status.relatedObject"
     )
     LOGGER.info(
         f"For resource: {resource.name}, kind: {resource.kind}, starting resource version: {start_resource_version}"
     )
-    wait_for_resource_version_update(resource=resource, pre_update_resource_version=start_resource_version)
+    wait_for_resource_version_update(
+        resource=resource, pre_update_resource_version=start_resource_version
+    )
     wait_for_hco_related_object_version_change(
         admin_client=admin_client,
         hco_namespace=hco_namespace,
@@ -183,10 +208,17 @@ def updated_resource_labels(ocp_resource_by_name):
         patches={
             ocp_resource_by_name: {
                 "metadata": {
-                    "labels": {VERSION_LABEL_KEY: None, "custom_label": ocp_resource_by_name.name},
+                    "labels": {
+                        VERSION_LABEL_KEY: None,
+                        "custom_label": ocp_resource_by_name.name,
+                    },
                 }
             }
         }
     ):
-        wait_for_cr_labels_change(expected_value=expected_labels, component=ocp_resource_by_name, timeout=TIMEOUT_1MIN)
+        wait_for_cr_labels_change(
+            expected_value=expected_labels,
+            component=ocp_resource_by_name,
+            timeout=TIMEOUT_1MIN,
+        )
         yield expected_labels

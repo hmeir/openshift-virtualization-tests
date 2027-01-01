@@ -7,6 +7,7 @@ import pytest
 from tests.network.utils import wait_for_address_on_iface
 from utilities.constants import LINUX_BRIDGE, NMSTATE_HANDLER
 from utilities.infra import (
+    cluster_resource,
     get_daemonset_by_name,
     get_node_pod,
     name_prefix,
@@ -28,14 +29,16 @@ def worker_nodes_management_iface_stats(nodes_active_nics, worker_node1, worker_
     """
     node_stats = {}
     for worker in worker_node1, worker_node2:
-        node_stats[worker.name] = {"iface_name": nodes_active_nics[worker.name]["occupied"][0]}
+        node_stats[worker.name] = {
+            "iface_name": nodes_active_nics[worker.name]["occupied"][0]
+        }
     return node_stats
 
 
 @pytest.fixture(scope="module")
 def nmstate_vma(schedulable_nodes, worker_node1, namespace, unprivileged_client):
     name = "vma"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
         node_selector=worker_node1.hostname,
@@ -49,7 +52,7 @@ def nmstate_vma(schedulable_nodes, worker_node1, namespace, unprivileged_client)
 @pytest.fixture(scope="module")
 def nmstate_vmb(schedulable_nodes, worker_node2, namespace, unprivileged_client):
     name = "vmb"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
         node_selector=worker_node2.hostname,
@@ -77,7 +80,9 @@ def bridge_on_management_ifaces_node1(
     workers_utility_pods,
 ):
     # Assuming for now all nodes have the same management interface name
-    management_iface = worker_nodes_management_iface_stats[worker_node1.name]["iface_name"]
+    management_iface = worker_nodes_management_iface_stats[worker_node1.name][
+        "iface_name"
+    ]
     worker_pod = get_node_pod(utility_pods=workers_utility_pods, node=worker_node1)
     with network_device(
         interface_type=LINUX_BRIDGE,
@@ -103,7 +108,9 @@ def bridge_on_management_ifaces_node2(
     worker_node2,
 ):
     # Assuming for now all nodes has the same management interface name
-    management_iface = worker_nodes_management_iface_stats[worker_node2.name]["iface_name"]
+    management_iface = worker_nodes_management_iface_stats[worker_node2.name][
+        "iface_name"
+    ]
     worker_pod = get_node_pod(utility_pods=workers_utility_pods, node=worker_node2)
     with network_device(
         interface_type=LINUX_BRIDGE,

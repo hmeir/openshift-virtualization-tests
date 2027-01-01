@@ -11,7 +11,7 @@ from utilities.constants import (
     TIMEOUT_5SEC,
     TIMEOUT_10MIN,
 )
-from utilities.data_collector import collect_alerts_data
+from utilities.data_collector import collect_alerts_data, collect_cnv_information
 
 LOGGER = logging.getLogger(__name__)
 
@@ -30,6 +30,7 @@ def wait_for_alert(prometheus, alert):
                 return sample
     except TimeoutExpiredError:
         LOGGER.error(f"Failed to get successful alert {alert}. Current data: {sample}")
+        collect_cnv_information(get_crds=False)
         collect_alerts_data()
         raise
 
@@ -46,14 +47,16 @@ def validate_alert_cnv_labels(
             LOGGER.info(f"Checking label {label} value is: {alert_labels[label]}")
             alert_label_value = alert_labels[label]
             if alert_label_value != labels[label]:
-                LOGGER.error(f"Expected {label} value : {labels[label]}, actual {label} value: {alert_label_value}")
+                LOGGER.error(
+                    f"Expected {label} value : {labels[label]}, actual {label} value: {alert_label_value}"
+                )
                 mismatch_alerts.append(alert)
     assert not mismatch_alerts, f"Following alerts has missing CNV labels or mismatch in alert label: {mismatch_alerts}"
 
 
-def wait_for_firing_alert_clean_up(prometheus, alert_name, timeout=TIMEOUT_5MIN):
+def wait_for_firing_alert_clean_up(prometheus, alert_name):
     samples = TimeoutSampler(
-        wait_timeout=timeout,
+        wait_timeout=TIMEOUT_5MIN,
         sleep=TIMEOUT_5SEC,
         func=prometheus.get_firing_alerts,
         alert_name=alert_name,
@@ -63,7 +66,9 @@ def wait_for_firing_alert_clean_up(prometheus, alert_name, timeout=TIMEOUT_5MIN)
             if not sample:
                 return
     except TimeoutExpiredError:
-        LOGGER.error(f"Alert: {alert_name} did not get clear in {timeout} seconds.")
+        LOGGER.error(
+            f"Alert: {alert_name} did not get clear in {TIMEOUT_5MIN} seconds."
+        )
         raise
 
 
@@ -82,8 +87,12 @@ def validate_alerts(
             state=alert_dict.get("state", state),
         )
     except TimeoutExpiredError:
-        LOGGER.warning(f"Alert {alert_name} not found in firing state. Looking for it in different state.")
-        alerts_not_firing = prometheus.get_all_alerts_by_alert_name(alert_name=alert_name)
+        LOGGER.warning(
+            f"Alert {alert_name} not found in firing state. Looking for it in different state."
+        )
+        alerts_not_firing = prometheus.get_all_alerts_by_alert_name(
+            alert_name=alert_name
+        )
         LOGGER.info(f"Alert: {alerts_not_firing}")
         if alerts_not_firing:
             alerts = alerts_not_firing
@@ -91,6 +100,7 @@ def validate_alerts(
                 f"Alert: {alert_name}, is not fired after {timeout}, but it is found in other state {alerts_not_firing}"
             )
         else:
+            collect_cnv_information()
             collect_alerts_data()
             raise
     try:
@@ -105,6 +115,7 @@ def validate_alerts(
             )
 
     except TimeoutExpiredError:
+        collect_cnv_information()
         collect_alerts_data()
         raise
 
@@ -121,7 +132,9 @@ def wait_for_operator_health_metrics_value(
         metrics_name=KUBEVIRT_HYPERCONVERGED_OPERATOR_HEALTH_STATUS,
     )
     operator_health_metrics_value = OPERATOR_HEALTH_IMPACT_VALUES[health_impact_value]
-    LOGGER.info(f"Based on operator label, expected health metrics value: {operator_health_metrics_value}")
+    LOGGER.info(
+        f"Based on operator label, expected health metrics value: {operator_health_metrics_value}"
+    )
     sample = None
     system_metrics_value = None
     try:
@@ -129,9 +142,12 @@ def wait_for_operator_health_metrics_value(
             system_metrics_value = get_metrics_value(
                 prometheus=prometheus, metrics_name="kubevirt_hco_system_health_status"
             )
-            expected_heath_impact = max(system_metrics_value, operator_health_metrics_value)
+            expected_heath_impact = max(
+                system_metrics_value, operator_health_metrics_value
+            )
             LOGGER.info(
-                f"System metrics value: {system_metrics_value}, " f"expected health impact: {expected_heath_impact}"
+                f"System metrics value: {system_metrics_value}, "
+                f"expected health impact: {expected_heath_impact}"
             )
             if str(sample) == str(expected_heath_impact):
                 return True
@@ -141,7 +157,10 @@ def wait_for_operator_health_metrics_value(
         LOGGER.info(f"All firing alerts:{alerts}")
         alerts_with_higher_health_impact = []
         for health_impact_number in alerts:
-            if health_impact_number > operator_health_metrics_value and alerts[health_impact_number]:
+            if (
+                health_impact_number > operator_health_metrics_value
+                and alerts[health_impact_number]
+            ):
                 alerts_with_higher_health_impact.extend(alerts[health_impact_number])
 
         if alerts_with_higher_health_impact:
@@ -159,7 +178,9 @@ def get_all_firing_alerts(prometheus):
     firing_alerts = {}
     for alert in alerts:
         if alert["state"] == "firing":
-            health_value = OPERATOR_HEALTH_IMPACT_VALUES[alert["labels"].get("operator_health_impact", "none")]
+            health_value = OPERATOR_HEALTH_IMPACT_VALUES[
+                alert["labels"].get("operator_health_impact", "none")
+            ]
             if health_value not in firing_alerts:
                 firing_alerts[health_value] = []
             firing_alerts[health_value].append(alert["labels"]["alertname"])
@@ -167,15 +188,16 @@ def get_all_firing_alerts(prometheus):
 
 
 def get_metrics_value(prometheus, metrics_name):
-    metric_results = prometheus.query(query=metrics_name)["data"]["result"]
-    if metric_results:
-        metric_values_list = [value for metric_val in metric_results for value in metric_val.get("value")]
-        return metric_values_list[1]
-    LOGGER.warning(f"For Query {metrics_name}, empty results found.")
-    return 0
+    metric_results = prometheus.query_sampler(query=metrics_name)
+    metric_values_list = [
+        value for metric_val in metric_results for value in metric_val.get("value")
+    ]
+    return metric_values_list[1]
 
 
-def wait_for_gauge_metrics_value(prometheus, query, expected_value, timeout=TIMEOUT_5MIN):
+def wait_for_gauge_metrics_value(
+    prometheus, query, expected_value, timeout=TIMEOUT_5MIN
+):
     samples = TimeoutSampler(
         wait_timeout=timeout,
         sleep=TIMEOUT_5SEC,
@@ -188,8 +210,14 @@ def wait_for_gauge_metrics_value(prometheus, query, expected_value, timeout=TIME
         for sample in samples:
             if sample:
                 result = sample["data"]["result"]
-                if result and result[0]["value"] and str(result[0]["value"][1]) == expected_value:
+                if (
+                    result
+                    and result[0]["value"]
+                    and str(result[0]["value"][1]) == expected_value
+                ):
                     return
     except TimeoutExpiredError:
-        LOGGER.error(f"Query: {query} did not return expected result {expected_value}, actual result: {sample}")
+        LOGGER.error(
+            f"Query: {query} did not return expected result {expected_value}, actual result: {sample}"
+        )
         raise

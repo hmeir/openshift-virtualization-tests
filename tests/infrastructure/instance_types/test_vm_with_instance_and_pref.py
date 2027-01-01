@@ -1,8 +1,12 @@
 import pytest
 from ocp_resources.controller_revision import ControllerRevision
 from ocp_resources.resource import ResourceEditor
+from ocp_utilities.infra import cluster_resource
 
-from utilities.constants import Images
+from tests.infrastructure.instance_types.constants import (
+    UPDATED_MEMORY_2Gi,
+    UPDATED_MEMORY_3Gi,
+)
 from utilities.virt import running_vm
 
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno, pytest.mark.gating]
@@ -24,8 +28,10 @@ def rhel_vm_spec(rhel_vm_with_instance_type_and_preference):
 
 
 @pytest.fixture()
-def instance_controller_revision(rhel_vm_with_instance_type_and_preference, rhel_vm_spec):
-    return ControllerRevision(
+def instance_controller_revision(
+    rhel_vm_with_instance_type_and_preference, rhel_vm_spec
+):
+    return cluster_resource(ControllerRevision)(
         name=rhel_vm_spec.instancetype.revisionName,
         namespace=rhel_vm_with_instance_type_and_preference.namespace,
     )
@@ -33,7 +39,7 @@ def instance_controller_revision(rhel_vm_with_instance_type_and_preference, rhel
 
 @pytest.fixture()
 def pref_controller_revision(rhel_vm_with_instance_type_and_preference, rhel_vm_spec):
-    return ControllerRevision(
+    return cluster_resource(ControllerRevision)(
         name=rhel_vm_spec.preference.revisionName,
         namespace=rhel_vm_with_instance_type_and_preference.namespace,
     )
@@ -68,7 +74,11 @@ def old_revision_name(
 @pytest.fixture()
 def deleted_revision_name_restart_vm(rhel_vm_with_instance_type_and_preference):
     ResourceEditor(
-        patches={rhel_vm_with_instance_type_and_preference: {"spec": {"instancetype": {"revisionName": ""}}}}
+        patches={
+            rhel_vm_with_instance_type_and_preference: {
+                "spec": {"instancetype": {"revisionName": ""}}
+            }
+        }
     ).update()
     rhel_vm_with_instance_type_and_preference.restart(wait=True)
 
@@ -102,7 +112,7 @@ def validate_revision_name_update(vm_for_test, old_revision_name, updated_memory
             {
                 "name": "basic",
                 "preferred_cpu_topology_value": 1,
-                "memory_requests": Images.Rhel.DEFAULT_MEMORY_SIZE,
+                "memory_requests": "1.5Gi",
             },
             {
                 "name": "basic-vm-preference",
@@ -117,7 +127,9 @@ def validate_revision_name_update(vm_for_test, old_revision_name, updated_memory
 class TestVmWithInstanceTypeAndPref:
     @pytest.mark.dependency(name="start_vm_with_instance_type_and_preference")
     @pytest.mark.polarion("CNV-9087")
-    def test_start_vm_with_instance_type_and_preference(self, rhel_vm_with_instance_type_and_preference):
+    def test_start_vm_with_instance_type_and_preference(
+        self, rhel_vm_with_instance_type_and_preference
+    ):
         running_vm(vm=rhel_vm_with_instance_type_and_preference)
 
     @pytest.mark.dependency(depends=["start_vm_with_instance_type_and_preference"])
@@ -129,15 +141,29 @@ class TestVmWithInstanceTypeAndPref:
         pref_controller_revision,
     ):
         vm_name = rhel_vm_with_instance_type_and_preference.name
-        assert instance_controller_revision.exists, "instance type controller revision was not created"
-        assert pref_controller_revision.exists, "preference controller revision was not created"
-        assert instance_controller_revision.instance["metadata"]["ownerReferences"][0]["name"] == vm_name
-        assert pref_controller_revision.instance["metadata"]["ownerReferences"][0]["name"] == vm_name
+        assert (
+            instance_controller_revision.exists
+        ), "instance type controller revision was not created"
+        assert (
+            pref_controller_revision.exists
+        ), "preference controller revision was not created"
+        assert (
+            instance_controller_revision.instance["metadata"]["ownerReferences"][0][
+                "name"
+            ]
+            == vm_name
+        )
+        assert (
+            pref_controller_revision.instance["metadata"]["ownerReferences"][0]["name"]
+            == vm_name
+        )
 
     @pytest.mark.dependency(depends=["start_vm_with_instance_type_and_preference"])
     @pytest.mark.polarion("CNV-9821")
     def test_validate_clock_values(self, rhel_vm_with_instance_type_and_preference):
-        clock_dict = rhel_vm_with_instance_type_and_preference.vmi.instance.to_dict()["spec"]["domain"]["clock"]
+        clock_dict = rhel_vm_with_instance_type_and_preference.vmi.instance.to_dict()[
+            "spec"
+        ]["domain"]["clock"]
         vmi_clock_values = [
             clock_dict["timezone"],
             clock_dict["utc"]["offsetSeconds"],
@@ -153,7 +179,7 @@ class TestVmWithInstanceTypeAndPref:
         "updated_memory",
         [
             pytest.param(
-                {"updated_memory": "2Gi"},
+                {"updated_memory": UPDATED_MEMORY_2Gi},
                 marks=pytest.mark.polarion("CNV-9898"),
             )
         ],
@@ -178,7 +204,7 @@ class TestVmWithInstanceTypeAndPref:
         "updated_memory",
         [
             pytest.param(
-                {"updated_memory": "3Gi"},
+                {"updated_memory": UPDATED_MEMORY_3Gi},
                 marks=pytest.mark.polarion("CNV-9911"),
             )
         ],

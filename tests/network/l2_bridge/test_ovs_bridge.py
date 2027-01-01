@@ -1,6 +1,7 @@
 from collections import OrderedDict
 
 import pytest
+from ocp_utilities.infra import cluster_resource
 
 from tests.network.constants import BRCNV
 from tests.network.utils import vm_for_brcnv_tests
@@ -106,7 +107,7 @@ def vma_with_ovs_based_l2(
     }
     cloud_init_data = compose_cloud_init_data_dict(network_data=network_data)
 
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=vm_name,
         body=fedora_vm_body(name=vm_name),
@@ -143,7 +144,7 @@ def vmb_with_ovs_based_l2(
     }
     cloud_init_data = compose_cloud_init_data_dict(network_data=network_data)
 
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=vm_name,
         body=fedora_vm_body(name=vm_name),
@@ -182,7 +183,9 @@ def test_vlan_1_over_bridge_with_primary_and_secondary_ifaces(
 ):
     assert_ping_successful(
         src_vm=brcnv_vmb_with_vlan_1,
-        dst_ip=get_vmi_ip_v4_by_name(vm=brcnv_vmc_with_vlans_1_2, name=brcnv_ovs_nad_vlan_1.name),
+        dst_ip=get_vmi_ip_v4_by_name(
+            vm=brcnv_vmc_with_vlans_1_2, name=brcnv_ovs_nad_vlan_1.name
+        ),
     )
 
 
@@ -195,7 +198,9 @@ def test_cnv_bridge_vlan_1_connectivity_same_node(
 ):
     assert_ping_successful(
         src_vm=brcnv_vma_with_vlan_1,
-        dst_ip=get_vmi_ip_v4_by_name(vm=brcnv_vmb_with_vlan_1, name=brcnv_ovs_nad_vlan_1.name),
+        dst_ip=get_vmi_ip_v4_by_name(
+            vm=brcnv_vmb_with_vlan_1, name=brcnv_ovs_nad_vlan_1.name
+        ),
     )
 
 
@@ -210,7 +215,9 @@ class TestBRCNVSeperateNodes:
     ):
         assert_ping_successful(
             src_vm=brcnv_vma_with_vlan_1,
-            dst_ip=get_vmi_ip_v4_by_name(vm=brcnv_vmc_with_vlans_1_2, name=brcnv_ovs_nad_vlan_1.name),
+            dst_ip=get_vmi_ip_v4_by_name(
+                vm=brcnv_vmc_with_vlans_1_2, name=brcnv_ovs_nad_vlan_1.name
+            ),
         )
 
     @pytest.mark.polarion("CNV-8603")
@@ -223,5 +230,7 @@ class TestBRCNVSeperateNodes:
         with pytest.raises(AssertionError):
             assert_ping_successful(
                 src_vm=brcnv_vma_with_vlan_1,
-                dst_ip=get_vmi_ip_v4_by_name(vm=brcnv_vmc_with_vlans_1_2, name=brcnv_ovs_nad_vlan_2.name),
+                dst_ip=get_vmi_ip_v4_by_name(
+                    vm=brcnv_vmc_with_vlans_1_2, name=brcnv_ovs_nad_vlan_2.name
+                ),
             )

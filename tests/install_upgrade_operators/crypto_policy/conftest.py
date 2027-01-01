@@ -8,6 +8,7 @@ from ocp_resources.kubevirt import KubeVirt
 from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.service import Service
 from ocp_resources.ssp import SSP
+from ocp_utilities.infra import cluster_resource
 
 from tests.install_upgrade_operators.constants import (
     KEY_NAME_STR,
@@ -72,15 +73,19 @@ def resource_crypto_policy_settings(request):
 
 @pytest.fixture(scope="module")
 def api_server(admin_client):
-    api_server = APIServer(client=admin_client, name=CLUSTER)
+    api_server = cluster_resource(APIServer)(client=admin_client, name=CLUSTER)
     if api_server.exists:
         return api_server
     raise ResourceNotFoundError(f"{api_server.kind}: {CLUSTER} not found.")
 
 
 @pytest.fixture()
-def updated_api_server_crypto_policy(admin_client, hco_namespace, cnv_crypto_policy_matrix__function__, api_server):
-    tls_security_spec = CRYPTO_POLICY_SPEC_DICT.get(cnv_crypto_policy_matrix__function__)
+def updated_api_server_crypto_policy(
+    admin_client, hco_namespace, cnv_crypto_policy_matrix__function__, api_server
+):
+    tls_security_spec = CRYPTO_POLICY_SPEC_DICT.get(
+        cnv_crypto_policy_matrix__function__
+    )
     assert tls_security_spec, f"{cnv_crypto_policy_matrix__function__} needs to be added to {CRYPTO_POLICY_SPEC_DICT}"
     with update_apiserver_crypto_policy(
         admin_client=admin_client,
@@ -105,8 +110,12 @@ def services_to_check_connectivity(hco_namespace):
     ]
     LOGGER.info(f"Services for connectivity check : {services_name_list}")
     for service_name in services_name_list:
-        service = Service(name=service_name, namespace=hco_namespace.name)
-        services_list.append(service) if service.exists else missing_services.append(service_name)
+        service = cluster_resource(Service)(
+            name=service_name, namespace=hco_namespace.name
+        )
+        services_list.append(service) if service.exists else missing_services.append(
+            service_name
+        )
 
     if missing_services:
         raise MissingResourceException(f"Services: {missing_services}.")

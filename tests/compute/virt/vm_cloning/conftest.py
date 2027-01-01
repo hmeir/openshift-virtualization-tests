@@ -1,4 +1,5 @@
 import pytest
+from ocp_utilities.infra import cluster_resource
 
 from utilities.virt import VirtualMachineForCloning, fedora_vm_body, running_vm
 
@@ -6,7 +7,7 @@ from utilities.virt import VirtualMachineForCloning, fedora_vm_body, running_vm
 @pytest.fixture(scope="class")
 def fedora_vm_for_cloning(request, namespace, cpu_for_migration):
     name = request.param["vm_name"]
-    with VirtualMachineForCloning(
+    with cluster_resource(VirtualMachineForCloning)(
         name=name,
         namespace=namespace.name,
         body=fedora_vm_body(name=name),

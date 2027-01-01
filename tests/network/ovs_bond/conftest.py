@@ -3,7 +3,7 @@ import logging
 import pytest
 from ocp_utilities.exceptions import CommandExecFailed
 
-from utilities.infra import ExecCommandOnPod
+from utilities.infra import ExecCommandOnPod, cluster_resource
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 LOGGER = logging.getLogger(__name__)
@@ -12,7 +12,7 @@ LOGGER = logging.getLogger(__name__)
 @pytest.fixture(scope="module")
 def ovs_bond_vma(schedulable_nodes, namespace, unprivileged_client, node_with_bond):
     name = "vma"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
         node_selector=node_with_bond,
@@ -26,10 +26,12 @@ def ovs_bond_vma(schedulable_nodes, namespace, unprivileged_client, node_with_bo
 @pytest.fixture(scope="module")
 def ovs_bond_vmb(schedulable_nodes, namespace, unprivileged_client, node_with_bond):
     name = "vmb"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
-        node_selector=next(filter(lambda node: node.name != node_with_bond, schedulable_nodes)).hostname,
+        node_selector=next(
+            filter(lambda node: node.name != node_with_bond, schedulable_nodes)
+        ).hostname,
         client=unprivileged_client,
         body=fedora_vm_body(name=name),
     ) as vm:
@@ -66,7 +68,9 @@ def bond_and_privileged_pod(workers_utility_pods):
         try:
             # TODO: use rrmngmnt to get info from nmcli
             all_connections = _all_connection(pod_exec=pod_exec)
-            bond = get_interface_by_attribute(all_connections=all_connections[0], att="ovs-port.bond-mode:balance-slb")
+            bond = get_interface_by_attribute(
+                all_connections=all_connections[0], att="ovs-port.bond-mode:balance-slb"
+            )
 
             if bond:
                 return bond, pod
@@ -100,9 +104,13 @@ def bond_port(workers_utility_pods, privileged_pod, bond, node_with_bond):
     all_connections = _all_connection(pod_exec=pod_exec)
 
     bond_string = f"connection.master:{bond}"
-    bond_port = get_interface_by_attribute(all_connections=all_connections, att=bond_string)
+    bond_port = get_interface_by_attribute(
+        all_connections=all_connections, att=bond_string
+    )
 
-    assert bond_port is not None, f"OVS Bond {bond} on node {node_with_bond} has no ports"
+    assert (
+        bond_port is not None
+    ), f"OVS Bond {bond} on node {node_with_bond} has no ports"
     return bond_port
 
 

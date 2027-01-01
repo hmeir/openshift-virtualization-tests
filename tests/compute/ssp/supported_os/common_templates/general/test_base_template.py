@@ -27,7 +27,6 @@ LINUX_WORKLOADS_LIST = list(jsons.dump(Template.Workload).values())
 # SAP HANA templates are no more part of base templates
 LINUX_WORKLOADS_LIST.remove(Template.Workload.SAPHANA)
 LINUX_FLAVORS_LIST = list(jsons.dump(Template.Flavor).values())
-FEDORA_FLAVORS_LIST = [Template.Flavor.SMALL, Template.Flavor.MEDIUM, Template.Flavor.LARGE]
 WINDOWS_FLAVOR_LIST = [Template.Flavor.MEDIUM, Template.Flavor.LARGE]
 WINDOWS2K_WORKLOAD_LIST = [Template.Workload.SERVER, Template.Workload.HIGHPERFORMANCE]
 WINDOWS_FOR_DESKTOP_WORKLOAD_LIST = [
@@ -61,7 +60,11 @@ def get_rhel_templates_list():
 
 
 def get_fedora_templates_list():
-    return [f"fedora-{workload}-{flavor}" for flavor in FEDORA_FLAVORS_LIST for workload in LINUX_WORKLOADS_LIST]
+    return [
+        f"fedora-{workload}-{flavor}"
+        for flavor in LINUX_FLAVORS_LIST
+        for workload in LINUX_WORKLOADS_LIST
+    ]
 
 
 def get_windows_templates_list():
@@ -79,15 +82,26 @@ def get_windows_templates_list():
     windows_workload_list = []
     for release in windows_os_list:
         if release in windows_for_desktop_names_list:
-            windows_workload_list.extend([f"{release}-{workload}" for workload in WINDOWS_FOR_DESKTOP_WORKLOAD_LIST])
+            windows_workload_list.extend(
+                [
+                    f"{release}-{workload}"
+                    for workload in WINDOWS_FOR_DESKTOP_WORKLOAD_LIST
+                ]
+            )
         else:
-            windows_workload_list.extend([f"{release}-{workload}" for workload in WINDOWS2K_WORKLOAD_LIST])
+            windows_workload_list.extend(
+                [f"{release}-{workload}" for workload in WINDOWS2K_WORKLOAD_LIST]
+            )
 
-    return [f"{release}-{flavor}" for release in windows_workload_list for flavor in WINDOWS_FLAVOR_LIST]
+    return [
+        f"{release}-{flavor}"
+        for release in windows_workload_list
+        for flavor in WINDOWS_FLAVOR_LIST
+    ]
 
 
 def get_centos_templates_list():
-    centos_releases_list = ["-stream9"]
+    centos_releases_list = ["7", "-stream8", "-stream9"]
     return [
         f"centos{release}-{workload}-{flavor}"
         for release in centos_releases_list
@@ -102,7 +116,10 @@ def os_base_templates(request, base_templates):
     os_templates = [
         template
         for template in base_templates
-        if any(label.startswith(f"{Template.Labels.OS}/{os_name}") for label in template.labels.keys())
+        if any(
+            label.startswith(f"{Template.Labels.OS}/{os_name}")
+            for label in template.labels.keys()
+        )
     ]
     assert os_templates, f"No {os_name} templates found"
     return os_templates
@@ -146,7 +163,9 @@ def verify_annotations_match(obj_annotations, expected):
 
 @pytest.mark.gating
 @pytest.mark.polarion("CNV-1069")
-def test_base_templates_annotations(skip_not_openshift, base_templates, common_templates_expected_list):
+def test_base_templates_annotations(
+    skip_not_openshift, base_templates, common_templates_expected_list
+):
     """
     Check all CNV templates exists, by label: template.kubevirt.io/type=base
     """
@@ -219,7 +238,9 @@ def test_validate_rhel_min_max_memory(
     Validate CNV RHEL templates for minimum and maximum memory, against osinfo db files.
     """
 
-    osinfo_file_path = os.path.join(f"{downloaded_latest_libosinfo_db}/os/redhat.com/{osinfo_filename}.xml")
+    osinfo_file_path = os.path.join(
+        f"{downloaded_latest_libosinfo_db}/os/redhat.com/{osinfo_filename}.xml"
+    )
     # libosinfo "all" architecture does not include maximum values
     resources_arch = "all" if memory_test == "minimum" else "x86_64"
 
@@ -242,6 +263,13 @@ def test_validate_rhel_min_max_memory(
     ("osinfo_filename", "os_template", "memory_test"),
     [
         pytest.param(
+            "win-2k12r2",
+            "windows2k12r2",
+            "minimum",
+            marks=pytest.mark.polarion("CNV-3624"),
+            id="test_win2kr2_minimum_memory",
+        ),
+        pytest.param(
             "win-2k16",
             "windows2k16",
             "minimum",
@@ -261,6 +289,13 @@ def test_validate_rhel_min_max_memory(
             "minimum",
             marks=pytest.mark.polarion("CNV-3627"),
             id="test_win10_minimum_memory",
+        ),
+        pytest.param(
+            "win-2k12r2",
+            "windows2k12r2",
+            "maximum",
+            marks=pytest.mark.polarion("CNV-3628"),
+            id="test_win2k12r2_maximum_memory",
         ),
         pytest.param(
             "win-2k16",
@@ -297,7 +332,9 @@ def test_validate_windows_min_max_memory(
     Validate CNV Windows templates for minimum and maximum memory, against osinfo db files.
     """
 
-    osinfo_file_path = os.path.join(f"{downloaded_latest_libosinfo_db}/os/microsoft.com/{osinfo_filename}.xml")
+    osinfo_file_path = os.path.join(
+        f"{downloaded_latest_libosinfo_db}/os/microsoft.com/{osinfo_filename}.xml"
+    )
     osinfo_memory_value = utils.fetch_osinfo_memory(
         osinfo_file_path=osinfo_file_path,
         memory_test=memory_test,
@@ -313,6 +350,21 @@ def test_validate_windows_min_max_memory(
     )
 
 
+@pytest.mark.polarion("CNV-4420")
+def test_common_templates_machine_type(
+    machine_type_from_kubevirt_config, base_templates
+):
+    """Verify that machine type in templates match the value in kubevirt-config cm"""
+    unmatched_templates = [
+        template.name
+        for template in base_templates
+        if template.instance.objects[0].spec.template.spec.domain.machine.type
+        != machine_type_from_kubevirt_config
+    ]
+
+    assert not unmatched_templates, f"Templates with machine-type that do not match kubevirt cm: {unmatched_templates}"
+
+
 @pytest.mark.polarion("CNV-5002")
 def test_common_templates_golden_images_params(base_templates):
     unmatched_templates = {}
@@ -325,7 +377,9 @@ def test_common_templates_golden_images_params(base_templates):
             if gi_params["name"] in [DATA_SOURCE_NAME, DATA_SOURCE_NAMESPACE]
         ]
         if not len(golden_images_params) == 2:
-            unmatched_templates.update({template.name: "Missing golden images parameters"})
+            unmatched_templates.update(
+                {template.name: "Missing golden images parameters"}
+            )
         for gi_params in golden_images_params:
             # DATA_SOURCE_NAME contains either:
             # fedora OS ("fedora")
@@ -333,16 +387,23 @@ def test_common_templates_golden_images_params(base_templates):
             # Windows relevant OS (e.g win2k19)
             if (
                 gi_params["name"] == DATA_SOURCE_NAME
-                and re.match(r"^([a-z]+).*", template.name).group(1)[:3] not in gi_params["value"]
+                and re.match(r"^([a-z]+).*", template.name).group(1)[:3]
+                not in gi_params["value"]
             ):
-                unmatched_templates.update({template.name: f"{DATA_SOURCE_NAME} wrong value {gi_params['value']}"})
+                unmatched_templates.update(
+                    {
+                        template.name: f"{DATA_SOURCE_NAME} wrong value {gi_params['value']}"
+                    }
+                )
             if (
                 gi_params["name"] == DATA_SOURCE_NAMESPACE
                 and gi_params["value"] != py_config["golden_images_namespace"]
             ):
-                unmatched_templates.update({
-                    template.name: f"{DATA_SOURCE_NAMESPACE} wrong namespace {gi_params['value']}"
-                })
+                unmatched_templates.update(
+                    {
+                        template.name: f"{DATA_SOURCE_NAMESPACE} wrong namespace {gi_params['value']}"
+                    }
+                )
     assert not unmatched_templates, f"The following templates fail on golden images verification: {unmatched_templates}"
 
 
@@ -352,15 +413,18 @@ def test_provide_support_annotations(base_templates, templates_provider_support_
 
     unmatched_annotations = {}
     for template in base_templates:
-        template_annotations_dict = template.instance.to_dict()["metadata"]["annotations"]
+        template_annotations_dict = template.instance.to_dict()["metadata"][
+            "annotations"
+        ]
         template_os_name = re.search(r"([a-z]+).*", template.name).group(1)
         for key, value in templates_provider_support_dict[template_os_name].items():
             annotation = template_annotations_dict.get(key)
             if annotation != value:
                 unmatched_annotations[template.name] = {key: annotation}
-    assert (
-        not unmatched_annotations
-    ), f"The following templates annotations fail on provider and support verification: {unmatched_annotations}"
+    assert not unmatched_annotations, (
+        "The following templates annotations fail on provider and support"
+        f" verification: {unmatched_annotations}"
+    )
 
 
 @pytest.mark.polarion("CNV-6874")
@@ -385,7 +449,9 @@ def test_vm_annotations_in_template(base_templates):
             if not (
                 (
                     annotation_name == Template.VMAnnotations.OS
-                    and [True for label in template_labels.keys() if label_name in label]
+                    and [
+                        True for label in template_labels.keys() if label_name in label
+                    ]
                 )
                 or template_labels.get(label_name)
             ):
@@ -394,7 +460,9 @@ def test_vm_annotations_in_template(base_templates):
 
     unmatched_templates = {}
     for template in base_templates:
-        vm_object_annotations = template.instance.objects[0].spec.template.metadata.annotations
+        vm_object_annotations = template.instance.objects[
+            0
+        ].spec.template.metadata.annotations
         template_labels = template.instance.metadata.labels
 
         if not (
@@ -402,14 +470,18 @@ def test_vm_annotations_in_template(base_templates):
                 obj_annotations=vm_object_annotations.keys(),
                 expected=VM_EXPECTED_ANNOTATION_KEYS,
             )
-            and _verify_labels_annotations_match(vm_annotations=vm_object_annotations, template_labels=template_labels)
+            and _verify_labels_annotations_match(
+                vm_annotations=vm_object_annotations, template_labels=template_labels
+            )
         ):
             unmatched_templates[template.name] = {
                 "annotations": vm_object_annotations,
                 "labels": template_labels,
             }
 
-    assert not unmatched_templates, f"Some templates do not have the right VM annotations:\n{unmatched_templates}."
+    assert (
+        not unmatched_templates
+    ), f"Some templates do not have the right VM annotations:\n{unmatched_templates}."
 
 
 @pytest.mark.parametrize(
@@ -437,7 +509,9 @@ def test_vmi_annotations(data_volume_scope_function, vm_from_template_with_exist
     """Verify that VM annotations are copied to the VMI object.
     For this test the underlying OS is not important; using Cirros to reduce runtime.
     """
-    vm_annotations = vm_from_template_with_existing_dv.instance.spec.template.metadata.annotations
+    vm_annotations = (
+        vm_from_template_with_existing_dv.instance.spec.template.metadata.annotations
+    )
     # Use only relevant os/flavor/workload annotations
     vmi_annotations = {
         annotation: value
@@ -449,9 +523,12 @@ def test_vmi_annotations(data_volume_scope_function, vm_from_template_with_exist
         obj_annotations=vmi_annotations.keys(), expected=VM_EXPECTED_ANNOTATION_KEYS
     ), f"Unexpected VMI annotations: {vmi_annotations}, expected: {VM_EXPECTED_ANNOTATION_KEYS}"
 
-    assert all([
-        vmi_ann_value == vm_annotations[vmi_ann_name] for vmi_ann_name, vmi_ann_value in vmi_annotations.items()
-    ]), f"vmi annotations {vmi_annotations} do no match vm annotations {vm_annotations}"
+    assert all(
+        [
+            vmi_ann_value == vm_annotations[vmi_ann_name]
+            for vmi_ann_name, vmi_ann_value in vmi_annotations.items()
+        ]
+    ), f"vmi annotations {vmi_annotations} do no match vm annotations {vm_annotations}"
 
 
 @pytest.mark.parametrize(
@@ -467,9 +544,15 @@ def test_vmi_annotations(data_volume_scope_function, vm_from_template_with_exist
 def test_hyperv_features_exist_in_windows_templates(os_base_templates):
     templates_with_wrong_hyperv_labels = {}
     for template in os_base_templates:
-        template_hyperv_features = template.instance.objects[0].spec.template.spec.domain.features.get("hyperv")
-        if sorted(list(template_hyperv_features.keys())) != sorted(HYPERV_FEATURES_LABELS_VM_YAML):
-            templates_with_wrong_hyperv_labels[template.name] = list(template_hyperv_features.keys())
+        template_hyperv_features = template.instance.objects[
+            0
+        ].spec.template.spec.domain.features.get("hyperv")
+        if sorted(list(template_hyperv_features.keys())) != sorted(
+            HYPERV_FEATURES_LABELS_VM_YAML
+        ):
+            templates_with_wrong_hyperv_labels[template.name] = list(
+                template_hyperv_features.keys()
+            )
     assert not templates_with_wrong_hyperv_labels, (
         f"Windows templates are missing hyperV labels.\n"
         f"Expected Hyper-V features: {HYPERV_FEATURES_LABELS_VM_YAML}\n"

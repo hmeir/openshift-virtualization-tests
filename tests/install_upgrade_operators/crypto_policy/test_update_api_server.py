@@ -32,7 +32,9 @@ def test_update_api_server(
     fips_enabled_cluster,
     services_to_check_connectivity,
 ):
-    LOGGER.info(f"Validating crypto policy {cnv_crypto_policy_matrix__function__} settings on APIServer.")
+    LOGGER.info(
+        f"Validating crypto policy {cnv_crypto_policy_matrix__function__} settings on APIServer."
+    )
     assert_crypto_policy_propagated_to_components(
         crypto_policy=cnv_crypto_policy_matrix__function__,
         resources_dict=resources_dict,
@@ -45,7 +47,10 @@ def test_update_api_server(
     )
 
     # Old profile works only on non-FIPS cluster
-    if not fips_enabled_cluster or cnv_crypto_policy_matrix__function__ != TLS_OLD_POLICY:
+    if (
+        not fips_enabled_cluster
+        or cnv_crypto_policy_matrix__function__ != TLS_OLD_POLICY
+    ):
         assert_tls_version_connection(
             utility_pods=workers_utility_pods,
             node=workers[0],

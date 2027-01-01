@@ -10,7 +10,10 @@ from tests.install_upgrade_operators.utils import (
     get_function_name,
     get_network_addon_config,
 )
-from utilities.constants import TIMEOUT_3MIN, TIMEOUT_5SEC
+from utilities.constants import (
+    TIMEOUT_3MIN,
+    TIMEOUT_5SEC,
+)
 from utilities.hco import get_hco_spec
 from utilities.infra import get_hyperconverged_resource
 from utilities.storage import get_hyperconverged_cdi
@@ -50,34 +53,53 @@ def verify_specs(
 ):
     verify_spec(
         expected_spec=hco_spec,
-        get_spec_func=lambda: get_hco_spec(admin_client=admin_client, hco_namespace=hco_namespace),
+        get_spec_func=lambda: get_hco_spec(
+            admin_client=admin_client, hco_namespace=hco_namespace
+        ),
     )
     verify_spec(
         expected_spec=kubevirt_hyperconverged_spec_scope_function,
-        get_spec_func=lambda: get_hyperconverged_kubevirt(admin_client=admin_client, hco_namespace=hco_namespace)
+        get_spec_func=lambda: get_hyperconverged_kubevirt(
+            admin_client=admin_client, hco_namespace=hco_namespace
+        )
         .instance.to_dict()
         .get("spec"),
     )
     verify_spec(
         expected_spec=cdi_spec,
-        get_spec_func=lambda: get_hyperconverged_cdi(admin_client=admin_client).instance.to_dict().get("spec"),
+        get_spec_func=lambda: get_hyperconverged_cdi(admin_client=admin_client)
+        .instance.to_dict()
+        .get("spec"),
     )
     verify_spec(
         expected_spec=cnao_spec,
-        get_spec_func=lambda: get_network_addon_config(admin_client=admin_client).instance.to_dict().get("spec"),
+        get_spec_func=lambda: get_network_addon_config(admin_client=admin_client)
+        .instance.to_dict()
+        .get("spec"),
     )
     # when none of the functions above raise TimeoutExpiredError
     return True
 
 
-def validate_featuregates_not_in_kv_cr(admin_client, hco_namespace, feature_gates_under_test):
-    kv_fgs = get_hyperconverged_kubevirt(admin_client=admin_client, hco_namespace=hco_namespace).instance.to_dict()[
-        "spec"
-    ]["configuration"]["developerConfiguration"]["featureGates"]
-    return all([(fg in kv_fgs) == KV_CR_FEATUREGATES_HCO_CR_DEFAULTS.get(fg, False) for fg in feature_gates_under_test])
+def validate_featuregates_not_in_kv_cr(
+    admin_client, hco_namespace, feature_gates_under_test
+):
+    kv_fgs = get_hyperconverged_kubevirt(
+        admin_client=admin_client, hco_namespace=hco_namespace
+    ).instance.to_dict()["spec"]["configuration"]["developerConfiguration"][
+        "featureGates"
+    ]
+    return all(
+        [
+            (fg in kv_fgs) == KV_CR_FEATUREGATES_HCO_CR_DEFAULTS.get(fg, False)
+            for fg in feature_gates_under_test
+        ]
+    )
 
 
-def validate_featuregates_not_in_cdi_cr(admin_client, hco_namespace, feature_gates_under_test):
+def validate_featuregates_not_in_cdi_cr(
+    admin_client, hco_namespace, feature_gates_under_test
+):
     """
     Validates that all expected featuregates are present in cdi CR
 
@@ -152,11 +174,16 @@ def get_hco_related_object_version(client, hco_namespace, resource_name, resourc
         client=client, hco_ns_name=hco_namespace.name
     ).instance.status.relatedObjects
     for related_obj in related_objects:
-        if related_obj["kind"] == resource_kind and related_obj["name"] == resource_name:
+        if (
+            related_obj["kind"] == resource_kind
+            and related_obj["name"] == resource_name
+        ):
             return related_obj["resourceVersion"]
 
 
-def wait_for_hco_related_object_version_change(admin_client, hco_namespace, resource, resource_kind):
+def wait_for_hco_related_object_version_change(
+    admin_client, hco_namespace, resource, resource_kind
+):
     """
     Waits for hco.status.relatedObject to get updated with expected resourceVersion value
 
@@ -165,10 +192,15 @@ def wait_for_hco_related_object_version_change(admin_client, hco_namespace, reso
         hco_namespace (Namespace): Namespace object
         resource (Resource): Resource object
         resource_kind (str): resource kind
+
+    Raises:
+        TimeoutExpiredError: if related objects are not reconciled, if resourceVersion is not updated for HCO
     """
     resource_name = resource.name
     expected_version = resource.instance.metadata.resourceVersion
-    LOGGER.info(f"waiting for {resource_name}/{resource_kind} to reach {expected_version}")
+    LOGGER.info(
+        f"waiting for {resource_name}/{resource_kind} to reach {expected_version}"
+    )
     samplers = TimeoutSampler(
         wait_timeout=TIMEOUT_3MIN,
         sleep=TIMEOUT_5SEC,
@@ -196,15 +228,17 @@ def wait_for_hco_related_object_version_change(admin_client, hco_namespace, reso
         raise
 
 
-def validate_related_objects(admin_client, hco_namespace, resource, pre_update_resource_version):
+def validate_related_objects(
+    admin_client, hco_namespace, resource, pre_update_resource_version
+):
     """
-    Validates appropriate resourceVersion gets reported after a given related object gets reconciled
+    Validates a given related object gets reconciled, appropriate resourceVersion gets reported
 
     Args:
         admin_client (DynamicClient): Dynamic client object
         hco_namespace (Namespace): Namespace object
         resource (Resource): Resource object
-        pre_update_resource_version (str): The resource version pre-update
+        pre_update_resource_version (str): The pre-update resource version
     """
     wait_for_resource_version_update(
         resource=resource,
@@ -226,13 +260,14 @@ def wait_for_resource_version_update(resource, pre_update_resource_version):
         resource (Resource): Resource object to be checked
         pre_update_resource_version (str): string indicating pre patch resource version
 
-    Raises:
-        TimeoutExpiredError: if related objects are not reconciled, if resourceVersion is not updated for HCO
+    Returns:
+        str: Errors indicating the failure in reconciliation.
     """
     samplers = TimeoutSampler(
         wait_timeout=TIMEOUT_3MIN,
         sleep=TIMEOUT_5SEC,
-        func=lambda: resource.instance.metadata.resourceVersion != pre_update_resource_version,
+        func=lambda: resource.instance.metadata.resourceVersion
+        != pre_update_resource_version,
     )
     try:
         for sample in samplers:
@@ -243,7 +278,9 @@ def wait_for_resource_version_update(resource, pre_update_resource_version):
                 )
                 return
     except TimeoutExpiredError:
-        LOGGER.error(f"For {resource.name} resourceVersion did not change from {pre_update_resource_version}")
+        LOGGER.error(
+            f"For {resource.name} resourceVersion did not change from {pre_update_resource_version}"
+        )
         raise
 
 

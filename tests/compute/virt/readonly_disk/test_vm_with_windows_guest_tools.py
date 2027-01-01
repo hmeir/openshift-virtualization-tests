@@ -8,6 +8,7 @@ from ocp_resources.virtual_machine_cluster_instance_types import (
 from ocp_resources.virtual_machine_cluster_preferences import (
     VirtualMachineClusterPreference,
 )
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import py_config
 
 from tests.os_params import WINDOWS_10
@@ -39,17 +40,21 @@ class WindowsVMWithGuestTools(VirtualMachineForTests):
     def to_dict(self):
         super().to_dict()
         spec = self.res["spec"]["template"]["spec"]
-        spec["volumes"].append({
-            "containerDisk": {
-                "image": self.virtio_image,
-                "imagePullPolicy": "IfNotPresent",
-            },
-            "name": "windows-guest-tools",
-        })
-        spec["domain"]["devices"]["disks"].append({
-            "cdrom": {"bus": "sata", "readonly": True, "tray": "closed"},
-            "name": "windows-guest-tools",
-        })
+        spec["volumes"].append(
+            {
+                "containerDisk": {
+                    "image": self.virtio_image,
+                    "imagePullPolicy": "IfNotPresent",
+                },
+                "name": "windows-guest-tools",
+            }
+        )
+        spec["domain"]["devices"]["disks"].append(
+            {
+                "cdrom": {"bus": "sata", "readonly": True, "tray": "closed"},
+                "name": "windows-guest-tools",
+            }
+        )
 
 
 def verify_cdrom_in_xml(vm):
@@ -57,7 +62,9 @@ def verify_cdrom_in_xml(vm):
     for device_dict in vmi_devices["disk"]:
         for entry in device_dict.items():
             if entry == ("@device", "cdrom"):
-                assert not device_dict.get("readonly"), f"readonly is not set {device_dict}"
+                assert not device_dict.get(
+                    "readonly"
+                ), f"readonly is not set {device_dict}"
                 return
     raise MissingCDRomDeviceError("cdrom device is missing; VMI devices: {vmi_devices}")
 
@@ -84,7 +91,7 @@ def vm_with_guest_tools(
     virtio_win_image,
 ):
     """Create Windows with guest-tools cd-rom"""
-    with WindowsVMWithGuestTools(
+    with cluster_resource(WindowsVMWithGuestTools)(
         name="windows-vm-wth-guest-tools",
         namespace=namespace.name,
         client=unprivileged_client,
@@ -146,7 +153,7 @@ class TestWindowsGuestTools:
         self,
         skip_when_one_node,
         skip_if_no_common_modern_cpu,
-        skip_access_mode_rwo_scope_class,
+        skip_rwo_default_access_mode,
         vm_with_guest_tools,
         migrated_vm_with_guest_tools,
     ):

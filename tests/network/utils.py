@@ -7,6 +7,7 @@ from ocp_resources.deployment import Deployment
 from ocp_resources.node_network_state import NodeNetworkState
 from ocp_resources.service import Service
 from ocp_resources.service_mesh_member_roll import ServiceMeshMemberRoll
+from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
@@ -102,7 +103,11 @@ class FedoraVirtualMachineForServiceMesh(VirtualMachineForTests):
         """
 
         super().__init__(
-            name=name, namespace=namespace, client=client, os_flavor=OS_FLAVOR_FEDORA, body=fedora_vm_body(name=name)
+            name=name,
+            namespace=namespace,
+            client=client,
+            os_flavor=OS_FLAVOR_FEDORA,
+            body=fedora_vm_body(name=name),
         )
 
     def to_dict(self):
@@ -157,7 +162,9 @@ class ServiceMeshDeployments(Deployment):
         }
         self.res["spec"].setdefault("template", {})
         self.res["spec"]["template"].setdefault("metadata", {})
-        self.res["spec"]["template"]["metadata"]["annotations"] = {SERVICE_MESH_INJECT_ANNOTATION: "true"}
+        self.res["spec"]["template"]["metadata"]["annotations"] = {
+            SERVICE_MESH_INJECT_ANNOTATION: "true"
+        }
         self.res["spec"]["template"]["metadata"]["labels"] = {
             "app": self.app_name,
             "version": self.version,
@@ -176,11 +183,17 @@ class ServiceMeshDeployments(Deployment):
         if self.service_account:
             self.res["spec"]["template"]["spec"]["serviceAccountName"] = self.app_name
         if self.command:
-            self.res["spec"]["template"]["spec"]["containers"][0]["command"] = self.command
+            self.res["spec"]["template"]["spec"]["containers"][0]["command"] = (
+                self.command
+            )
         if self.port:
-            self.res["spec"]["template"]["spec"]["containers"][0]["ports"] = [{"containerPort": self.port}]
+            self.res["spec"]["template"]["spec"]["containers"][0]["ports"] = [
+                {"containerPort": self.port}
+            ]
         if self.http_readiness_probe:
-            self.res["spec"]["template"]["spec"]["containers"][0].setdefault("readinessProbe", {})
+            self.res["spec"]["template"]["spec"]["containers"][0].setdefault(
+                "readinessProbe", {}
+            )
             self.res["spec"]["template"]["spec"]["containers"][0]["readinessProbe"] = {
                 "httpGet": {
                     "port": self.service_port,
@@ -192,7 +205,9 @@ class ServiceMeshDeployments(Deployment):
 
 
 def assert_no_ping(src_vm, dst_ip, packet_size=None, count=None):
-    assert ping(src_vm=src_vm, dst_ip=dst_ip, packet_size=packet_size, count=count) == 100
+    assert (
+        ping(src_vm=src_vm, dst_ip=dst_ip, packet_size=packet_size, count=count) == 100
+    )
 
 
 def update_cloud_init_extra_user_data(cloud_init_data, cloud_init_extra_user_data):
@@ -249,7 +264,9 @@ def assert_ssh_alive(ssh_vm, src_ip):
             if sample:
                 for line in sample:
                     if src_ip in line and "ESTABLISHED" in line:
-                        LOGGER.info(f"SSH connection from {src_ip} to {ssh_vm.name} is alive")
+                        LOGGER.info(
+                            f"SSH connection from {src_ip} to {ssh_vm.name} is alive"
+                        )
                         return
     except TimeoutExpiredError:
         LOGGER.error(f"SSH connection from {src_ip} is not alive")
@@ -289,7 +306,9 @@ def assert_nncp_successfully_configured(nncp):
                 return
 
     except TimeoutExpiredError:
-        LOGGER.error(f"{nncp.name} is not {successfully_configured}, but rather {nncp.status}.")
+        LOGGER.error(
+            f"{nncp.name} is not {successfully_configured}, but rather {nncp.status}."
+        )
         raise
 
 
@@ -316,7 +335,9 @@ def authentication_request(vm, expected_output, **kwargs):
 
 def assert_service_mesh_request(expected_output, request_response):
     assert expected_output in request_response, (
-        "Server response error." f"Expected output - {expected_output}" f"received - {request_response}"
+        "Server response error."
+        f"Expected output - {expected_output}"
+        f"received - {request_response}"
     )
 
 
@@ -328,7 +349,9 @@ def assert_authentication_request(vm, service_app_name):
         service=service_app_name,
         expected_output=expected_output,
     )
-    assert_service_mesh_request(expected_output=expected_output, request_response=request_response)
+    assert_service_mesh_request(
+        expected_output=expected_output, request_response=request_response
+    )
 
 
 def verify_console_command_output(
@@ -364,10 +387,12 @@ def vm_for_brcnv_tests(
     network_data = {"ethernets": {}}
     for idx, nad in enumerate(nads, start=1):
         networks[nad.name] = nad.name
-        network_data["ethernets"][f"eth{idx}"] = {"addresses": [f"10.0.20{idx}.{address_suffix}/24"]}
+        network_data["ethernets"][f"eth{idx}"] = {
+            "addresses": [f"10.0.20{idx}.{address_suffix}/24"]
+        }
     cloud_init_data = compose_cloud_init_data_dict(network_data=network_data)
 
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=vm_name,
         body=fedora_vm_body(name=vm_name),
@@ -383,7 +408,9 @@ def vm_for_brcnv_tests(
 
 def get_vlan_index_number(vlans_list):
     yield from vlans_list
-    raise ValueError(f"vlans list is exhausted. Current list size is {len(vlans_list)} and all vlans are in use.")
+    raise ValueError(
+        f"vlans list is exhausted. Current list size is {len(vlans_list)} and all vlans are in use."
+    )
 
 
 def get_destination_ip_address(destination_vm):

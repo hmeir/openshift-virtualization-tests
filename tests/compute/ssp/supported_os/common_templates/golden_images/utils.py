@@ -11,7 +11,13 @@ def assert_missing_golden_image_pvc(vm):
     def _verify_missing_pvc_in_vm_conditions(_vm, _expected_message):
         conditions = _vm.instance.status.conditions
         if conditions:
-            return any([_expected_message in condition["message"] for condition in conditions if condition["message"]])
+            return any(
+                [
+                    _expected_message in condition["message"]
+                    for condition in conditions
+                    if condition["message"]
+                ]
+            )
 
     expected_message = "VMI does not exist"
 

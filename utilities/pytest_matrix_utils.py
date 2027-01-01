@@ -7,6 +7,7 @@ def foo_matrix(matrix):
 
 from ocp_resources.resource import get_client
 from ocp_resources.storage_class import StorageClass
+from ocp_utilities.infra import cluster_resource
 
 from utilities.storage import is_snapshot_supported_by_sc
 
@@ -50,6 +51,11 @@ def hpp_matrix(matrix):
     ]
 
     for storage_class in matrix:
-        if StorageClass(name=[*storage_class][0]).instance.provisioner in hpp_sc_provisioners:
+        if (
+            cluster_resource(StorageClass)(
+                name=[*storage_class][0]
+            ).instance.provisioner
+            in hpp_sc_provisioners
+        ):
             matrix_to_return.append(storage_class)
     return matrix_to_return

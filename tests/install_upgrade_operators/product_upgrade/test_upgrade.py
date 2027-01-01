@@ -25,7 +25,7 @@ class TestUpgrade:
         self,
         admin_client,
         nodes,
-        active_machine_config_pools,
+        machine_config_pools,
         machine_config_pools_conditions,
         extracted_ocp_version_from_image_url,
         updated_ocp_upgrade_channel,
@@ -35,12 +35,11 @@ class TestUpgrade:
         verify_upgrade_ocp(
             admin_client=admin_client,
             target_ocp_version=extracted_ocp_version_from_image_url,
-            machine_config_pools_list=active_machine_config_pools,
+            machine_config_pools_list=machine_config_pools,
             initial_mcp_conditions=machine_config_pools_conditions,
             nodes=nodes,
         )
 
-    @pytest.mark.gating
     @pytest.mark.cnv_upgrade
     @pytest.mark.polarion("CNV-2991")
     @pytest.mark.dependency(name=IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID)
@@ -81,11 +80,10 @@ class TestUpgrade:
             expected_images=related_images_from_target_csv.values(),
         )
 
-    @pytest.mark.gating
     @pytest.mark.cnv_upgrade
     @pytest.mark.polarion("CNV-9933")
     @pytest.mark.dependency(name=IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID)
-    def test_production_source_cnv_upgrade_process(
+    def test_cnv_production_source_upgrade_process(
         self,
         admin_client,
         hco_namespace,

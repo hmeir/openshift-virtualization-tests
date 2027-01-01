@@ -10,11 +10,11 @@ import sys
 from ocp_resources.configmap import ConfigMap
 from ocp_resources.namespace import Namespace
 from ocp_resources.resource import ResourceEditor
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 
 from utilities.constants import (
     CNV_TEST_RUN_IN_PROGRESS,
-    CNV_TEST_RUN_IN_PROGRESS_NS,
     CNV_TESTS_CONTAINER,
     POD_SECURITY_NAMESPACE_LABELS,
     TIMEOUT_2MIN,
@@ -22,6 +22,7 @@ from utilities.constants import (
 from utilities.infra import exit_pytest_execution
 
 LOGGER = logging.getLogger(__name__)
+CNV_TEST_RUN_IN_PROGRESS_NS = f"{CNV_TEST_RUN_IN_PROGRESS}-ns"
 
 
 def get_base_matrix_name(matrix_name):
@@ -115,8 +116,12 @@ def config_default_storage_class(session):
             if sc_name == updated_default_sc
         ][0]
 
-        py_config["default_volume_mode"] = default_storage_class_configuration["volume_mode"]
-        py_config["default_access_mode"] = default_storage_class_configuration["access_mode"]
+        py_config["default_volume_mode"] = default_storage_class_configuration[
+            "volume_mode"
+        ]
+        py_config["default_access_mode"] = default_storage_class_configuration[
+            "access_mode"
+        ]
 
 
 def separator(symbol_, val=None):
@@ -158,11 +163,21 @@ def stop_if_run_in_progress():
 
 
 def deploy_run_in_progress_namespace():
-    run_in_progress_namespace = Namespace(name=CNV_TEST_RUN_IN_PROGRESS_NS)
+    run_in_progress_namespace = cluster_resource(Namespace)(
+        name=CNV_TEST_RUN_IN_PROGRESS_NS
+    )
     if not run_in_progress_namespace.exists:
         run_in_progress_namespace.deploy(wait=True)
-        run_in_progress_namespace.wait_for_status(status=Namespace.Status.ACTIVE, timeout=TIMEOUT_2MIN)
-        ResourceEditor({run_in_progress_namespace: {"metadata": {"labels": POD_SECURITY_NAMESPACE_LABELS}}}).update()
+        run_in_progress_namespace.wait_for_status(
+            status=Namespace.Status.ACTIVE, timeout=TIMEOUT_2MIN
+        )
+        ResourceEditor(
+            {
+                run_in_progress_namespace: {
+                    "metadata": {"labels": POD_SECURITY_NAMESPACE_LABELS}
+                }
+            }
+        ).update()
     return run_in_progress_namespace
 
 
@@ -171,7 +186,7 @@ def deploy_run_in_progress_config_map(session):
 
 
 def run_in_progress_config_map(session=None):
-    return ConfigMap(
+    return cluster_resource(ConfigMap)(
         name=CNV_TEST_RUN_IN_PROGRESS,
         namespace=CNV_TEST_RUN_IN_PROGRESS_NS,
         data=get_current_running_data(session=session) if session else None,
@@ -209,12 +224,18 @@ def skip_if_pytest_flags_exists(pytest_config, skip_upstream=False):
 
 
 def get_artifactory_server_url(cluster_host_url):
-    LOGGER.info(f"Getting artifactory server information using cluster host url: {cluster_host_url}")
+    LOGGER.info(
+        f"Getting artifactory server information using cluster host url: {cluster_host_url}"
+    )
     artifactory_server = os.environ.get("ARTIFACTORY_SERVER")
     if artifactory_server:
-        LOGGER.warning(f"Using user requested ARTIFACTORY_SERVER environment variable: {artifactory_server}")
+        LOGGER.warning(
+            f"Using user requested ARTIFACTORY_SERVER environment variable: {artifactory_server}"
+        )
         return artifactory_server
-    default_artifactory_server = "cnv-qe-artifactory.apps.int.prod-stable-spoke1-dc-iad2.itup.redhat.com"
+    default_artifactory_server = (
+        "cnv-qe-artifactory.apps.int.prod-stable-spoke1-dc-iad2.itup.redhat.com"
+    )
     ibmc_artifactory_server = "ibmc.artifactory.cnv-qe.rhood.us"
     servers = {
         "rhos-psi.cnv-qe.rhood.us": default_artifactory_server,
@@ -225,8 +246,12 @@ def get_artifactory_server_url(cluster_host_url):
         "cnv-qe.rhood.us": ibmc_artifactory_server,
         "lab.eng.tlv2.redhat.com": default_artifactory_server,
     }
-    matching_server = [servers[domain_key] for domain_key in servers if domain_key in cluster_host_url]
+    matching_server = [
+        servers[domain_key] for domain_key in servers if domain_key in cluster_host_url
+    ]
     if matching_server:
         return matching_server[0]
-    LOGGER.info(f"No server was found for {cluster_host_url}, using default server {default_artifactory_server}")
+    LOGGER.info(
+        f"No server was found for {cluster_host_url}, using default server {default_artifactory_server}"
+    )
     return default_artifactory_server

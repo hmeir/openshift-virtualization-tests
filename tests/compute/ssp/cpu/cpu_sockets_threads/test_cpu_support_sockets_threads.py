@@ -4,20 +4,27 @@ Test cpu support for sockets and threads
 
 import pytest
 from kubernetes.dynamic.exceptions import UnprocessibleEntityError
+from ocp_utilities.infra import cluster_resource
 
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 
 
-def check_vm_dumpxml(vm, cores=None, sockets=None, threads=None):
+def check_vm_dumpxml(vm, cores, sockets, threads):
     cpu = vm.vmi.xml_dict["domain"]["cpu"]["topology"]
     if sockets:
-        assert cpu["@sockets"] == str(sockets), f"CPU sockets: Expected {sockets}, Found: {cpu['@sockets']}"
+        assert cpu["@sockets"] == str(
+            sockets
+        ), f"CPU sockets: Expected {sockets}, Found: {cpu['@sockets']}"
     if cores:
-        assert cpu["@cores"] == str(cores), f"CPU cores: Expected {cores}, Found: {cpu['@cores']}"
+        assert cpu["@cores"] == str(
+            cores
+        ), f"CPU cores: Expected {cores}, Found: {cpu['@cores']}"
     if threads:
-        assert cpu["@threads"] == str(threads), f"CPU threads: Expected {threads}, Found: {cpu['@threads']}"
+        assert cpu["@threads"] == str(
+            threads
+        ), f"CPU threads: Expected {threads}, Found: {cpu['@threads']}"
 
 
 @pytest.fixture()
@@ -26,13 +33,12 @@ def vm_with_cpu_support(request, namespace, unprivileged_client):
     VM with CPU support (cores,sockets,threads)
     """
     name = "vm-cpu-support"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
         cpu_cores=request.param["cores"],
         cpu_sockets=request.param["sockets"],
         cpu_threads=request.param["threads"],
-        cpu_max_sockets=request.param["sockets"] or 1,
         body=fedora_vm_body(name=name),
         client=unprivileged_client,
     ) as vm:
@@ -84,7 +90,7 @@ def no_cpu_settings_vm(namespace, unprivileged_client):
     Create VM without specific CPU settings
     """
     name = "no-cpu-settings-vm"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
         body=fedora_vm_body(name=name),
@@ -100,10 +106,9 @@ def no_cpu_settings_vm(namespace, unprivileged_client):
 def test_vm_with_no_cpu_settings(no_cpu_settings_vm):
     """
     Test VM without cpu setting, check XML:
-    <topology sockets='X' cores='1' threads='1'/>
-    socket value will depend on maxSockets autocalculation on cluster
+    <topology sockets='1' cores='1' threads='1'/>
     """
-    check_vm_dumpxml(vm=no_cpu_settings_vm, cores="1", threads="1")
+    check_vm_dumpxml(vm=no_cpu_settings_vm, sockets="1", cores="1", threads="1")
 
 
 @pytest.mark.gating
@@ -113,13 +118,12 @@ def test_vm_with_cpu_limitation(namespace, unprivileged_client):
     Test VM with cpu limitation, CPU requests and limits are equals
     """
     name = "vm-cpu-limitation"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
         cpu_cores=2,
         cpu_limits=2,
         cpu_requests=2,
-        cpu_max_sockets=1,
         body=fedora_vm_body(name=name),
         client=unprivileged_client,
     ) as vm:
@@ -136,7 +140,7 @@ def test_vm_with_cpu_limitation_negative(namespace, unprivileged_client):
     """
     name = "vm-cpu-limitation-negative"
     with pytest.raises(UnprocessibleEntityError):
-        with VirtualMachineForTests(
+        with cluster_resource(VirtualMachineForTests)(
             name=name,
             namespace=namespace.name,
             cpu_limits=2,

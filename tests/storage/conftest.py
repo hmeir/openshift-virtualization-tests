@@ -31,7 +31,6 @@ from pytest_testconfig import config as py_config
 from tests.storage.constants import (
     CIRROS_QCOW2_IMG,
     HPP_STORAGE_CLASSES,
-    HTTPS_CONFIG_MAP_NAME,
     INTERNAL_HTTP_CONFIGMAP_NAME,
 )
 from tests.storage.utils import (
@@ -46,8 +45,9 @@ from utilities.constants import (
     CDI_OPERATOR,
     CDI_UPLOADPROXY,
     CNV_TESTS_CONTAINER,
+    OS_FLAVOR_CIRROS,
     OS_FLAVOR_RHEL,
-    RHEL10_PREFERENCE,
+    RHEL9_PREFERENCE,
     U1_SMALL,
     Images,
 )
@@ -58,13 +58,18 @@ from utilities.hco import (
 from utilities.infra import (
     INTERNAL_HTTP_SERVER_ADDRESS,
     ExecCommandOnPod,
+    cluster_resource,
+    get_artifactory_config_map,
+    get_artifactory_secret,
 )
 from utilities.storage import (
     HttpDeployment,
+    create_cirros_dv_for_snapshot_dict,
     data_volume,
     data_volume_template_with_source_ref_dict,
     downloaded_image,
     sc_volume_binding_mode_is_wffc,
+    write_file,
     write_file_via_ssh,
 )
 from utilities.virt import VirtualMachineForTests, running_vm
@@ -83,17 +88,21 @@ def hpp_resources(request, admin_client):
 
 
 @pytest.fixture(scope="module")
-def internal_http_configmap(namespace, internal_http_service, workers_utility_pods, worker_node1):
+def internal_http_configmap(
+    namespace, internal_http_service, workers_utility_pods, worker_node1
+):
     svc_ip = internal_http_service.instance.to_dict()["spec"]["clusterIP"]
     service_ip = ipaddress.ip_address(address=svc_ip)
-    connect_addr = f"[{service_ip}]:443" if service_ip.version == 6 else f"{service_ip}:443"
+    connect_addr = (
+        f"[{service_ip}]:443" if service_ip.version == 6 else f"{service_ip}:443"
+    )
     cert = ExecCommandOnPod(utility_pods=workers_utility_pods, node=worker_node1).exec(
         command=(
             f"openssl s_client -showcerts -connect {connect_addr} </dev/null 2>/dev/null|"
             "sed -n '/-----BEGIN/,/-----END/p'"
         )
     )
-    with ConfigMap(
+    with cluster_resource(ConfigMap)(
         name=INTERNAL_HTTP_CONFIGMAP_NAME,
         namespace=namespace.name,
         data={"tlsregistry.crt": cert},
@@ -103,7 +112,7 @@ def internal_http_configmap(namespace, internal_http_service, workers_utility_po
 
 @pytest.fixture(scope="module")
 def internal_http_secret(namespace):
-    with Secret(
+    with cluster_resource(Secret)(
         name="internal-http-secret",
         namespace=namespace.name,
         accesskeyid="YWRtaW4=",
@@ -118,14 +127,18 @@ def internal_http_deployment(cnv_tests_utilities_namespace):
     Deploy internal HTTP server Deployment into the cnv_tests_utilities_namespace namespace.
     This Deployment deploys a pod that runs an HTTP server
     """
-    with HttpDeployment(name="internal-http", namespace=cnv_tests_utilities_namespace.name) as dep:
+    with cluster_resource(HttpDeployment)(
+        name="internal-http", namespace=cnv_tests_utilities_namespace.name
+    ) as dep:
         dep.wait_for_replicas()
         yield dep
 
 
 @pytest.fixture(scope="session")
 def internal_http_service(cnv_tests_utilities_namespace, internal_http_deployment):
-    with HttpService(name=internal_http_deployment.name, namespace=cnv_tests_utilities_namespace.name) as svc:
+    with cluster_resource(HttpService)(
+        name=internal_http_deployment.name, namespace=cnv_tests_utilities_namespace.name
+    ) as svc:
         yield svc
 
 
@@ -151,14 +164,20 @@ def upload_proxy_route(admin_client):
 
 @pytest.fixture(scope="session")
 def skip_test_if_no_hpp_sc(cluster_storage_classes):
-    existing_hpp_sc = [sc.name for sc in cluster_storage_classes if sc.name in HPP_STORAGE_CLASSES]
+    existing_hpp_sc = [
+        sc.name for sc in cluster_storage_classes if sc.name in HPP_STORAGE_CLASSES
+    ]
     if not existing_hpp_sc:
-        pytest.skip(f"This test runs only on one of the hpp storage classes: {HPP_STORAGE_CLASSES}")
+        pytest.skip(
+            f"This test runs only on one of the hpp storage classes: {HPP_STORAGE_CLASSES}"
+        )
 
 
 @pytest.fixture(scope="module")
 def skip_when_hpp_no_waitforfirstconsumer(storage_class_matrix_hpp_matrix__module__):
-    if not sc_volume_binding_mode_is_wffc(sc=[*storage_class_matrix_hpp_matrix__module__][0]):
+    if not sc_volume_binding_mode_is_wffc(
+        sc=[*storage_class_matrix_hpp_matrix__module__][0]
+    ):
         pytest.skip("Test only run when volumeBindingMode is WaitForFirstConsumer")
 
 
@@ -225,9 +244,13 @@ def https_server_certificate():
 
 @pytest.fixture()
 def https_config_map(request, namespace, https_server_certificate):
-    data = {"ca.pem": request.param["data"]} if hasattr(request, "param") else {"ca.pem": https_server_certificate}
-    with ConfigMap(
-        name=HTTPS_CONFIG_MAP_NAME,
+    data = (
+        {"ca.pem": request.param["data"]}
+        if hasattr(request, "param")
+        else {"ca.pem": https_server_certificate}
+    )
+    with cluster_resource(ConfigMap)(
+        name="https-cert",
         namespace=namespace.name,
         data=data,
     ) as configmap:
@@ -236,7 +259,9 @@ def https_config_map(request, namespace, https_server_certificate):
 
 @pytest.fixture()
 def download_image():
-    downloaded_image(remote_name=f"{Images.Cdi.DIR}/{Images.Cdi.QCOW2_IMG}", local_name=LOCAL_PATH)
+    downloaded_image(
+        remote_name=f"{Images.Cdi.DIR}/{Images.Cdi.QCOW2_IMG}", local_name=LOCAL_PATH
+    )
 
 
 def _skip_block_volumemode(storage_class_matrix):
@@ -276,7 +301,11 @@ def router_cert_secret(admin_client):
 def temp_router_cert(tmpdir, router_cert_secret):
     router_cert_path = f"{tmpdir}/{ROUTER_CERT_NAME}"
     with open(router_cert_path, "w") as the_file:
-        the_file.write((base64.standard_b64decode(router_cert_secret.instance.data["tls.crt"])).decode("utf-8"))
+        the_file.write(
+            (
+                base64.standard_b64decode(router_cert_secret.instance.data["tls.crt"])
+            ).decode("utf-8")
+        )
     yield router_cert_path
 
 
@@ -320,18 +349,24 @@ def hpp_cr_suffix_scope_session(is_hpp_cr_legacy_scope_session):
 
 @pytest.fixture(scope="session")
 def hpp_daemonset_scope_session(hco_namespace, hpp_cr_suffix_scope_session):
-    yield get_hpp_daemonset(hco_namespace=hco_namespace, hpp_cr_suffix=hpp_cr_suffix_scope_session)
+    yield get_hpp_daemonset(
+        hco_namespace=hco_namespace, hpp_cr_suffix=hpp_cr_suffix_scope_session
+    )
 
 
 @pytest.fixture(scope="module")
 def hpp_daemonset_scope_module(hco_namespace, hpp_cr_suffix_scope_module):
-    yield get_hpp_daemonset(hco_namespace=hco_namespace, hpp_cr_suffix=hpp_cr_suffix_scope_module)
+    yield get_hpp_daemonset(
+        hco_namespace=hco_namespace, hpp_cr_suffix=hpp_cr_suffix_scope_module
+    )
 
 
 @pytest.fixture()
 def skip_if_sc_volume_binding_mode_is_wffc(storage_class_name_scope_module):
     if sc_volume_binding_mode_is_wffc(sc=storage_class_name_scope_module):
-        pytest.skip("Test does not support storage class with WaitForFirstConsumer binding mode")
+        pytest.skip(
+            "Test does not support storage class with WaitForFirstConsumer binding mode"
+        )
 
 
 @pytest.fixture()
@@ -369,29 +404,139 @@ def available_hpp_storage_class(skip_test_if_no_hpp_sc, cluster_storage_classes)
             return storage_class
 
 
+@pytest.fixture(scope="module")
+def artifactory_secret_scope_module(namespace):
+    artifactory_secret = get_artifactory_secret(namespace=namespace.name)
+    yield artifactory_secret
+    if artifactory_secret:
+        artifactory_secret.clean_up()
+
+
+@pytest.fixture(scope="module")
+def artifactory_config_map_scope_module(namespace):
+    artifactory_config_map = get_artifactory_config_map(namespace=namespace.name)
+    yield artifactory_config_map
+    if artifactory_config_map:
+        artifactory_config_map.clean_up()
+
+
+@pytest.fixture()
+def cirros_dv_for_snapshot_dict(
+    namespace,
+    cirros_vm_name,
+    storage_class_matrix_snapshot_matrix__module__,
+    artifactory_secret_scope_module,
+    artifactory_config_map_scope_module,
+):
+    yield create_cirros_dv_for_snapshot_dict(
+        name=cirros_vm_name,
+        namespace=namespace.name,
+        storage_class=[*storage_class_matrix_snapshot_matrix__module__][0],
+        artifactory_secret=artifactory_secret_scope_module,
+        artifactory_config_map=artifactory_config_map_scope_module,
+    )
+
+
+@pytest.fixture()
+def cirros_vm_for_snapshot(
+    admin_client,
+    namespace,
+    cirros_vm_name,
+    cirros_dv_for_snapshot_dict,
+):
+    """
+    Create a VM with a DV that supports snapshots
+    """
+    dv_metadata = cirros_dv_for_snapshot_dict["metadata"]
+    with cluster_resource(VirtualMachineForTests)(
+        client=admin_client,
+        name=cirros_vm_name,
+        namespace=dv_metadata["namespace"],
+        os_flavor=OS_FLAVOR_CIRROS,
+        memory_requests=Images.Cirros.DEFAULT_MEMORY_SIZE,
+        data_volume_template={
+            "metadata": dv_metadata,
+            "spec": cirros_dv_for_snapshot_dict["spec"],
+        },
+    ) as vm:
+        yield vm
+
+
 @pytest.fixture()
 def rhel_vm_for_snapshot(
     admin_client,
     namespace,
     rhel_vm_name,
-    rhel10_data_source_scope_session,
+    rhel9_data_source_scope_session,
     snapshot_storage_class_name_scope_module,
 ):
     """Create a RHEL VM with using DataSource that supports snapshots"""
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=rhel_vm_name,
         namespace=namespace.name,
         client=admin_client,
         os_flavor=OS_FLAVOR_RHEL,
-        vm_instance_type=VirtualMachineClusterInstancetype(client=admin_client, name=U1_SMALL),
-        vm_preference=VirtualMachineClusterPreference(client=admin_client, name=RHEL10_PREFERENCE),
+        vm_instance_type=VirtualMachineClusterInstancetype(
+            client=admin_client, name=U1_SMALL
+        ),
+        vm_preference=VirtualMachineClusterPreference(
+            client=admin_client, name=RHEL9_PREFERENCE
+        ),
         data_volume_template=data_volume_template_with_source_ref_dict(
-            data_source=rhel10_data_source_scope_session,
+            data_source=rhel9_data_source_scope_session,
             storage_class=snapshot_storage_class_name_scope_module,
         ),
     ) as vm:
         running_vm(vm=vm)
         yield vm
+
+
+@pytest.fixture()
+def cirros_snapshots_with_content(
+    request,
+    namespace,
+    admin_client,
+    cirros_vm_for_snapshot,
+):
+    """
+    Creates a requested number of snapshots with content
+    The default behavior of the fixture is creating an offline
+    snapshot unless {online_vm = True} declared in the test
+    """
+    vm_snapshots = []
+    is_online_test = request.param.get("online_vm", False)
+    for idx in range(request.param["number_of_snapshots"]):
+        # write_file check if the vm is running and if not, start the vm
+        # after the file have been written the function stops the vm
+        index = idx + 1
+        before_snap_index = f"before-snap-{index}"
+        write_file(
+            vm=cirros_vm_for_snapshot,
+            filename=f"{before_snap_index}.txt",
+            content=before_snap_index,
+        )
+        if is_online_test:
+            cirros_vm_for_snapshot.start(wait=True)
+        with cluster_resource(VirtualMachineSnapshot)(
+            name=f"snapshot-{cirros_vm_for_snapshot.name}-number-{index}",
+            namespace=cirros_vm_for_snapshot.namespace,
+            vm_name=cirros_vm_for_snapshot.name,
+            client=admin_client,
+            teardown=False,
+        ) as vm_snapshot:
+            vm_snapshots.append(vm_snapshot)
+            vm_snapshot.wait_snapshot_done()
+            after_snap_index = f"after-snap-{index}"
+            write_file(
+                vm=cirros_vm_for_snapshot,
+                filename=f"{after_snap_index}.txt",
+                content=after_snap_index,
+            )
+    check_snapshot_indication(snapshot=vm_snapshot, is_online=is_online_test)
+    yield vm_snapshots
+
+    for vm_snapshot in vm_snapshots:
+        vm_snapshot.clean_up()
 
 
 @pytest.fixture()
@@ -412,7 +557,11 @@ def snapshots_with_content(
         index = idx + 1
         before_snap_index = f"before-snap-{index}"
         running_vm(vm=rhel_vm_for_snapshot)
-        write_file_via_ssh(vm=rhel_vm_for_snapshot, filename=f"{before_snap_index}.txt", content=before_snap_index)
+        write_file_via_ssh(
+            vm=rhel_vm_for_snapshot,
+            filename=f"{before_snap_index}.txt",
+            content=before_snap_index,
+        )
         if not is_online_test:
             rhel_vm_for_snapshot.stop(wait=True)
         with VirtualMachineSnapshot(
@@ -426,7 +575,11 @@ def snapshots_with_content(
             vm_snapshot.wait_snapshot_done()
             after_snap_index = f"after-snap-{index}"
             running_vm(vm=rhel_vm_for_snapshot)
-            write_file_via_ssh(vm=rhel_vm_for_snapshot, filename=f"{after_snap_index}.txt", content=after_snap_index)
+            write_file_via_ssh(
+                vm=rhel_vm_for_snapshot,
+                filename=f"{after_snap_index}.txt",
+                content=after_snap_index,
+            )
             if not is_online_test:
                 rhel_vm_for_snapshot.stop(wait=True)
     check_snapshot_indication(snapshot=vm_snapshot, is_online=is_online_test)
@@ -450,14 +603,15 @@ def downloaded_cirros_image_scope_class(downloaded_cirros_image_full_path):
 
 
 @pytest.fixture()
-def multi_storage_cirros_vm(request, namespace, unprivileged_client, storage_class_name_scope_function):
+def multi_storage_cirros_vm(
+    request, namespace, unprivileged_client, storage_class_name_scope_function
+):
     with create_cirros_vm(
         storage_class=storage_class_name_scope_function,
         namespace=namespace.name,
         client=unprivileged_client,
         dv_name=f"{request.param['dv_name']}-{storage_class_name_scope_function}",
-        vm_name=request.param["vm_name"],
-        annotations=request.param.get("annotations"),
+        vm_name=f"{request.param['vm_name']}",
     ) as vm:
         yield vm
 
@@ -479,14 +633,13 @@ def storage_class_name_scope_module(storage_class_matrix__module__):
 
 @pytest.fixture(scope="session")
 def cluster_csi_drivers_names():
-    yield [csi_driver.name for csi_driver in list(CSIDriver.get())]
+    yield [csi_driver.name for csi_driver in list(cluster_resource(CSIDriver).get())]
 
 
 @pytest.fixture(scope="session")
-def rhel10_data_source_scope_session(golden_images_namespace):
+def rhel9_data_source_scope_session(golden_images_namespace):
     return DataSource(
         namespace=golden_images_namespace.name,
-        name="rhel10",
+        name="rhel9",
         client=golden_images_namespace.client,
-        ensure_exists=True,
     )

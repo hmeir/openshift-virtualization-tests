@@ -30,8 +30,12 @@ def test_hco_status_conditions(admin_client, hco_namespace, expected_condition_f
         admin_client=admin_client,
         hco_namespace=hco_namespace,
     )
-    hyperconverged_resource = get_hyperconverged_resource(client=admin_client, hco_ns_name=hco_namespace.name)
-    LOGGER.info(f"Validate presence and absense of right fields in status.conditions: {expected_condition_fields}")
+    hyperconverged_resource = get_hyperconverged_resource(
+        client=admin_client, hco_ns_name=hco_namespace.name
+    )
+    LOGGER.info(
+        f"Validate presence and absense of right fields in status.conditions: {expected_condition_fields}"
+    )
     assert_status_condition(
         conditions=hyperconverged_resource.instance.status.conditions,
         field_dict=expected_condition_fields,

@@ -33,7 +33,9 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 HOT_PLUG_STR = "hot-plug"
-TEST_BASIC_HOT_PLUGGED_INTERFACE_CONNECTIVITY = "test_basic_connectivity_of_hot_plugged_interface"
+TEST_BASIC_HOT_PLUGGED_INTERFACE_CONNECTIVITY = (
+    "test_basic_connectivity_of_hot_plugged_interface"
+)
 SECONDARY_SETUP_INTERFACE_NAME = "eth1"
 
 
@@ -86,7 +88,9 @@ def hot_plugged_interface_name(
 
 
 @pytest.fixture()
-def multiple_hot_plugged_interfaces(running_vm_for_nic_hot_plug, network_attachment_definition_for_hot_plug):
+def multiple_hot_plugged_interfaces(
+    running_vm_for_nic_hot_plug, network_attachment_definition_for_hot_plug
+):
     hot_plugged_interfaces = []
     # Perform extra 3 hot-plug actions (which are added to a previous hot-plug)
     for index in range(3):
@@ -121,7 +125,9 @@ def running_utility_vm_for_connectivity_check(
 
 
 @pytest.fixture()
-def hot_plugged_interface_with_address(running_vm_for_nic_hot_plug, index_number, hot_plugged_interface_name):
+def hot_plugged_interface_with_address(
+    running_vm_for_nic_hot_plug, index_number, hot_plugged_interface_name
+):
     set_secondary_static_ip_address(
         vm=running_vm_for_nic_hot_plug,
         ipv4_address=f"{IPV4_ADDRESS_SUBNET_PREFIX}.{next(index_number)}",
@@ -197,7 +203,9 @@ def running_vm_for_jumbo_nic_hot_plug(namespace, unprivileged_client):
 
 
 @pytest.fixture()
-def bridge_jumbo_interface_for_hot_plug(hosts_common_available_ports, cluster_hardware_mtu):
+def bridge_jumbo_interface_for_hot_plug(
+    hosts_common_available_ports, cluster_hardware_mtu
+):
     yield from create_bridge_interface_for_hot_plug(
         bridge_name=f"{HOT_PLUG_STR}-jumbo",
         # hosts_common_available_ports[-1] is already used for another tests bridge.
@@ -335,7 +343,9 @@ def hot_plug_and_kmp_vm_delete_time(vm_for_hot_plug_and_kmp):
 
 
 @pytest.fixture()
-def kubemacpool_controller_log_for_vm_deletion(admin_client, hco_namespace, hot_plug_and_kmp_vm_delete_time):
+def kubemacpool_controller_log_for_vm_deletion(
+    admin_client, hco_namespace, hot_plug_and_kmp_vm_delete_time
+):
     return get_kubemacpool_controller_log(
         client=admin_client,
         namespace_name=hco_namespace.name,
@@ -369,7 +379,9 @@ def hot_unplugged_interface_mac_address(
 
 
 @pytest.fixture()
-def kubemacpool_controller_log_for_hot_unplug(admin_client, hco_namespace, secondary_interfaces_tests_start_time):
+def kubemacpool_controller_log_for_hot_unplug(
+    admin_client, hco_namespace, secondary_interfaces_tests_start_time
+):
     return get_kubemacpool_controller_log(
         client=admin_client,
         namespace_name=hco_namespace.name,
@@ -383,7 +395,9 @@ def secondary_interfaces_tests_start_time():
 
 
 @pytest.fixture()
-def mac_addresses_before_restart(running_vm_for_nic_hot_plug, hot_plugged_interface_name):
+def mac_addresses_before_restart(
+    running_vm_for_nic_hot_plug, hot_plugged_interface_name
+):
     return get_primary_and_hot_plugged_mac_addresses(
         vm=running_vm_for_nic_hot_plug,
         hot_plugged_interface=hot_plugged_interface_name,
@@ -391,7 +405,9 @@ def mac_addresses_before_restart(running_vm_for_nic_hot_plug, hot_plugged_interf
 
 
 @pytest.fixture()
-def mac_addresses_after_restart(running_vm_for_nic_hot_plug, hot_plugged_interface_name):
+def mac_addresses_after_restart(
+    running_vm_for_nic_hot_plug, hot_plugged_interface_name
+):
     running_vm_for_nic_hot_plug.restart()
     running_vm(vm=running_vm_for_nic_hot_plug)
 
@@ -460,7 +476,6 @@ def sriov_network_for_hot_plug(sriov_node_policy, namespace, sriov_namespace):
 
 class TestHotPlugInterfaceToVmWithOnlyPrimaryInterface:
     @pytest.mark.polarion("CNV-10115")
-    @pytest.mark.post_upgrade
     @pytest.mark.dependency(
         name="test_vmi_spec_updated_with_hot_plugged_interface",
     )
@@ -486,10 +501,11 @@ class TestHotPlugInterfaceToVmWithOnlyPrimaryInterface:
     ):
         # Hot-plug feature should be able to support up to 4 hot-plugged interfaces
         for interface in multiple_hot_plugged_interfaces:
-            wait_for_interface_hot_plug_completion(vmi=running_vm_for_nic_hot_plug.vmi, interface_name=interface)
+            wait_for_interface_hot_plug_completion(
+                vmi=running_vm_for_nic_hot_plug.vmi, interface_name=interface
+            )
 
     @pytest.mark.polarion("CNV-10130")
-    @pytest.mark.post_upgrade
     @pytest.mark.dependency(
         name=TEST_BASIC_HOT_PLUGGED_INTERFACE_CONNECTIVITY,
         depends=["test_vmi_spec_updated_with_hot_plugged_interface"],
@@ -550,7 +566,9 @@ class TestHotPlugInterfaceToVmWithOnlyPrimaryInterface:
     @pytest.mark.polarion("CNV-10306")
     @pytest.mark.dependency(
         name="test_primary_interface_not_modified_after_hot_plug",
-        depends=[TEST_BASIC_HOT_PLUGGED_INTERFACE_CONNECTIVITY],
+        depends=[
+            "test_basic_connectivity_of_hot_plugged_interface_after_second_migration"
+        ],
     )
     def test_primary_interface_not_modified_after_hot_plug(
         self,
@@ -582,7 +600,6 @@ class TestHotPlugInterfaceToVmWithOnlyPrimaryInterface:
         )
 
     @pytest.mark.polarion("CNV-10169")
-    @pytest.mark.post_upgrade
     def test_hot_plug_flat_overlay_network(
         self,
         running_vm_for_nic_hot_plug,
@@ -624,7 +641,9 @@ class TestHotPlugInterfaceToVmWithOnlyPrimaryInterface:
         )
 
 
-@pytest.mark.usefixtures("secondary_interfaces_tests_start_time", "hot_unplugged_interface_mac_address")
+@pytest.mark.usefixtures(
+    "secondary_interfaces_tests_start_time", "hot_unplugged_interface_mac_address"
+)
 class TestHotPlugInterfaceToVmWithSecondaryInterface:
     @pytest.mark.parametrize(
         "guest_interface_name",
@@ -638,6 +657,9 @@ class TestHotPlugInterfaceToVmWithSecondaryInterface:
                 marks=(pytest.mark.polarion("CNV-10150")),
             ),
         ],
+    )
+    @pytest.mark.dependency(
+        name="test_basic_connectivity_vm_with_secondary_and_hot_plugged_interfaces",
     )
     def test_basic_connectivity_vm_with_secondary_and_hot_plugged_interfaces(
         self,
@@ -658,9 +680,11 @@ class TestHotPlugInterfaceToVmWithSecondaryInterface:
         )
 
     @pytest.mark.polarion("CNV-10147")
-    @pytest.mark.post_upgrade
     @pytest.mark.dependency(
         name="test_hot_unplugged_interface_removed_from_vmi_spec",
+        depends=[
+            "test_basic_connectivity_vm_with_secondary_and_hot_plugged_interfaces"
+        ],
     )
     def test_hot_unplugged_interface_removed_from_vmi_spec(
         self,
@@ -674,7 +698,6 @@ class TestHotPlugInterfaceToVmWithSecondaryInterface:
             )
 
     @pytest.mark.polarion("CNV-10148")
-    @pytest.mark.post_upgrade
     @pytest.mark.dependency(
         name="test_basic_connectivity_vm_with_secondary_after_hot_unplug",
         depends=["test_hot_unplugged_interface_removed_from_vmi_spec"],

@@ -76,5 +76,9 @@ def test_cnv_deployment_priority_class_name(
 @pytest.mark.gating
 @pytest.mark.polarion("CNV-8264")
 def test_cnv_deployment_container_image(cnv_deployment_by_name):
-    assert_cnv_deployment_container_image_not_in_upstream(cnv_deployment=cnv_deployment_by_name)
-    assert_cnv_deployment_container_env_image_not_in_upstream(cnv_deployment=cnv_deployment_by_name)
+    assert_cnv_deployment_container_image_not_in_upstream(
+        cnv_deployment=cnv_deployment_by_name
+    )
+    assert_cnv_deployment_container_env_image_not_in_upstream(
+        cnv_deployment=cnv_deployment_by_name
+    )

@@ -9,12 +9,6 @@ from ocp_resources.template import Template
 from pytest_testconfig import config as py_config
 
 from tests.compute.utils import pause_optional_migrate_unpause_and_check_connectivity
-from tests.compute.virt.gpu.constants import (
-    MDEV_AVAILABLE_INSTANCES_STR,
-    MDEV_GRID_AVAILABLE_INSTANCES_STR,
-    VGPU_DEVICE_NAME_STR,
-    VGPU_GRID_NAME_STR,
-)
 from tests.compute.virt.gpu.utils import (
     get_num_gpu_devices_in_rhel_vm,
     restart_and_check_gpu_exists,
@@ -24,6 +18,12 @@ from tests.compute.virt.gpu.utils import (
 )
 from tests.compute.virt.utils import running_sleep_in_linux
 from tests.os_params import RHEL_LATEST, RHEL_LATEST_LABELS, RHEL_LATEST_OS
+from utilities.constants import (
+    MDEV_AVAILABLE_INSTANCES,
+    MDEV_GRID_T4_16Q_AVAILABLE_INSTANCES,
+    VGPU_DEVICE_NAME,
+    VGPU_GRID_T4_16Q_NAME,
+)
 from utilities.virt import (
     VirtualMachineForTestsFromTemplate,
     running_vm,
@@ -32,7 +32,7 @@ from utilities.virt import (
 
 pytestmark = [
     pytest.mark.post_upgrade,
-    pytest.mark.usefixtures("non_existent_mdev_bus_nodes"),
+    pytest.mark.usefixtures("skip_if_no_gpu_node", "non_existent_mdev_bus_nodes"),
 ]
 
 
@@ -45,7 +45,7 @@ def gpu_vmb(
     unprivileged_client,
     namespace,
     golden_image_dv_scope_module_data_source_scope_class,
-    supported_gpu_device,
+    gpu_nodes,
     gpu_vma,
 ):
     """
@@ -58,7 +58,7 @@ def gpu_vmb(
         labels=Template.generate_template_labels(**RHEL_LATEST_LABELS),
         data_source=golden_image_dv_scope_module_data_source_scope_class,
         node_selector=gpu_vma.node_selector,
-        gpu_name=supported_gpu_device[VGPU_DEVICE_NAME_STR],
+        gpu_name=VGPU_DEVICE_NAME,
     ) as vm:
         running_vm(vm=vm)
         yield vm
@@ -70,8 +70,7 @@ def node_mdevtype_gpu_vm(
     unprivileged_client,
     namespace,
     golden_image_dv_scope_module_data_source_scope_class,
-    nodes_with_supported_gpus,
-    supported_gpu_device,
+    gpu_nodes,
 ):
     """
     VM Fixture for nodeMediatedDeviceType vGPU based Tests.
@@ -85,8 +84,7 @@ def node_mdevtype_gpu_vm(
         namespace=namespace,
         unprivileged_client=unprivileged_client,
         data_source=golden_image_dv_scope_module_data_source_scope_class,
-        node_selector=[*nodes_with_supported_gpus][1].name,
-        gpu_name=supported_gpu_device[VGPU_GRID_NAME_STR],
+        node_selector=[*gpu_nodes][1].name,
     ) as vm:
         running_vm(vm=vm)
         yield vm
@@ -94,7 +92,11 @@ def node_mdevtype_gpu_vm(
 
 @pytest.fixture(scope="class")
 def vm_with_no_gpu(gpu_vma, node_mdevtype_gpu_vm):
-    return [vm.name for vm in [gpu_vma, node_mdevtype_gpu_vm] if not get_num_gpu_devices_in_rhel_vm(vm=vm) == 1]
+    return [
+        vm.name
+        for vm in [gpu_vma, node_mdevtype_gpu_vm]
+        if not get_num_gpu_devices_in_rhel_vm(vm=vm) == 1
+    ]
 
 
 @pytest.mark.parametrize(
@@ -110,7 +112,7 @@ def vm_with_no_gpu(gpu_vma, node_mdevtype_gpu_vm):
             {
                 "vm_name": "rhel-vgpu-gpus-spec-vm",
                 "template_labels": RHEL_LATEST_LABELS,
-                "gpu_device": VGPU_DEVICE_NAME_STR,
+                "gpu_name": VGPU_DEVICE_NAME,
             },
         ),
     ],
@@ -125,26 +127,27 @@ class TestVGPURHELGPUSSpec:
     """
 
     @pytest.mark.polarion("CNV-7259")
-    def test_permitted_hostdevices_vgpu_visible(self, gpu_vma, nodes_with_supported_gpus, supported_gpu_device):
+    def test_permitted_hostdevices_vgpu_visible(self, gpu_vma, gpu_nodes):
         """
         Test Permitted HostDevice is visible and count updated under Capacity/Allocatable
         section of the GPU Node.
         """
-        vgpu_device_name = supported_gpu_device[VGPU_DEVICE_NAME_STR]
-        verify_gpu_device_exists_on_node(gpu_nodes=nodes_with_supported_gpus, device_name=vgpu_device_name)
+        verify_gpu_device_exists_on_node(
+            gpu_nodes=gpu_nodes, device_name=VGPU_DEVICE_NAME
+        )
         verify_gpu_expected_count_updated_on_node(
-            gpu_nodes=nodes_with_supported_gpus,
-            device_name=vgpu_device_name,
-            expected_count=supported_gpu_device[MDEV_AVAILABLE_INSTANCES_STR],
+            gpu_nodes=gpu_nodes,
+            device_name=VGPU_DEVICE_NAME,
+            expected_count=MDEV_AVAILABLE_INSTANCES,
         )
 
     @pytest.mark.dependency(name=f"{TESTS_CLASS_NAME}::test_access_vgpus_rhel_vm")
     @pytest.mark.polarion("CNV-4761")
-    def test_access_vgpus_rhel_vm(self, supported_gpu_device, gpu_vma):
+    def test_access_vgpus_rhel_vm(self, gpu_vma):
         """
         Test vGPU is accessible in VM with GPUs spec.
         """
-        verify_gpu_device_exists_in_vm(vm=gpu_vma, supported_gpu_device=supported_gpu_device)
+        verify_gpu_device_exists_in_vm(vm=gpu_vma)
 
     @pytest.mark.dependency(depends=[f"{TESTS_CLASS_NAME}::test_access_vgpus_rhel_vm"])
     @pytest.mark.polarion("CNV-8080")
@@ -157,11 +160,11 @@ class TestVGPURHELGPUSSpec:
 
     @pytest.mark.dependency(depends=[f"{TESTS_CLASS_NAME}::test_access_vgpus_rhel_vm"])
     @pytest.mark.polarion("CNV-4767")
-    def test_restart_vgpus_rhel_vm(self, gpu_vma, supported_gpu_device):
+    def test_restart_vgpus_rhel_vm(self, gpu_vma):
         """
         Test VM with vGPU using GPUs spec, can be restarted successfully.
         """
-        restart_and_check_gpu_exists(vm=gpu_vma, supported_gpu_device=supported_gpu_device)
+        restart_and_check_gpu_exists(vm=gpu_vma)
 
     @pytest.mark.dependency(depends=[f"{TESTS_CLASS_NAME}::test_access_vgpus_rhel_vm"])
     @pytest.mark.polarion("CNV-8572")
@@ -169,8 +172,14 @@ class TestVGPURHELGPUSSpec:
         """
         Test vGPU is accessible in both the RHEL VMs, using same GPU, using GPUs spec.
         """
-        vm_with_no_gpu = [vm.name for vm in [gpu_vma, gpu_vmb] if not get_num_gpu_devices_in_rhel_vm(vm=vm) == 1]
-        assert not vm_with_no_gpu, f"GPU does not exist in following vms: {vm_with_no_gpu}"
+        vm_with_no_gpu = [
+            vm.name
+            for vm in [gpu_vma, gpu_vmb]
+            if not get_num_gpu_devices_in_rhel_vm(vm=vm) == 1
+        ]
+        assert (
+            not vm_with_no_gpu
+        ), f"GPU does not exist in following vms: {vm_with_no_gpu}"
 
 
 @pytest.mark.parametrize(
@@ -186,11 +195,12 @@ class TestVGPURHELGPUSSpec:
             {
                 "vm_name": "rhel-vgpu-gpus-spec-vm1",
                 "template_labels": RHEL_LATEST_LABELS,
-                "gpu_device": VGPU_DEVICE_NAME_STR,
+                "gpu_name": VGPU_DEVICE_NAME,
             },
             {
                 "vm_name": "node-mdevtype-rhel-vgpu-gpus-spec-vm2",
                 "template_labels": RHEL_LATEST_LABELS,
+                "gpu_name": VGPU_GRID_T4_16Q_NAME,
             },
         ),
     ],
@@ -207,7 +217,7 @@ class TestNodeMDEVTypeVGPURHELGPUSSpec:
 
     @pytest.mark.polarion("CNV-8744")
     def test_node_specific_permitted_hostdevices_vgpu_visible(
-        self, gpu_vma, node_mdevtype_gpu_vm, nodes_with_supported_gpus, supported_gpu_device
+        self, gpu_vma, node_mdevtype_gpu_vm, gpu_nodes
     ):
         """
         Test Permitted HostDevice is visible and count updated under Capacity/Allocatable
@@ -219,19 +229,21 @@ class TestNodeMDEVTypeVGPURHELGPUSSpec:
         Without the use of 'nodeMediatedDeviceTypes' in HCO CR, all the nodes, would have
         the same mdevtype configured for all the nodes.
         """
-        vgpu_device_name = supported_gpu_device[VGPU_DEVICE_NAME_STR]
-        vgpu_grid_name = supported_gpu_device[VGPU_GRID_NAME_STR]
-        verify_gpu_device_exists_on_node(gpu_nodes=nodes_with_supported_gpus[:1], device_name=vgpu_device_name)
-        verify_gpu_device_exists_on_node(gpu_nodes=nodes_with_supported_gpus[1:2], device_name=vgpu_grid_name)
-        verify_gpu_expected_count_updated_on_node(
-            gpu_nodes=nodes_with_supported_gpus[:1],
-            device_name=vgpu_device_name,
-            expected_count=supported_gpu_device[MDEV_AVAILABLE_INSTANCES_STR],
+        verify_gpu_device_exists_on_node(
+            gpu_nodes=[*gpu_nodes][:1], device_name=VGPU_DEVICE_NAME
+        )
+        verify_gpu_device_exists_on_node(
+            gpu_nodes=[*gpu_nodes][1:2], device_name=VGPU_GRID_T4_16Q_NAME
         )
         verify_gpu_expected_count_updated_on_node(
-            gpu_nodes=nodes_with_supported_gpus[1:2],
-            device_name=vgpu_grid_name,
-            expected_count=supported_gpu_device[MDEV_GRID_AVAILABLE_INSTANCES_STR],
+            gpu_nodes=[*gpu_nodes][:1],
+            device_name=VGPU_DEVICE_NAME,
+            expected_count=MDEV_AVAILABLE_INSTANCES,
+        )
+        verify_gpu_expected_count_updated_on_node(
+            gpu_nodes=[*gpu_nodes][1:2],
+            device_name=VGPU_GRID_T4_16Q_NAME,
+            expected_count=MDEV_GRID_T4_16Q_AVAILABLE_INSTANCES,
         )
 
     @pytest.mark.polarion("CNV-8745")
@@ -244,4 +256,6 @@ class TestNodeMDEVTypeVGPURHELGPUSSpec:
         """
         Test vGPU is accessible in both the RHEL VMs, using GPUs spec.
         """
-        assert not vm_with_no_gpu, f"GPU does not exist in following vms: {vm_with_no_gpu}"
+        assert (
+            not vm_with_no_gpu
+        ), f"GPU does not exist in following vms: {vm_with_no_gpu}"

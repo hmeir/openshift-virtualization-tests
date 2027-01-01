@@ -16,26 +16,34 @@ from utilities.hco import (
 pytestmark = pytest.mark.gating
 
 
-def validate_custom_template_added(hyperconverged_status_templates_scope_function, ssp_spec_templates_scope_function):
+def validate_custom_template_added(
+    hyperconverged_status_templates_scope_function, ssp_spec_templates_scope_function
+):
     validate_template_dict(
         template_dict=hyperconverged_status_templates_scope_function,
         resource_string="HCO.status",
     )
-    validate_template_dict(template_dict=ssp_spec_templates_scope_function, resource_string="SSP.spec")
+    validate_template_dict(
+        template_dict=ssp_spec_templates_scope_function, resource_string="SSP.spec"
+    )
 
 
 def validate_template_dict(template_dict, resource_string):
     custom_template_name = CUSTOM_CRON_TEMPLATE["metadata"]["name"]
-    custom_template_dict = get_template_dict_by_name(template_name=custom_template_name, templates=template_dict)
+    custom_template_dict = get_template_dict_by_name(
+        template_name=custom_template_name, templates=template_dict
+    )
     assert custom_template_dict, (
-        f"Custom template: {custom_template_name} not found " f"in {resource_string}: {template_dict}"
+        f"Custom template: {custom_template_name} not found "
+        f"in {resource_string}: {template_dict}"
     )
     template_copy = deepcopy(custom_template_dict)
     if "status" in template_copy:
         del template_copy["status"]
     del template_copy["spec"]["template"]["status"]
     assert CUSTOM_CRON_TEMPLATE == template_copy, (
-        f"Custom template: {CUSTOM_CRON_TEMPLATE} is not found " f"in hco.status: {template_copy}"
+        f"Custom template: {CUSTOM_CRON_TEMPLATE} is not found "
+        f"in hco.status: {template_copy}"
     )
 
 
@@ -60,7 +68,9 @@ def updated_hco_cr_custom_template_scope_class(
 class TestCustomTemplates:
     @pytest.mark.order(before="test_add_custom_data_import_cron_template_disable_fg")
     @pytest.mark.polarion("CNV-8707")
-    def test_custom_template_status(self, hyperconverged_status_templates_scope_function):
+    def test_custom_template_status(
+        self, hyperconverged_status_templates_scope_function
+    ):
         custom_template_name = CUSTOM_CRON_TEMPLATE["metadata"]["name"]
         custom_templates_name = [
             template["metadata"]["name"]
@@ -70,7 +80,8 @@ class TestCustomTemplates:
             )
         ]
         assert custom_template_name in custom_templates_name, (
-            f"Custom template: {custom_template_name} is not found" f" in hco.status: {custom_templates_name}"
+            f"Custom template: {custom_template_name} is not found"
+            f" in hco.status: {custom_templates_name}"
         )
 
     @pytest.mark.order(before="test_add_custom_data_import_cron_template_disable_fg")
@@ -96,7 +107,9 @@ class TestCustomTemplates:
         ssp_spec_templates_scope_function,
         image_stream_names,
     ):
-        wait_for_auto_boot_config_stabilization(admin_client=admin_client, hco_namespace=hco_namespace)
+        wait_for_auto_boot_config_stabilization(
+            admin_client=admin_client, hco_namespace=hco_namespace
+        )
         error_message_base = "With enableCommonBootImageImport featuregate disabled,"
         validate_custom_template_added(
             hyperconverged_status_templates_scope_function=hyperconverged_status_templates_scope_function,
@@ -106,14 +119,16 @@ class TestCustomTemplates:
             hco_status_templates=hyperconverged_status_templates_scope_function,
             template_type="commonTemplate",
         )
-        assert (
-            not common_templates
-        ), f"{error_message_base}, hco.status did not get updated to remove commonTemplates: {common_templates}"
+        assert not common_templates, (
+            f"{error_message_base}, hco.status did not get updated to "
+            f"remove commonTemplates: {common_templates}"
+        )
 
         assert len(ssp_spec_templates_scope_function) == 1, (
             f"{error_message_base} SSP.spec did not get updated to remove existing "
             f"commonTemplates: {ssp_spec_templates_scope_function}"
         )
-        assert (
-            not image_stream_names
-        ), f"{error_message_base} ImageStream resources were not removed as expected: {image_stream_names}"
+        assert not image_stream_names, (
+            f"{error_message_base} ImageStream resources were not "
+            f"removed as expected: {image_stream_names}"
+        )

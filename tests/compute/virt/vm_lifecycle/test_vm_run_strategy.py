@@ -101,23 +101,32 @@ def updated_vm_run_strategy(run_strategy, vm_for_test):
     if vm_for_test.instance.spec.runStrategy != run_strategy:
         LOGGER.info(f"Update VM with runStrategy {run_strategy}")
 
-        if vm_for_test.vmi.exists and vm_for_test.vmi.status == VirtualMachineInstance.Status.RUNNING:
+        if (
+            vm_for_test.vmi.exists
+            and vm_for_test.vmi.status == VirtualMachineInstance.Status.RUNNING
+        ):
             vm_for_test.stop(wait=True)
 
-        ResourceEditor(patches={vm_for_test: {"spec": {"runStrategy": run_strategy}}}).update()
+        ResourceEditor(
+            patches={vm_for_test: {"spec": {"runStrategy": run_strategy}}}
+        ).update()
     return run_strategy
 
 
 @pytest.fixture(scope="class")
 def matrix_updated_vm_run_strategy(run_strategy_matrix__class__, lifecycle_vm):
     # Update the VM run strategy from run_strategy_matrix__class__
-    return updated_vm_run_strategy(run_strategy=run_strategy_matrix__class__, vm_for_test=lifecycle_vm)
+    return updated_vm_run_strategy(
+        run_strategy=run_strategy_matrix__class__, vm_for_test=lifecycle_vm
+    )
 
 
 @pytest.fixture()
 def request_updated_vm_run_strategy(request, lifecycle_vm):
     # Update the VM run strategy from request.param
-    return updated_vm_run_strategy(run_strategy=request.param["run_strategy"], vm_for_test=lifecycle_vm)
+    return updated_vm_run_strategy(
+        run_strategy=request.param["run_strategy"], vm_for_test=lifecycle_vm
+    )
 
 
 @pytest.fixture()
@@ -136,7 +145,9 @@ def run_vm_action(vm, vm_action, expected_exceptions=None):
             try:
                 getattr(vm, vm_action)(wait=True, timeout=TIMEOUT_10MIN)
             except ApiException as e:
-                if re.search(pattern=rf"{'|'.join(expected_exceptions)}", string=str(e)):
+                if re.search(
+                    pattern=rf"{'|'.join(expected_exceptions)}", string=str(e)
+                ):
                     return True
                 raise e
         else:
@@ -177,7 +188,9 @@ def verify_vm_action(vm, vm_action, run_strategy):
 
 def pause_unpause_vmi_and_verify_status(vm):
     vm.vmi.pause(wait=True)
-    assert vm.printable_status == vm.Status.PAUSED, f"VM is not paused, status: {vm.printable_status}"
+    assert (
+        vm.printable_status == vm.Status.PAUSED
+    ), f"VM is not paused, status: {vm.printable_status}"
     vm.vmi.unpause(wait=True)
     verify_vm_ready_status(vm=vm)
 
@@ -226,7 +239,9 @@ class TestRunStrategyBaseActions:
         matrix_updated_vm_run_strategy,
         vm_action,
     ):
-        LOGGER.info(f"Verify VM with run strategy {matrix_updated_vm_run_strategy} and VM action {vm_action}")
+        LOGGER.info(
+            f"Verify VM with run strategy {matrix_updated_vm_run_strategy} and VM action {vm_action}"
+        )
         verify_vm_action(
             vm=lifecycle_vm,
             vm_action=vm_action,
@@ -293,7 +308,9 @@ class TestRunStrategyAdvancedActions:
     def test_run_strategy_pause_unpause_vmi(
         self, lifecycle_vm, request_updated_vm_run_strategy, start_vm_if_not_running
     ):
-        LOGGER.info(f"Verify VMI pause/un-pause with runStrategy: {request_updated_vm_run_strategy}")
+        LOGGER.info(
+            f"Verify VMI pause/un-pause with runStrategy: {request_updated_vm_run_strategy}"
+        )
         pause_unpause_vmi_and_verify_status(vm=lifecycle_vm)
 
     @pytest.mark.parametrize(
@@ -317,9 +334,11 @@ class TestRunStrategyAdvancedActions:
         skip_upstream,
         skip_when_one_node,
         skip_if_no_common_cpu,
-        skip_access_mode_rwo_scope_function,
+        skip_rwo_default_access_mode,
         lifecycle_vm,
         request_updated_vm_run_strategy,
         start_vm_if_not_running,
     ):
-        migrate_validate_run_strategy_vm(vm=lifecycle_vm, run_strategy=request_updated_vm_run_strategy)
+        migrate_validate_run_strategy_vm(
+            vm=lifecycle_vm, run_strategy=request_updated_vm_run_strategy
+        )

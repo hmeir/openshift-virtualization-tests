@@ -27,7 +27,8 @@ def validate_virtctl_versions(virtctl_bin):
         len(client_and_server_versions) == 2
     ), "regex did not produced the expected number of matches: {virtctl_output}"
     assert len(set(client_and_server_versions)) == 1, (
-        "Compare error: virtctl client and server versions are not identical: " f"versions={client_and_server_versions}"
+        "Compare error: virtctl client and server versions are not identical: "
+        f"versions={client_and_server_versions}"
     )
 
 
@@ -84,11 +85,15 @@ class TestDisconnectedVirtctlDownloadAndExecute:
         ],
         indirect=["downloaded_and_extracted_virtctl_binary_for_os"],
     )
-    def test_download_and_execute_virtcli_binary_linux(self, downloaded_and_extracted_virtctl_binary_for_os, platform):
+    def test_download_and_execute_virtcli_binary_linux(
+        self, downloaded_and_extracted_virtctl_binary_for_os, platform
+    ):
         assert os.path.exists(downloaded_and_extracted_virtctl_binary_for_os)
         # this part should only be repeated if the execution is being done on a matching platform:
         if get_machine_platform() == platform:
-            validate_virtctl_versions(virtctl_bin=downloaded_and_extracted_virtctl_binary_for_os)
+            validate_virtctl_versions(
+                virtctl_bin=downloaded_and_extracted_virtctl_binary_for_os
+            )
 
 
 class TestDisconnectedVirtctlAllLinksInternal:

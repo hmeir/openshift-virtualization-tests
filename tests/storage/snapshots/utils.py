@@ -4,11 +4,12 @@ import shlex
 import pytest
 from kubernetes.client.rest import ApiException
 from ocp_resources.virtual_machine_snapshot import VirtualMachineSnapshot
+from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 
 from tests.storage.snapshots.constants import ERROR_MSG_USER_CANNOT_CREATE_VM_SNAPSHOTS
-from utilities.constants import TIMEOUT_2MIN, TIMEOUT_5SEC, TIMEOUT_10MIN
-from utilities.virt import VirtualMachineForTests, running_vm
+from utilities.constants import TIMEOUT_10MIN
+from utilities.virt import running_vm
 
 
 def expected_output_after_restore(snapshot_number):
@@ -24,8 +25,8 @@ def expected_output_after_restore(snapshot_number):
     """
     files = []
     for idx in range(snapshot_number - 1):
-        files.append(f"before-snap-{idx + 1}.txt")
-        files.append(f"after-snap-{idx + 1}.txt")
+        files.append(f"before-snap-{idx+1}.txt")
+        files.append(f"after-snap-{idx+1}.txt")
     files.append(f"before-snap-{snapshot_number}.txt ")
     files.sort()
     return " ".join(files)
@@ -36,7 +37,7 @@ def fail_to_create_snapshot_no_permissions(snapshot_name, namespace, vm_name, cl
         ApiException,
         match=ERROR_MSG_USER_CANNOT_CREATE_VM_SNAPSHOTS,
     ):
-        with VirtualMachineSnapshot(
+        with cluster_resource(VirtualMachineSnapshot)(
             name=snapshot_name,
             namespace=namespace,
             vm_name=vm_name,
@@ -45,12 +46,12 @@ def fail_to_create_snapshot_no_permissions(snapshot_name, namespace, vm_name, cl
             return
 
 
-def assert_directory_existence(expected_result: bool, windows_vm: VirtualMachineForTests, directory_path: str) -> None:
+def assert_directory_existence(expected_result, windows_vm, directory_path):
     cmd = shlex.split(f'powershell -command "Test-Path -Path {directory_path}"')
-    out = run_ssh_commands(host=windows_vm.ssh_exec, commands=cmd, wait_timeout=TIMEOUT_2MIN, sleep=TIMEOUT_5SEC)[
-        0
-    ].strip()
-    assert expected_result == ast.literal_eval(out), f"Directory exist: {out}, expected result: {expected_result}"
+    out = run_ssh_commands(host=windows_vm.ssh_exec, commands=cmd)[0].strip()
+    assert expected_result == ast.literal_eval(
+        out
+    ), f"Directory exist: {out}, expected result: {expected_result}"
 
 
 def start_windows_vm_after_restore(vm_restore, windows_vm):

@@ -1,15 +1,5 @@
 from utilities.constants import KUBEVIRT_STR
 
-KUBEVIRT_STR_LOWER = KUBEVIRT_STR.lower()
-ROLE_BINDING_LIST = [
-    "kubevirt-controller",
-    "kubevirt-handler",
-    "kubevirt-apiserver",
-]
-KUBEVIRT_VIRT_OPERATOR_READY = "kubevirt_virt_operator_ready"
-SSP_HIGH_RATE_REJECTED_VMS = "SSPHighRateRejectedVms"
-BAD_HTTPGET_PATH = "/metrics-fake"
-SSP_COMMON_TEMPLATES_MODIFICATION_REVERTED = "SSPCommonTemplatesModificationReverted"
 VIRT_ALERTS_LIST = [
     "VirtOperatorDown",
     "NoReadyVirtOperator",
@@ -30,10 +20,16 @@ VIRT_ALERTS_LIST = [
     "VirtHandlerRESTErrorsHigh",
     "VirtHandlerRESTErrorsBurst",
 ]
+SSP_DOWN = "SSPDown"
+SSP_TEMPLATE_VALIDATOR_DOWN = "SSPTemplateValidatorDown"
+SSP_FAILING_TO_RECONCILE = "SSPFailingToReconcile"
 SSP_ALERTS_LIST = [
-    "SSPDown",
-    "SSPTemplateValidatorDown",
-    "SSPFailingToReconcile",
-    "SSPCommonTemplatesModificationReverted",
-    SSP_HIGH_RATE_REJECTED_VMS,
+    SSP_DOWN,
+    SSP_TEMPLATE_VALIDATOR_DOWN,
+    SSP_FAILING_TO_RECONCILE,
 ]
+KUBEVIRT_HYPERCONVERGED_OPERATOR_HEALTH_STATUS = (
+    "kubevirt_hyperconverged_operator_health_status"
+)
+KUBEVIRT_STR_LOWER = KUBEVIRT_STR.lower()
+CONTAINERIZED_DATA_IMPORTER = "containerized-data-importer"

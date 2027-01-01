@@ -71,7 +71,9 @@ class TestWindowsTabletDevice:
                 {
                     "vm_name": "windows-usb-tablet-device-vm",
                     "template_labels": WINDOWS_LATEST_LABELS,
-                    "vm_dict": utils.set_vm_tablet_device_dict({"name": "tablet1", "type": "tablet", "bus": "usb"}),
+                    "vm_dict": utils.set_vm_tablet_device_dict(
+                        {"name": "tablet1", "type": "tablet", "bus": "usb"}
+                    ),
                 },
                 marks=pytest.mark.polarion("CNV-2644"),
             ),
@@ -102,7 +104,9 @@ class TestWindowsTabletDevice:
                 {
                     "vm_name": "windows-virtio-tablet-device-vm",
                     "template_labels": WINDOWS_LATEST_LABELS,
-                    "vm_dict": utils.set_vm_tablet_device_dict({"name": "win_tablet", "type": "tablet", "bus": VIRTIO}),
+                    "vm_dict": utils.set_vm_tablet_device_dict(
+                        {"name": "win_tablet", "type": "tablet", "bus": VIRTIO}
+                    ),
                 },
                 marks=pytest.mark.polarion("CNV-3444"),
             ),
@@ -203,4 +207,6 @@ def test_windows_desktop_default_tablet_device(
         driver_state="Running",
     )
 
-    utils.check_vm_xml_tablet_device(vm=golden_image_vm_instance_from_template_multi_storage_scope_function)
+    utils.check_vm_xml_tablet_device(
+        vm=golden_image_vm_instance_from_template_multi_storage_scope_function
+    )

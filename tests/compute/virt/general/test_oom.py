@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from multiprocessing import Process
 
 import pytest
+from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 from pytest_testconfig import py_config
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
@@ -25,7 +26,9 @@ pytestmark = pytest.mark.tier3
 LOGGER = logging.getLogger(__name__)
 
 
-STRESS_OOM_COMMAND = STRESS_CPU_MEM_IO_COMMAND.format(workers="1", memory="100%", timeout="30m")
+STRESS_OOM_COMMAND = STRESS_CPU_MEM_IO_COMMAND.format(
+    workers="1", memory="100%", timeout="30m"
+)
 
 
 def verify_vm_not_crashed(vm):
@@ -41,7 +44,7 @@ def verify_memory_overuse(pod):
 @pytest.fixture()
 def fedora_oom_vm(namespace, unprivileged_client):
     name = "oom-vm"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
         body=fedora_vm_body(name=name),
@@ -71,11 +74,15 @@ def start_file_transfer(vm):
 
     def _transfer_loop():
         while True:
-            vm.ssh_exec.fs.transfer(path_src=file_name, target_host=vm.ssh_exec, path_dst="new_file")
+            vm.ssh_exec.fs.transfer(
+                path_src=file_name, target_host=vm.ssh_exec, path_dst="new_file"
+            )
 
     run_ssh_commands(
         host=vm.ssh_exec,
-        commands=shlex.split(f"{'wsl' if 'windows' in vm.name else ''} dd if=/dev/zero of={file_name} bs=100M count=1"),
+        commands=shlex.split(
+            f"{'wsl' if 'windows' in vm.name else ''} dd if=/dev/zero of={file_name} bs=100M count=1"
+        ),
         tcp_timeout=TCP_TIMEOUT_30SEC,
     )
 
@@ -91,7 +98,9 @@ def start_file_transfer(vm):
 def wait_vm_oom(vm):
     LOGGER.info(f"Monitoring VM {vm.name} under stress for 15 min")
     virt_launcher_pod = vm.vmi.virt_launcher_pod
-    samples = TimeoutSampler(wait_timeout=TIMEOUT_15MIN, sleep=10, func=lambda: virt_launcher_pod.status)
+    samples = TimeoutSampler(
+        wait_timeout=TIMEOUT_15MIN, sleep=10, func=lambda: virt_launcher_pod.status
+    )
     try:
         for sample in samples:
             if sample != virt_launcher_pod.Status.RUNNING:
@@ -113,8 +122,10 @@ def test_vm_fedora_oom(fedora_oom_vm, fedora_oom_stress_started):
         pytest.param(
             {
                 "dv_name": "dv-win10-wsl2",
-                "image": os.path.join(Images.Windows.UEFI_WIN_DIR, Images.Windows.WIN10_WSL2_IMG),
-                "dv_size": Images.Windows.DEFAULT_DV_SIZE,
+                "image": os.path.join(
+                    Images.Windows.DIR, Images.Windows.WIN10_WSL2_IMG
+                ),
+                "dv_size": Images.Windows.WSL2_DV_SIZE,
                 "storage_class": py_config["default_storage_class"],
             },
             {

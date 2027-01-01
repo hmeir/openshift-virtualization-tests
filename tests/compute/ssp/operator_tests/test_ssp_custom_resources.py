@@ -48,7 +48,9 @@ def test_verify_ssp_cr_conditions(ssp_resource_scope_function):
 @pytest.mark.parametrize(
     "pods_list_with_given_prefix",
     [
-        pytest.param({"pods_prefix_name": SSP_OPERATOR}, marks=pytest.mark.polarion("CNV-7002")),
+        pytest.param(
+            {"pods_prefix_name": SSP_OPERATOR}, marks=pytest.mark.polarion("CNV-7002")
+        ),
         pytest.param(
             {"pods_prefix_name": VIRT_TEMPLATE_VALIDATOR},
             marks=pytest.mark.polarion("CNV-7003"),
@@ -57,7 +59,9 @@ def test_verify_ssp_cr_conditions(ssp_resource_scope_function):
     indirect=True,
 )
 def test_priority_class_value(pods_list_with_given_prefix):
-    verify_pods_priority_class_value(pods=pods_list_with_given_prefix, expected_value="system-cluster-critical")
+    verify_pods_priority_class_value(
+        pods=pods_list_with_given_prefix, expected_value="system-cluster-critical"
+    )
 
 
 @pytest.fixture()
@@ -73,14 +77,24 @@ def virt_template_validator_pods(admin_client, hco_namespace):
 
 @pytest.fixture()
 def pods_with_same_node(virt_template_validator_pods):
-    pods_node_name = {pod.name: pod.instance.spec.nodeName for pod in virt_template_validator_pods}
+    pods_node_name = {
+        pod.name: pod.instance.spec.nodeName for pod in virt_template_validator_pods
+    }
     node_name_count = Counter(pods_node_name.values())
-    return [pod.name for pod in virt_template_validator_pods if node_name_count[pods_node_name[pod.name]] > 1]
+    return [
+        pod.name
+        for pod in virt_template_validator_pods
+        if node_name_count[pods_node_name[pod.name]] > 1
+    ]
 
 
 @pytest.fixture()
 def virt_template_validator_without_affinity(virt_template_validator_pods):
-    return [pod.name for pod in virt_template_validator_pods if "affinity" not in pod.instance.to_dict()["spec"]]
+    return [
+        pod.name
+        for pod in virt_template_validator_pods
+        if "affinity" not in pod.instance.to_dict()["spec"]
+    ]
 
 
 @pytest.fixture()
@@ -106,7 +120,11 @@ def test_podantiaffinity(
         not virt_template_validator_without_affinity
     ), f"Affinity is not defined in {virt_template_validator_without_affinity}"
 
+    assert not virt_template_validator_without_podantiaffinity, (
+        "podantiaffinity not defined "
+        f"in {virt_template_validator_without_podantiaffinity}"
+    )
+
     assert (
-        not virt_template_validator_without_podantiaffinity
-    ), f"podantiaffinity not defined in {virt_template_validator_without_podantiaffinity}"
-    assert not pods_with_same_node, f"pods {pods_with_same_node} are getting scheduled on same nodes"
+        not pods_with_same_node
+    ), f"pods {pods_with_same_node} are getting scheduled on same nodes"

@@ -8,10 +8,19 @@ from ocp_resources.machine_config_pool import MachineConfigPool
 from ocp_resources.namespace import Namespace
 from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
-from ocp_utilities.infra import assert_nodes_in_healthy_condition, assert_nodes_schedulable
+from ocp_utilities.infra import (
+    assert_nodes_in_healthy_condition,
+    assert_nodes_schedulable,
+)
 from timeout_sampler import TimeoutSampler
 
-from utilities.constants import KUBELET_READY_CONDITION, TIMEOUT_1MIN, TIMEOUT_5MIN, TIMEOUT_5SEC, TIMEOUT_10MIN
+from utilities.constants import (
+    KUBELET_READY_CONDITION,
+    TIMEOUT_1MIN,
+    TIMEOUT_5MIN,
+    TIMEOUT_5SEC,
+    TIMEOUT_10MIN,
+)
 from utilities.hco import get_installed_hco_csv, wait_for_hco_conditions
 from utilities.infra import storage_sanity_check, wait_for_pods_running
 from utilities.operator import wait_for_cluster_operator_stabilize
@@ -51,12 +60,16 @@ def hco_managed_data_import_crons(hyperconverged_resource_scope_session):
 
 @pytest.fixture(scope="session")
 def data_import_cron_managed_datasources(golden_images_namespace):
-    return get_data_sources_managed_by_data_import_cron(namespace=golden_images_namespace.name)
+    return get_data_sources_managed_by_data_import_cron(
+        namespace=golden_images_namespace.name
+    )
 
 
 @pytest.mark.cluster_health_check
 def test_node_sanity(admin_client, nodes):
-    assert_nodes_in_healthy_condition(nodes=nodes, healthy_node_condition_type=KUBELET_READY_CONDITION)
+    assert_nodes_in_healthy_condition(
+        nodes=nodes, healthy_node_condition_type=KUBELET_READY_CONDITION
+    )
     assert_nodes_schedulable(nodes=nodes)
 
 
@@ -80,18 +93,26 @@ def test_hyperconverged_sanity(admin_client, hco_namespace):
 
 @pytest.mark.cluster_health_check
 def test_storage_sanity(cluster_storage_classes_names):
-    assert storage_sanity_check(cluster_storage_classes_names=cluster_storage_classes_names)
+    assert storage_sanity_check(
+        cluster_storage_classes_names=cluster_storage_classes_names
+    )
 
 
 @pytest.mark.cluster_health_check
 def test_boot_volume_health(
-    golden_images_namespace, hco_managed_data_import_crons, data_import_cron_managed_datasources
+    golden_images_namespace,
+    hco_managed_data_import_crons,
+    data_import_cron_managed_datasources,
 ):
-    assert len(hco_managed_data_import_crons) == len(data_import_cron_managed_datasources)
+    assert len(hco_managed_data_import_crons) == len(
+        data_import_cron_managed_datasources
+    )
     LOGGER.info(f"All dataimport crons: {hco_managed_data_import_crons}")
     # Ensure all the datasources are in ready condition
     for datasource in data_import_cron_managed_datasources:
-        assert any(datasource.name in dic_name for dic_name in hco_managed_data_import_crons)
+        assert any(
+            datasource.name in dic_name for dic_name in hco_managed_data_import_crons
+        )
         datasource.wait_for_condition(
             condition=datasource.Condition.READY,
             status=datasource.Condition.Status.TRUE,
@@ -123,18 +144,24 @@ def test_pvc_health(admin_client):
 
 @pytest.mark.cluster_health_check
 def test_namespace_health(admin_client):
-    if errored_namespaces := [
-        f"{ns.name} found in status {ns.status}"
-        for ns in Namespace.get(dyn_client=admin_client)
-        if ns.exists and ns.status != Namespace.Status.ACTIVE
-    ]:
-        pytest.fail(f"{errored_namespaces} found in not active state")
+    namespace_error_status = []
+    for namespace in Namespace.get(dyn_client=admin_client):
+        namespace_status = namespace.instance.status.phase
+        LOGGER.info(f"Namespace {namespace.name} is in {namespace_status} state")
+        if namespace_status != Namespace.Status.ACTIVE:
+            namespace_error_status.append(
+                f"{namespace.name} status: {namespace_status}"
+            )
+    assert (
+        not namespace_error_status
+    ), f"Following namespaces are in not active status: {namespace_error_status}"
 
 
 @pytest.mark.cluster_health_check
 def test_cluster_operator_health(admin_client):
-    failed_operators = wait_for_cluster_operator_stabilize(admin_client=admin_client, wait_timeout=TIMEOUT_10MIN)
-    assert not failed_operators, f"Following cluster operators are in unhealthy conditions: {failed_operators}"
+    wait_for_cluster_operator_stabilize(
+        admin_client=admin_client, wait_timeout=TIMEOUT_10MIN
+    )
 
 
 @pytest.mark.cluster_health_check
@@ -146,7 +173,9 @@ def test_machine_config_pool_health(admin_client):
         machine_count = mcp_instance.status.machineCount
         if machine_count > 0:
             degraded_count = mcp_instance.status.degradedMachineCount
-            LOGGER.info(f"MCP {mcp.name} has {ready_count}/{machine_count} nodes in ready state")
+            LOGGER.info(
+                f"MCP {mcp.name} has {ready_count}/{machine_count} nodes in ready state"
+            )
             if int(ready_count) != int(machine_count):
                 failed_mcps.append(
                     f"mcp: {mcp.name}, degraded count: {degraded_count}, ready count: {ready_count},"

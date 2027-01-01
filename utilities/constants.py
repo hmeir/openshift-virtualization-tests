@@ -1,19 +1,11 @@
 from kubernetes.dynamic.exceptions import InternalServerError
-from ocp_resources.api_service import APIService
 from ocp_resources.cdi import CDI
-from ocp_resources.cluster_role import ClusterRole
-from ocp_resources.cluster_role_binding import ClusterRoleBinding
-from ocp_resources.configmap import ConfigMap
 from ocp_resources.data_import_cron import DataImportCron
-from ocp_resources.deployment import Deployment
 from ocp_resources.hyperconverged import HyperConverged
 from ocp_resources.kubevirt import KubeVirt
 from ocp_resources.mtq import MTQ
 from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.resource import Resource
-from ocp_resources.role_binding import RoleBinding
-from ocp_resources.service import Service
-from ocp_resources.service_account import ServiceAccount
 from ocp_resources.ssp import SSP
 from urllib3.exceptions import (
     MaxRetryError,
@@ -22,11 +14,11 @@ from urllib3.exceptions import (
     ResponseError,
 )
 
+PENDING_STR = "pending"
 # Images
 BASE_IMAGES_DIR = "cnv-tests"
 ALPINE_VERSION = "3.20.1"
 NON_EXISTS_IMAGE = "non-exists-image-test-cnao-alerts"
-PENDING_STR = "pending"
 
 
 class Images:
@@ -51,8 +43,8 @@ class Images:
         RHEL8_8_IMG = "rhel-88.qcow2"
         RHEL8_9_IMG = "rhel-89.qcow2"
         RHEL8_10_IMG = "rhel-810.qcow2"
+        RHEL9_2_IMG = "rhel-92.qcow2"
         RHEL9_3_IMG = "rhel-93.qcow2"
-        RHEL9_4_IMG = "rhel-94.qcow2"
         RHEL8_REGISTRY_GUEST_IMG = "registry.redhat.io/rhel8/rhel-guest-image"
         RHEL9_REGISTRY_GUEST_IMG = "registry.redhat.io/rhel9/rhel-guest-image"
         DIR = f"{BASE_IMAGES_DIR}/rhel-images"
@@ -60,22 +52,21 @@ class Images:
         DEFAULT_MEMORY_SIZE = "1.5Gi"
 
     class Windows:
-        WIN10_IMG = "win_10_uefi.qcow2"
-        WIN10_WSL2_IMG = "win_10_wsl2_uefi.qcow2"
+        WIN10_IMG = "win_10.qcow2"
+        WIN10_WSL2_IMG = "win_10_wsl2.qcow2"
+        WIN10_EFI_IMG = "win_10_efi.qcow2"
         WIN10_ISO_IMG = "Win10_22H2_English_x64.iso"
-        WIN2k16_IMG = "win_2k16_uefi.qcow2"
-        WIN2k19_IMG = "win_2k19_uefi.qcow2"
-        WIN2k19_HA_IMG = "win_2019_virtio.qcow2"
+        WIN12_IMG = "win_12.qcow2"
+        WIN16_IMG = "win_16.qcow2"
+        WIN19_IMG = "win_19.qcow2"
         WIN11_IMG = "win_11.qcow2"
         WIN11_WSL2_IMG = "win_11_wsl2.qcow2"
         WIN11_ISO_IMG = "Win11_22H2_English_x64.iso"
-        WIN19_RAW = "win_2k19_uefi.raw"
+        WIN19_RAW = "win19.raw"
         WIN2022_IMG = "win_2022.qcow2"
         WIN2022_ISO_IMG = "Windows_Server_2022_x64FRE_en-us.iso"
         DIR = f"{BASE_IMAGES_DIR}/windows-images"
         RAW_DIR = f"{DIR}/raw_images"
-        UEFI_WIN_DIR = f"{DIR}/uefi"
-        HA_DIR = f"{DIR}/HA-images"
         ISO_WIN10_DIR = f"{DIR}/install_iso/win10"
         ISO_WIN11_DIR = f"{DIR}/install_iso/win11"
         ISO_WIN2022_DIR = f"{DIR}/install_iso/win2022"
@@ -87,14 +78,16 @@ class Images:
         DEFAULT_CPU_THREADS = 2
 
     class Fedora:
-        FEDORA40_IMG = "Fedora-Cloud-Base-Generic.x86_64-40-1.14.qcow2"
-        FEDORA_CONTAINER_IMAGE = "quay.io/openshift-cnv/qe-cnv-tests-fedora:40"
+        FEDORA39_IMG = "Fedora-Cloud-Base-39-1.5.x86_64.qcow2"
+        FEDORA_CONTAINER_IMAGE = "quay.io/openshift-cnv/qe-cnv-tests-fedora:39"
         DISK_DEMO = "fedora-cloud-registry-disk-demo"
         DIR = f"{BASE_IMAGES_DIR}/fedora-images"
         DEFAULT_DV_SIZE = "10Gi"
         DEFAULT_MEMORY_SIZE = "1Gi"
 
     class CentOS:
+        CENTOS7_IMG = "CentOS-7-x86_64-GenericCloud-2009.qcow2"
+        CENTOS_STREAM_8_IMG = "CentOS-Stream-GenericCloud-8-20210603.0.x86_64.qcow2"
         CENTOS_STREAM_9_IMG = "CentOS-Stream-GenericCloud-9-20220107.0.x86_64.qcow2"
         DIR = f"{BASE_IMAGES_DIR}/centos-images"
         DEFAULT_DV_SIZE = "15Gi"
@@ -258,6 +251,7 @@ CDI_CONFIGMAPS = [
     "cdi-uploadserver-client-signer-bundle",
     "cdi-uploadserver-signer-bundle",
 ]
+
 # Miscellaneous constants
 UTILITY = "utility"
 OPERATOR_NAME_SUFFIX = "operator"
@@ -275,7 +269,32 @@ PODS_TO_COLLECT_INFO = [
     NMSTATE_HANDLER,
 ]
 WORKERS_TYPE = "WORKERS_TYPE"
+FILTER_BY_OS_OPTION = f"filter-by-os=linux/{AMD_64}"
 QUARANTINED = "quarantined"
+
+# GPU/vGPU Common constants
+# The GPU tests require GPU Device on the Worker Nodes.
+# ~]$ lspci -nnv | grep -i NVIDIA  , should display the GPU_DEVICE_ID
+GPU_DEVICE_MANUFACTURER = "nvidia.com"
+GPU_DEVICE_ID = "10de:1eb8"
+
+# GPU Passthrough constants
+NVIDIA_VFIO_MANAGER_DS = "nvidia-vfio-manager"
+GPU_DEVICE_NAME = f"{GPU_DEVICE_MANUFACTURER}/TU104GL_Tesla_T4"
+
+# vGPU constants
+NVIDIA_VGPU_MANAGER_DS = "nvidia-vgpu-manager-daemonset"
+VGPU_DEVICE_NAME = f"{GPU_DEVICE_MANUFACTURER}/GRID_T4_2Q"
+MDEV_NAME = "GRID T4-2Q"
+MDEV_AVAILABLE_INSTANCES = "8"
+MDEV_TYPE = "nvidia-231"
+NVIDIA_GRID_DRIVER_NAME = "NVIDIA GRID"
+
+VGPU_GRID_T4_16Q_NAME = f"{GPU_DEVICE_MANUFACTURER}/GRID_T4_16Q"
+MDEV_GRID_T4_16Q_NAME = "GRID T4-16Q"
+MDEV_GRID_T4_16Q_AVAILABLE_INSTANCES = "1"
+MDEV_GRID_T4_16Q_TYPE = "nvidia-234"
+
 # Kernel Device Driver
 # Compute: GPU Devices are bound to this Kernel Driver for GPU Passthrough.
 # Networking: For SRIOV Node Policy, The driver type for the virtual functions
@@ -283,6 +302,7 @@ KERNEL_DRIVER = "vfio-pci"
 
 # cloud-init constants
 CLOUD_INIT_DISK_NAME = "cloudinitdisk"
+CLOUND_INIT_CONFIG_DRIVE = "cloudInitConfigDrive"
 CLOUD_INIT_NO_CLOUD = "cloudInitNoCloud"
 
 # Kubemacpool constants
@@ -344,7 +364,9 @@ KUBEVIRT_KUBEVIRT_HYPERCONVERGED = "kubevirt-kubevirt-hyperconverged"
 CDI_KUBEVIRT_HYPERCONVERGED = "cdi-kubevirt-hyperconverged"
 CLUSTER = "cluster"
 TTO_KUBEVIRT_HYPERCONVERGED = "tto-kubevirt-hyperconverged"
-VIRTCTL_CLIDOWNLOADS_KUBEVIRT_HYPERCONVERGED = f"{VIRTCTL}-clidownloads-kubevirt-hyperconverged"
+VIRTCTL_CLIDOWNLOADS_KUBEVIRT_HYPERCONVERGED = (
+    f"{VIRTCTL}-clidownloads-kubevirt-hyperconverged"
+)
 KUBEVIRT_CONSOLE_PLUGIN_SERVICE = "kubevirt-console-plugin-service"
 CREATING_VIRTUAL_MACHINE = "creating-virtual-machine"
 CREATING_VIRTUAL_MACHINE_FROM_VOLUME = "creating-virtual-machine-from-volume"
@@ -352,14 +374,12 @@ UPLOAD_BOOT_SOURCE = "upload-boot-source"
 GRAFANA_DASHBOARD_KUBEVIRT_TOP_CONSUMERS = "grafana-dashboard-kubevirt-top-consumers"
 RHEL8_GUEST = "rhel8-guest"
 RHEL9_GUEST = "rhel9-guest"
-RHEL10_GUEST = "rhel10-guest"
 VIRTIO_WIN = "virtio-win"
 NGINX_CONF = "nginx-conf"
 HYPERCONVERGED_CLUSTER_OPERATOR = "hyperconverged-cluster-operator"
 PROMETHEUS_RULES_STR = "prometheus-rules"
 # components kind
 ROLEBINDING_STR = "RoleBinding"
-POD_STR = "Pod"
 PROMETHEUSRULE_STR = "PrometheusRule"
 ROLE_STR = "Role"
 SERVICE_STR = "Service"
@@ -380,7 +400,6 @@ CDI_STR = "CDI"
 SSP_STR = "SSP"
 KUBEVIRT_APISERVER_PROXY = "kubevirt-apiserver-proxy"
 AAQ_OPERATOR = "aaq-operator"
-WINDOWS_BOOTSOURCE_PIPELINE = "windows-bootsource-pipeline"
 # All hco relate objects with kind
 ALL_HCO_RELATED_OBJECTS = [
     {KUBEVIRT_HYPERCONVERGED_PROMETHEUS_RULE: PROMETHEUSRULE_STR},
@@ -405,14 +424,12 @@ ALL_HCO_RELATED_OBJECTS = [
     {GRAFANA_DASHBOARD_KUBEVIRT_TOP_CONSUMERS: CONFIGMAP_STR},
     {RHEL8_GUEST: IMAGESTREAM_STR},
     {RHEL9_GUEST: IMAGESTREAM_STR},
-    {RHEL10_GUEST: IMAGESTREAM_STR},
     {VIRTIO_WIN: CONFIGMAP_STR},
     {VIRTIO_WIN: ROLE_STR},
     {VIRTIO_WIN: ROLEBINDING_STR},
     {KUBEVIRT_CONSOLE_PLUGIN: DEPLOYMENT_STR},
     {NGINX_CONF: CONFIGMAP_STR},
     {KUBEVIRT_PLUGIN: CONSOLE_PLUGIN_STR},
-    {WINDOWS_BOOTSOURCE_PIPELINE: CONSOLEQUICKSTART_STR},
 ]
 MTQ_OPERATOR = "mtq-operator"
 ALL_CNV_PODS = [
@@ -526,6 +543,8 @@ MACHINE_CONFIG_PODS_TO_COLLECT = [
     "machine-config-controller",
 ]
 BREW_REGISTERY_SOURCE = "brew.registry.redhat.io"
+ICSP_FILE = "imageContentSourcePolicy.yaml"
+IDMS_FILE = "imageDigestMirrorSet.yaml"
 BASE_EXCEPTIONS_DICT = {
     NewConnectionError: [],
     ConnectionRefusedError: [],
@@ -537,7 +556,9 @@ BASE_EXCEPTIONS_DICT = {
 }
 
 # Container images
-NET_UTIL_CONTAINER_IMAGE = "quay.io/openshift-cnv/qe-cnv-tests-net-util-container:centos-stream-9"
+NET_UTIL_CONTAINER_IMAGE = (
+    "quay.io/openshift-cnv/qe-cnv-tests-net-util-container:centos-stream-9"
+)
 
 OC_ADM_LOGS_COMMAND = "oc adm node-logs"
 AUDIT_LOGS_PATH = "--path=kube-apiserver"
@@ -579,8 +600,6 @@ ALL_CNV_CRDS = [
     f"volumeuploadsources.{Resource.ApiGroup.CDI_KUBEVIRT_IO}",
     f"volumeimportsources.{Resource.ApiGroup.CDI_KUBEVIRT_IO}",
     f"volumeclonesources.{Resource.ApiGroup.CDI_KUBEVIRT_IO}",
-    f"openstackvolumepopulators.forklift.{Resource.ApiGroup.CDI_KUBEVIRT_IO}",
-    f"ovirtvolumepopulators.forklift.{Resource.ApiGroup.CDI_KUBEVIRT_IO}",
 ]
 PRODUCTION_CATALOG_SOURCE = "redhat-operators"
 TLS_OLD_POLICY = "old"
@@ -636,10 +655,14 @@ class NamespacesNames:
 CNV_SUPPLEMENTAL_TEMPLATES_URL = "https://raw.githubusercontent.com/RHsyseng/cnv-supplemental-templates/main/templates"
 
 LINUX_AMD_64 = "linux/amd64"
+ICSP_FILTER_BY_OS_LINUX_AMD64 = f"filter-by-os={LINUX_AMD_64}"
 
+EVICTIONSTRATEGY = "evictionStrategy"
 CRITICAL_STR = "critical"
 INFO_STR = "info"
-KUBEVIRT_HYPERCONVERGED_OPERATOR_HEALTH_STATUS = "kubevirt_hyperconverged_operator_health_status"
+KUBEVIRT_HYPERCONVERGED_OPERATOR_HEALTH_STATUS = (
+    "kubevirt_hyperconverged_operator_health_status"
+)
 WARNING_STR = "warning"
 NONE_STRING = "none"
 OPERATOR_HEALTH_IMPACT_VALUES = {
@@ -650,7 +673,9 @@ OPERATOR_HEALTH_IMPACT_VALUES = {
 FIRING_STATE = "firing"
 PENDING_STATE = "pending"
 KUBEVIRT_HCO_HYPERCONVERGED_CR_EXISTS = "kubevirt_hco_hyperconverged_cr_exists"
-CNV_VERSION_EXPLORER_URL = "http://cnv-version-explorer.apps.cnv2.engineering.redhat.com"
+CNV_VERSION_EXPLORER_URL = (
+    "http://cnv-version-explorer.apps.cnv2.engineering.redhat.com"
+)
 ES_LIVE_MIGRATE_IF_POSSIBLE = "LiveMigrateIfPossible"
 ES_NONE = "None"
 POD_SECURITY_NAMESPACE_LABELS = {
@@ -663,7 +688,8 @@ FEATURE_GATES = "featureGates"
 COUNT_FIVE = 5
 COUNT_TWELVE = 12
 DATA_IMPORT_CRON_ENABLE = (
-    f"metadata->annotations->{DataImportCron.ApiGroup.DATA_IMPORT_CRON_TEMPLATE_KUBEVIRT_IO}/" "enable"
+    f"metadata->annotations->{DataImportCron.ApiGroup.DATA_IMPORT_CRON_TEMPLATE_KUBEVIRT_IO}/"
+    "enable"
 )
 UPDATE_STR = "update"
 VALUE_STR = "value"
@@ -672,10 +698,9 @@ CREATE_STR = "create"
 DELETE_STR = "delete"
 WILDCARD_CRON_EXPRESSION = "* * * * *"
 OUTDATED = "Outdated"
-
+JIRA_STATUS_CLOSED = ("ON_QA", "Verified", "Release Pending", "Closed")
 RHEL_WITH_INSTANCETYPE_AND_PREFERENCE = "rhel-with-instancetype-and-preference"
 RHEL9_PREFERENCE = "rhel.9"
-RHEL10_PREFERENCE = "rhel.10"
 U1_SMALL = "u1.small"
 PROMETHEUS_K8S = "prometheus-k8s"
 INSTANCE_TYPE_STR = "instance_type"
@@ -684,61 +709,27 @@ PREFERENCE_STR = "preference"
 FLAVOR_STR = "flavor"
 NONE_STR = "<none>"
 OS_STR = "os"
-LINUX_STR = "linux"
 EXPECTED_CLUSTER_INSTANCE_TYPE_LABELS = {
     INSTANCE_TYPE_STR: U1_MEDIUM_STR,
     PREFERENCE_STR: RHEL9_PREFERENCE,
     FLAVOR_STR: NONE_STR,
-    OS_STR: LINUX_STR,
+    OS_STR: NONE_STR,
 }
-
-# VM Console Proxy Resources
-VM_CONSOLE_PROXY_CLUSTER_RESOURCES = [
-    APIService,
-    ClusterRole,
-    ClusterRoleBinding,
-]
-
-VM_CONSOLE_PROXY_NAMESPACE_RESOURCES = [
-    ServiceAccount,
-    ConfigMap,
-    Service,
-    Deployment,
-    RoleBinding,
-]
 
 ARTIFACTORY_SECRET_NAME = "cnv-tests-artifactory-secret"
 CNV_TEST_RUN_IN_PROGRESS_NS = f"{CNV_TEST_RUN_IN_PROGRESS}-ns"
 BASE_ARTIFACTORY_LOCATION = "artifactory/cnv-qe-server-local"
 
-SECURITY_CONTEXT = "securityContext"
-
-POD_SECURITY_CONTEXT_SPEC = {
-    "seccompProfile": {"type": "RuntimeDefault"},
-    "runAsNonRoot": True,
-    "runAsUser": 1000,
-    "fsGroup": 107,
-}
-
-POD_CONTAINER_SPEC = {
-    "name": "runner",
-    "image": NET_UTIL_CONTAINER_IMAGE,
-    "command": [
-        "/bin/bash",
-        "-c",
-        "echo ok > /tmp/healthy && sleep INF",
-    ],
-    SECURITY_CONTEXT: {
-        "allowPrivilegeEscalation": False,
-        "seccompProfile": {"type": "RuntimeDefault"},
-        "runAsNonRoot": True,
-        "capabilities": {"drop": ["ALL"]},
-    },
-}
-EVICTION_STRATEGY = "evictionStrategy"
 # Opteron - Windows image can't boot
 # Penryn - does not support WSL2
 EXCLUDED_CPU_MODELS = ["Opteron", "Penryn"]
 # Latest windows can't boot with old cpu models
-EXCLUDED_OLD_CPU_MODELS = [*EXCLUDED_CPU_MODELS, "Westmere", "SandyBridge", "Nehalem", "IvyBridge", "Skylake"]
+EXCLUDED_OLD_CPU_MODELS = [
+    *EXCLUDED_CPU_MODELS,
+    "Westmere",
+    "SandyBridge",
+    "Nehalem",
+    "IvyBridge",
+    "Skylake",
+]
 HTTP_OK = 200

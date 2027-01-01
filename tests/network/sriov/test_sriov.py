@@ -63,7 +63,9 @@ class TestPingConnectivity:
     ):
         assert_ping_successful(
             src_vm=running_sriov_vm3,
-            dst_ip=get_vmi_ip_v4_by_name(vm=running_sriov_vm4, name=sriov_network_vlan.name),
+            dst_ip=get_vmi_ip_v4_by_name(
+                vm=running_sriov_vm4, name=sriov_network_vlan.name
+            ),
         )
 
     @pytest.mark.polarion("CNV-4713")
@@ -77,7 +79,9 @@ class TestPingConnectivity:
     ):
         assert_no_ping(
             src_vm=running_sriov_vm1,
-            dst_ip=get_vmi_ip_v4_by_name(vm=running_sriov_vm4, name=sriov_network_vlan.name),
+            dst_ip=get_vmi_ip_v4_by_name(
+                vm=running_sriov_vm4, name=sriov_network_vlan.name
+            ),
         )
 
     @pytest.mark.post_upgrade
@@ -107,7 +111,9 @@ class TestSriovLiveMigration:
         migrate_vm_and_verify(vm=sriov_vm_migrate, check_ssh_connectivity=True)
         assert_ping_successful(
             src_vm=running_sriov_vm2,
-            dst_ip=get_vmi_ip_v4_by_name(vm=running_sriov_vm_migrate, name=sriov_network.name),
+            dst_ip=get_vmi_ip_v4_by_name(
+                vm=running_sriov_vm_migrate, name=sriov_network.name
+            ),
         )
 
 

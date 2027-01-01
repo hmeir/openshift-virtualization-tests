@@ -10,6 +10,7 @@ from ocp_resources.role_binding import RoleBinding
 from ocp_resources.service_account import ServiceAccount
 from ocp_resources.storage_class import StorageClass
 from ocp_resources.storage_profile import StorageProfile
+from ocp_utilities.infra import cluster_resource
 
 from tests.storage.checkups.constants import (
     ACCESS_MODES,
@@ -44,13 +45,15 @@ def checkups_namespace():
 
 @pytest.fixture(scope="package")
 def checkup_service_account(checkups_namespace):
-    with ServiceAccount(name="storage-checkup-sa", namespace=checkups_namespace.name) as sa:
+    with cluster_resource(ServiceAccount)(
+        name="storage-checkup-sa", namespace=checkups_namespace.name
+    ) as sa:
         yield sa
 
 
 @pytest.fixture(scope="package")
 def checkup_role(checkups_namespace):
-    with Role(
+    with cluster_resource(Role)(
         name="storage-checkup-role",
         namespace=checkups_namespace.name,
         rules=CHECKUP_RULES,
@@ -60,7 +63,7 @@ def checkup_role(checkups_namespace):
 
 @pytest.fixture(scope="package")
 def checkup_role_binding(checkups_namespace, checkup_service_account, checkup_role):
-    with RoleBinding(
+    with cluster_resource(RoleBinding)(
         name=checkup_role.name,
         namespace=checkups_namespace.name,
         subjects_kind=checkup_service_account.kind,
@@ -72,8 +75,10 @@ def checkup_role_binding(checkups_namespace, checkup_service_account, checkup_ro
 
 
 @pytest.fixture(scope="package")
-def checkup_cluster_reader(checkups_namespace, checkup_role_binding, checkup_service_account):
-    with ClusterRoleBinding(
+def checkup_cluster_reader(
+    checkups_namespace, checkup_role_binding, checkup_service_account
+):
+    with cluster_resource(ClusterRoleBinding)(
         name=f"{KUBEVIRT_STORAGE_CHECKUP}-clustereader",
         cluster_role="cluster-reader",
         subjects=[
@@ -97,7 +102,7 @@ def checkup_image_url(csv_related_images_scope_session):
 
 @pytest.fixture(scope="function")
 def checkup_configmap(checkups_namespace):
-    with ConfigMap(
+    with cluster_resource(ConfigMap)(
         name="storage-checkup-config",
         namespace=checkups_namespace.name,
         data={f"{SPEC_STR}.timeout": "10m"},
@@ -128,7 +133,7 @@ def checkup_job(
             ],
         }
     ]
-    with Job(
+    with cluster_resource(Job)(
         name=STORAGE_CHECKUP_STR,
         namespace=checkups_namespace.name,
         service_account=checkup_service_account.name,
@@ -145,7 +150,9 @@ def checkup_job(
 
 
 @pytest.fixture()
-def updated_two_default_storage_classes(removed_default_storage_classes, cluster_storage_classes):
+def updated_two_default_storage_classes(
+    removed_default_storage_classes, cluster_storage_classes
+):
     first_sc, second_sc = cluster_storage_classes[:2]
     with update_default_sc(default=True, storage_class=first_sc):
         with update_default_sc(
@@ -157,7 +164,7 @@ def updated_two_default_storage_classes(removed_default_storage_classes, cluster
 
 @pytest.fixture()
 def storage_class_with_unknown_provisioner():
-    with StorageClass(
+    with cluster_resource(StorageClass)(
         name="sc-non-existent-provisioner",
         provisioner=NON_EXISTENT_STR,
         reclaim_policy=StorageClass.ReclaimPolicy.DELETE,
@@ -168,16 +175,24 @@ def storage_class_with_unknown_provisioner():
 
 @pytest.fixture()
 def updated_default_storage_profile(default_sc):
-    storage_profile = StorageProfile(name=default_sc.name)
+    storage_profile = cluster_resource(StorageProfile)(name=default_sc.name)
     claim_property_set_dict = update_storage_profile(storage_profile=storage_profile)
-    with ResourceEditor(patches={storage_profile: {SPEC_STR: {"claimPropertySets": [claim_property_set_dict]}}}):
+    with ResourceEditor(
+        patches={
+            storage_profile: {
+                SPEC_STR: {"claimPropertySets": [claim_property_set_dict]}
+            }
+        }
+    ):
         yield storage_profile
 
 
 @pytest.fixture()
 def skip_if_no_ocs_rbd_non_virt_sc(cluster_storage_classes_names):
     if StorageClassNames.CEPH_RBD not in cluster_storage_classes_names:
-        pytest.skip(f"Skip due to no storageclass  {StorageClassNames.CEPH_RBD} in the cluster")
+        pytest.skip(
+            f"Skip due to no storageclass  {StorageClassNames.CEPH_RBD} in the cluster"
+        )
 
 
 @pytest.fixture()
@@ -195,8 +210,10 @@ def ocs_rbd_non_virt_vm_for_checkups_test(admin_client, checkups_namespace):
 
 @pytest.fixture()
 def broken_data_import_cron(golden_images_namespace):
-    data_source = DataSource(name="broken-data-source", namespace=golden_images_namespace.name)
-    with DataImportCron(
+    data_source = cluster_resource(DataSource)(
+        name="broken-data-source", namespace=golden_images_namespace.name
+    )
+    with cluster_resource(DataImportCron)(
         name="broken-data-import-cron",
         namespace=golden_images_namespace.name,
         image_stream=NON_EXISTENT_STR,
@@ -214,7 +231,7 @@ def broken_data_import_cron(golden_images_namespace):
 
 @pytest.fixture()
 def storage_class_with_hpp_provisioner():
-    with StorageClass(
+    with cluster_resource(StorageClass)(
         name="test-sc-hpp",
         provisioner=StorageClass.Provisioner.HOSTPATH,
         reclaim_policy=StorageClass.ReclaimPolicy.DELETE,
@@ -225,14 +242,18 @@ def storage_class_with_hpp_provisioner():
 
 @pytest.fixture()
 def updated_storage_class_snapshot_clone_strategy(storage_class_with_hpp_provisioner):
-    storage_profile = StorageProfile(name=storage_class_with_hpp_provisioner.name)
-    with ResourceEditor(patches={storage_profile: {SPEC_STR: {"cloneStrategy": "snapshot"}}}):
+    storage_profile = cluster_resource(StorageProfile)(
+        name=storage_class_with_hpp_provisioner.name
+    )
+    with ResourceEditor(
+        patches={storage_profile: {SPEC_STR: {"cloneStrategy": "snapshot"}}}
+    ):
         yield storage_profile
 
 
 @pytest.fixture()
 def default_storage_class_access_modes(default_sc):
-    storage_profile = StorageProfile(name=default_sc.name)
+    storage_profile = cluster_resource(StorageProfile)(name=default_sc.name)
     return storage_profile.instance.status.claimPropertySets[0][ACCESS_MODES]
 
 

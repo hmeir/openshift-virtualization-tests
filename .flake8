@@ -71,8 +71,6 @@ fcn_exclude_functions =
     usefixtures,
     find_spec,
     skip,
-    QueueListener,
-    requests,
 
 nit_exclude_imports =
     os_params,

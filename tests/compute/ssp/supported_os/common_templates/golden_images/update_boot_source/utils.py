@@ -67,5 +67,5 @@ def template_labels(os):
     return Template.generate_template_labels(
         os=os,
         workload=Template.Workload.SERVER,
-        flavor=Template.Flavor.SMALL,
+        flavor=Template.Flavor.TINY,
     )

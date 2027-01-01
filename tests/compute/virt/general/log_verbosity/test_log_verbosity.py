@@ -18,7 +18,9 @@ LOGGER = logging.getLogger(__name__)
 
 def assert_log_verbosity_level_in_virt_pods(virt_pods_list):
     failed_log_verbosity_level_pods = [
-        pod.name for pod in virt_pods_list if f"verbosity to {VIRT_LOG_VERBOSITY_LEVEL_6}" not in pod.log()
+        pod.name
+        for pod in virt_pods_list
+        if f"verbosity to {VIRT_LOG_VERBOSITY_LEVEL_6}" not in pod.log()
     ]
 
     assert (
@@ -45,33 +47,52 @@ def virt_component_pods_in_first_node(worker_node1, virt_component_pods):
     return [pod for pod in virt_component_pods if pod.node.name == worker_node1.name]
 
 
-@pytest.mark.parametrize(
-    "updated_log_verbosity_config",
-    [
-        pytest.param(
-            "component",
-            marks=pytest.mark.polarion("CNV-8574"),
-        ),
-    ],
-    indirect=True,
-)
-def test_component_log_verbosity(updated_log_verbosity_config, virt_component_pods):
-    assert_log_verbosity_level_in_virt_pods(
-        virt_pods_list=virt_component_pods,
-    )
+@pytest.fixture()
+def node1_log_verbosity_level_6_config(worker_node1):
+    return {
+        "kubevirt": {"nodeVerbosity": {worker_node1.name: VIRT_LOG_VERBOSITY_LEVEL_6}}
+    }
 
 
-@pytest.mark.parametrize(
-    "updated_log_verbosity_config",
-    [
-        pytest.param(
-            "node",
-            marks=pytest.mark.polarion("CNV-8576"),
-        ),
-    ],
-    indirect=True,
-)
-def test_node_log_verbosity(updated_log_verbosity_config, virt_component_pods_in_first_node):
-    assert_log_verbosity_level_in_virt_pods(
-        virt_pods_list=virt_component_pods_in_first_node,
+class TestLogVerbosityForVirtComponent:
+    @pytest.mark.parametrize(
+        "updated_log_verbosity_config",
+        [
+            pytest.param(
+                {
+                    "kubevirt": {
+                        "virtHandler": VIRT_LOG_VERBOSITY_LEVEL_6,
+                        "virtController": VIRT_LOG_VERBOSITY_LEVEL_6,
+                        "virtAPI": VIRT_LOG_VERBOSITY_LEVEL_6,
+                    }
+                },
+                marks=pytest.mark.polarion("CNV-8574"),
+            ),
+        ],
+        indirect=True,
     )
+    def test_component_log_verbosity(
+        self, updated_log_verbosity_config, virt_component_pods
+    ):
+        assert_log_verbosity_level_in_virt_pods(
+            virt_pods_list=virt_component_pods,
+        )
+
+    @pytest.mark.parametrize(
+        "updated_log_verbosity_config",
+        [
+            pytest.param(
+                pytest.lazy_fixture("node1_log_verbosity_level_6_config"),
+                marks=pytest.mark.polarion("CNV-8576"),
+            ),
+        ],
+        indirect=True,
+    )
+    def test_node_log_verbosity(
+        self,
+        updated_log_verbosity_config,
+        virt_component_pods_in_first_node,
+    ):
+        assert_log_verbosity_level_in_virt_pods(
+            virt_pods_list=virt_component_pods_in_first_node,
+        )

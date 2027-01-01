@@ -11,7 +11,9 @@ STATUS_RESULT_STR = f"{STATUS}.result"
 LOGGER = logging.getLogger(__name__)
 
 
-def assert_results_in_configmap(configmap, expected_failure_msg=None, expected_result=None, result_entry=None):
+def assert_results_in_configmap(
+    configmap, expected_failure_msg=None, expected_result=None, result_entry=None
+):
     configmap_results = configmap.instance.data
     expected_checkup_result = "false" if expected_failure_msg else "true"
 
@@ -32,5 +34,7 @@ def assert_results_in_configmap(configmap, expected_failure_msg=None, expected_r
 
 def update_storage_profile(storage_profile):
     claim_property_set_dict = storage_profile.instance.status.claimPropertySets[0]
-    claim_property_set_dict[ACCESS_MODES].append(claim_property_set_dict[ACCESS_MODES][0])
+    claim_property_set_dict[ACCESS_MODES].append(
+        claim_property_set_dict[ACCESS_MODES][0]
+    )
     return claim_property_set_dict

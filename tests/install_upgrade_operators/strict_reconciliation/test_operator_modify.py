@@ -276,7 +276,17 @@ class TestOperatorsModify:
                 marks=pytest.mark.polarion("CNV-6340"),
             ),
             pytest.param(
-                {"patch": {"spec": {"configuration": {"migrations": {PROGRESS_TIMEOUT_KEY: PROGRESS_TIMEOUT_VALUE}}}}},
+                {
+                    "patch": {
+                        "spec": {
+                            "configuration": {
+                                "migrations": {
+                                    PROGRESS_TIMEOUT_KEY: PROGRESS_TIMEOUT_VALUE
+                                }
+                            }
+                        }
+                    }
+                },
                 marks=pytest.mark.polarion("CNV-6343"),
             ),
         ],

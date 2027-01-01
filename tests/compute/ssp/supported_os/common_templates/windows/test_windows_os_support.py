@@ -31,9 +31,11 @@ TESTS_CLASS_NAME = "TestCommonTemplatesWindows"
 @pytest.mark.parametrize(
     "golden_image_vm_object_from_template_multi_windows_os_multi_storage_scope_class",
     [
-        ({
-            "ssh": False,
-        })
+        (
+            {
+                "ssh": False,
+            }
+        )
     ],
     indirect=True,
 )
@@ -55,10 +57,14 @@ class TestCommonTemplatesWindows:
         """Test CNV VM creation from template"""
 
         LOGGER.info("Create VM from template.")
-        golden_image_vm_object_from_template_multi_windows_os_multi_storage_scope_class.create(wait=True)
+        golden_image_vm_object_from_template_multi_windows_os_multi_storage_scope_class.create(
+            wait=True
+        )
 
     @pytest.mark.sno
-    @pytest.mark.dependency(name=f"{TESTS_CLASS_NAME}::start_vm", depends=[f"{TESTS_CLASS_NAME}::create_vm"])
+    @pytest.mark.dependency(
+        name=f"{TESTS_CLASS_NAME}::start_vm", depends=[f"{TESTS_CLASS_NAME}::create_vm"]
+    )
     @pytest.mark.polarion("CNV-3785")
     def test_start_vm(
         self,
@@ -69,7 +75,9 @@ class TestCommonTemplatesWindows:
     ):
         """Test CNV common templates VM initiation"""
 
-        running_vm(vm=golden_image_vm_object_from_template_multi_windows_os_multi_storage_scope_class)
+        running_vm(
+            vm=golden_image_vm_object_from_template_multi_windows_os_multi_storage_scope_class
+        )
 
     @pytest.mark.sno
     @pytest.mark.dependency(depends=[f"{TESTS_CLASS_NAME}::start_vm"])
@@ -77,6 +85,7 @@ class TestCommonTemplatesWindows:
     def test_efi_secureboot_enabled_by_default(
         self,
         skip_upstream,
+        skip_efi_if_win_ver_below_11_or_2022,
         windows_os_matrix__class__,
         golden_image_data_volume_multi_windows_os_multi_storage_scope_class,
         golden_image_vm_object_from_template_multi_windows_os_multi_storage_scope_class,
@@ -105,6 +114,7 @@ class TestCommonTemplatesWindows:
     @pytest.mark.polarion("CNV-4196")
     def test_virtctl_guest_agent_os_info(
         self,
+        skip_guest_agent_on_win12,
         windows_os_matrix__class__,
         golden_image_vm_object_from_template_multi_windows_os_multi_storage_scope_class,
     ):
@@ -117,6 +127,7 @@ class TestCommonTemplatesWindows:
     @pytest.mark.polarion("CNV-4197")
     def test_virtctl_guest_agent_fs_info(
         self,
+        skip_guest_agent_on_win12,
         windows_os_matrix__class__,
         golden_image_vm_object_from_template_multi_windows_os_multi_storage_scope_class,
     ):
@@ -129,6 +140,7 @@ class TestCommonTemplatesWindows:
     @pytest.mark.polarion("CNV-4552")
     def test_virtctl_guest_agent_user_info(
         self,
+        skip_guest_agent_on_win12,
         windows_os_matrix__class__,
         golden_image_vm_object_from_template_multi_windows_os_multi_storage_scope_class,
     ):
@@ -150,7 +162,9 @@ class TestCommonTemplatesWindows:
     ):
         """CNV common templates 'domain' label contains vm name"""
         vm = golden_image_vm_object_from_template_multi_windows_os_multi_storage_scope_class
-        domain_label = vm.body["spec"]["template"]["metadata"]["labels"]["kubevirt.io/domain"]
+        domain_label = vm.body["spec"]["template"]["metadata"]["labels"][
+            "kubevirt.io/domain"
+        ]
         assert domain_label == vm.name, f"Wrong domain label: {domain_label}"
 
     @pytest.mark.sno
@@ -298,4 +312,6 @@ class TestCommonTemplatesWindows:
         golden_image_vm_object_from_template_multi_windows_os_multi_storage_scope_class,
     ):
         """Test CNV common templates VM deletion"""
-        golden_image_vm_object_from_template_multi_windows_os_multi_storage_scope_class.delete(wait=True)
+        golden_image_vm_object_from_template_multi_windows_os_multi_storage_scope_class.delete(
+            wait=True
+        )

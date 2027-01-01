@@ -43,7 +43,9 @@ TLS_POLICIES_WITHOUT_CUSTOM_POLICY = {
 }
 
 
-def wait_for_resource_crypto_policy_update(resource, expected_crypto_policy, resources_dict):
+def wait_for_resource_crypto_policy_update(
+    resource, expected_crypto_policy, resources_dict
+):
     sampler = TimeoutSampler(
         wait_timeout=TIMEOUT_5MIN,
         sleep=TIMEOUT_10SEC,
@@ -91,7 +93,9 @@ def updated_cr_with_custom_crypto_policy(
             },
         )
         yield {"resource": resource, "tls_policy": value}
-    assert not is_hco_tainted(admin_client=admin_client, hco_namespace=hco_namespace.name)
+    assert not is_hco_tainted(
+        admin_client=admin_client, hco_namespace=hco_namespace.name
+    )
 
 
 @pytest.mark.parametrize(

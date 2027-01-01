@@ -1,5 +1,4 @@
 import logging
-import os
 
 import pytest
 from ocp_resources.resource import ResourceEditor
@@ -9,8 +8,9 @@ from pytest_testconfig import py_config
 from tests.os_params import (
     RHEL_LATEST,
     RHEL_LATEST_OS,
+    WINDOWS_LATEST,
+    WINDOWS_LATEST_OS,
 )
-from utilities.constants import Images
 from utilities.virt import running_vm, vm_instance_from_template
 
 pytestmark = [
@@ -34,7 +34,9 @@ def check_vcpupin_count(vm):
     expected_vcpupin_count = cpu_dict["cores"] * cpu_dict["threads"]
     vcpupin_count = len(vm.vmi.xml_dict["domain"][CPUTUNE]["vcpupin"])
 
-    LOGGER.info(f"Verify that <vcpupin> count is as expected: ({expected_vcpupin_count})")
+    LOGGER.info(
+        f"Verify that <vcpupin> count is as expected: ({expected_vcpupin_count})"
+    )
     return vcpupin_count == expected_vcpupin_count
 
 
@@ -48,7 +50,9 @@ def vm_has_io_thread_policy(vm, policy):
 
 
 @pytest.fixture(scope="class")
-def high_performance_vm(request, golden_image_data_source_scope_class, unprivileged_client, namespace):
+def high_performance_vm(
+    request, golden_image_data_source_scope_class, unprivileged_client, namespace
+):
     with vm_instance_from_template(
         request=request,
         unprivileged_client=unprivileged_client,
@@ -62,17 +66,27 @@ def high_performance_vm(request, golden_image_data_source_scope_class, unprivile
 def cputune_is_in_dumpxml(high_performance_vm):
     LOGGER.info(f"Verify that {CPUTUNE} is in virsh dumpxml")
     if CPUTUNE not in high_performance_vm.vmi.xml_dict["domain"]:
-        pytest.fail(f"{CPUTUNE} key not found in virsh xml dump of {high_performance_vm.name}")
+        pytest.fail(
+            f"{CPUTUNE} key not found in virsh xml dump of {high_performance_vm.name}"
+        )
 
 
 @pytest.fixture()
 def increased_high_performance_vm_core_count_by_one(high_performance_vm):
     high_performance_vm.stop(wait=True)
 
-    new_core_count = high_performance_vm.instance.spec.template.spec.domain.cpu.cores + 1
+    new_core_count = (
+        high_performance_vm.instance.spec.template.spec.domain.cpu.cores + 1
+    )
 
     with ResourceEditor(
-        patches={high_performance_vm: {"spec": {"template": {"spec": {"domain": {"cpu": {"cores": new_core_count}}}}}}}
+        patches={
+            high_performance_vm: {
+                "spec": {
+                    "template": {"spec": {"domain": {"cpu": {"cores": new_core_count}}}}
+                }
+            }
+        }
     ):
         running_vm(
             vm=high_performance_vm,
@@ -134,7 +148,9 @@ class TestHighPerformanceTemplatesRHEL:
         ]
     )
     @pytest.mark.polarion("CNV-6758")
-    def test_rhel_change_cpu_core_count(self, high_performance_vm, increased_high_performance_vm_core_count_by_one):
+    def test_rhel_change_cpu_core_count(
+        self, high_performance_vm, increased_high_performance_vm_core_count_by_one
+    ):
         assert check_vcpupin_count(high_performance_vm)
 
 
@@ -144,14 +160,14 @@ class TestHighPerformanceTemplatesRHEL:
         [
             {
                 "dv_name": "win-hp-vm-dv",
-                "image": os.path.join(Images.Windows.HA_DIR, Images.Windows.WIN2k19_HA_IMG),
-                "dv_size": Images.Windows.DEFAULT_DV_SIZE,
+                "image": WINDOWS_LATEST["image_path"],
+                "dv_size": WINDOWS_LATEST["dv_size"],
                 "storage_class": py_config["default_storage_class"],
             },
             {
                 "vm_name": "high-performance-win-vm",
                 "template_labels": {
-                    "os": "win2k19",
+                    "os": WINDOWS_LATEST_OS,
                     "workload": Template.Workload.HIGHPERFORMANCE,
                     "flavor": Template.Flavor.MEDIUM,
                 },
@@ -179,5 +195,7 @@ class TestHighPerformanceTemplatesWindows:
         ]
     )
     @pytest.mark.polarion("CNV-6773")
-    def test_win_change_cpu_core_count(self, high_performance_vm, increased_high_performance_vm_core_count_by_one):
+    def test_win_change_cpu_core_count(
+        self, high_performance_vm, increased_high_performance_vm_core_count_by_one
+    ):
         assert check_vcpupin_count(high_performance_vm)

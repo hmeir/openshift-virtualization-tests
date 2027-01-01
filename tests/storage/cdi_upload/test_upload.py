@@ -16,6 +16,7 @@ from ocp_resources.datavolume import DataVolume
 from ocp_resources.persistent_volume import PersistentVolume
 from ocp_resources.route import Route
 from ocp_resources.upload_token_request import UploadTokenRequest
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 from timeout_sampler import TimeoutSampler
 
@@ -174,7 +175,9 @@ def test_successful_upload_with_supported_formats(
         storage_ns_name=namespace.name,
         client=unprivileged_client,
     ) as dv:
-        storage_utils.upload_token_request(storage_ns_name=namespace.name, pvc_name=dv.pvc.name, data=local_name)
+        storage_utils.upload_token_request(
+            storage_ns_name=namespace.name, pvc_name=dv.pvc.name, data=local_name
+        )
         dv.wait_for_dv_success()
         with storage_utils.create_vm_from_dv(dv=dv) as vm_dv:
             check_disk_count_in_vm(vm=vm_dv)
@@ -206,20 +209,24 @@ def test_successful_upload_token_validity(
 ):
     dv = data_volume_multi_storage_scope_function
     dv.wait_for_status(status=DataVolume.Status.UPLOAD_READY, timeout=TIMEOUT_3MIN)
-    with UploadTokenRequest(
+    with cluster_resource(UploadTokenRequest)(
         name=dv.name,
         namespace=namespace.name,
         pvc_name=dv.pvc.name,
     ) as utr:
         token = utr.create().status.token
-        wait_for_upload_response_code(token=shuffle(list(token)), data="test", response_code=HTTP_UNAUTHORIZED)
-    with UploadTokenRequest(
+        wait_for_upload_response_code(
+            token=shuffle(list(token)), data="test", response_code=HTTP_UNAUTHORIZED
+        )
+    with cluster_resource(UploadTokenRequest)(
         name=dv.name,
         namespace=namespace.name,
         pvc_name=dv.pvc.name,
     ) as utr:
         token = utr.create().status.token
-        wait_for_upload_response_code(token=token, data=upload_file_path, response_code=HTTP_OK)
+        wait_for_upload_response_code(
+            token=token, data=upload_file_path, response_code=HTTP_OK
+        )
         dv.wait_for_condition(
             condition=DataVolume.Condition.Type.RUNNING,
             status=DataVolume.Condition.Status.TRUE,
@@ -249,10 +256,12 @@ def test_successful_upload_token_validity(
 )
 @pytest.mark.sno
 @pytest.mark.polarion("CNV-2011")
-def test_successful_upload_token_expiry(skip_upstream, namespace, data_volume_multi_storage_scope_function):
+def test_successful_upload_token_expiry(
+    skip_upstream, namespace, data_volume_multi_storage_scope_function
+):
     dv = data_volume_multi_storage_scope_function
     dv.wait_for_status(status=DataVolume.Status.UPLOAD_READY, timeout=TIMEOUT_3MIN)
-    with UploadTokenRequest(
+    with cluster_resource(UploadTokenRequest)(
         name=dv.name,
         namespace=namespace.name,
         pvc_name=dv.pvc.name,
@@ -260,7 +269,9 @@ def test_successful_upload_token_expiry(skip_upstream, namespace, data_volume_mu
         token = utr.create().status.token
         LOGGER.info("Wait until token expires ...")
         time.sleep(310)
-        wait_for_upload_response_code(token=token, data="test", response_code=HTTP_UNAUTHORIZED)
+        wait_for_upload_response_code(
+            token=token, data="test", response_code=HTTP_UNAUTHORIZED
+        )
 
 
 def _upload_image(dv_name, namespace, storage_class, local_name, size=None):
@@ -277,7 +288,7 @@ def _upload_image(dv_name, namespace, storage_class, local_name, size=None):
     ) as dv:
         LOGGER.info("Wait for DV to be UploadReady")
         dv.wait_for_status(status=DataVolume.Status.UPLOAD_READY, timeout=TIMEOUT_5MIN)
-        with UploadTokenRequest(
+        with cluster_resource(UploadTokenRequest)(
             name=dv_name,
             namespace=namespace.name,
             pvc_name=dv.pvc.name,
@@ -285,7 +296,9 @@ def _upload_image(dv_name, namespace, storage_class, local_name, size=None):
             token = utr.create().status.token
             sleep(5)
             LOGGER.info("Ensure upload was successful")
-            wait_for_upload_response_code(token=token, data=local_name, response_code=HTTP_OK)
+            wait_for_upload_response_code(
+                token=token, data=local_name, response_code=HTTP_OK
+            )
 
 
 @pytest.mark.sno
@@ -383,7 +396,7 @@ def test_print_response_body_on_error_upload(
     in case for instance the disk image virtual size > PVC size > disk size
     """
     dv = data_volume_multi_storage_scope_function
-    with UploadTokenRequest(
+    with cluster_resource(UploadTokenRequest)(
         name=dv.name,
         namespace=dv.namespace,
         pvc_name=dv.pvc.name,

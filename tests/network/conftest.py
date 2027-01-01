@@ -78,7 +78,10 @@ def skip_ipv6_if_not_dual_stack_cluster(
     request,
     dual_stack_cluster,
 ):
-    if ip_version_data_from_matrix(request=request) == IPV6_STR and not dual_stack_cluster:
+    if (
+        ip_version_data_from_matrix(request=request) == IPV6_STR
+        and not dual_stack_cluster
+    ):
         pytest.skip("IPv6 is not supported in this cluster")
 
 
@@ -218,7 +221,9 @@ def cluster_hardware_mtu(network_overhead, cluster_network_mtu):
 def skip_when_no_jumbo_frame_support(cluster_network_mtu, network_overhead):
     # 7950 is the minimal hardware MTU for jumbo frame support we currently have, on PSI clusters.
     if cluster_network_mtu < (7950 - network_overhead):
-        pytest.skip(f"Cluster network MTU {cluster_network_mtu} not suitable for jumbo traffic.")
+        pytest.skip(
+            f"Cluster network MTU {cluster_network_mtu} not suitable for jumbo traffic."
+        )
 
 
 @pytest.fixture(scope="module")

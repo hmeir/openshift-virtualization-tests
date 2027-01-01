@@ -1,5 +1,6 @@
 import pytest
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
+from ocp_utilities.infra import cluster_resource
 
 from utilities.virt import (
     VirtualMachineForTests,
@@ -19,7 +20,7 @@ def persistent_efi_vm(
     cpu_for_migration,
 ):
     name = "fedora-persistent-efi-vm"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
         client=unprivileged_client,
@@ -34,7 +35,7 @@ def persistent_efi_vm(
 
 @pytest.fixture(scope="class")
 def persistent_efi_pvc_is_bound(persistent_efi_vm):
-    pvc = PersistentVolumeClaim(
+    pvc = cluster_resource(PersistentVolumeClaim)(
         namespace=persistent_efi_vm.namespace,
         name=f"persistent-state-for-{persistent_efi_vm.name}",
     )

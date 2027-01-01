@@ -82,7 +82,9 @@ def windows_wsl2_vm(
     win_ver = request.param["win_ver"]
     with VirtualMachineForTestsFromTemplate(
         name=f"{win_ver}-wsl2",
-        labels=Template.generate_template_labels(**get_windows_os_dict(windows_version=win_ver)["template_labels"]),
+        labels=Template.generate_template_labels(
+            **get_windows_os_dict(windows_version=win_ver)["template_labels"]
+        ),
         namespace=namespace.name,
         client=unprivileged_client,
         data_source=golden_image_data_source_scope_class,
@@ -105,9 +107,11 @@ def windows_wsl2_vm(
         pytest.param(
             {
                 "dv_name": "dv-win10-wsl2",
-                "image": os.path.join(Images.Windows.UEFI_WIN_DIR, Images.Windows.WIN10_WSL2_IMG),
+                "image": os.path.join(
+                    Images.Windows.DIR, Images.Windows.WIN10_WSL2_IMG
+                ),
                 "storage_class": py_config["default_storage_class"],
-                "dv_size": Images.Windows.DEFAULT_DV_SIZE,
+                "dv_size": Images.Windows.WSL2_DV_SIZE,
             },
             {"win_ver": "win-10"},
             id="Windows-10",
@@ -115,7 +119,9 @@ def windows_wsl2_vm(
         pytest.param(
             {
                 "dv_name": "dv-win11-wsl2",
-                "image": os.path.join(Images.Windows.DIR, Images.Windows.WIN11_WSL2_IMG),
+                "image": os.path.join(
+                    Images.Windows.DIR, Images.Windows.WIN11_WSL2_IMG
+                ),
                 "storage_class": py_config["default_storage_class"],
                 "dv_size": Images.Windows.DEFAULT_DV_SIZE,
             },
@@ -150,7 +156,7 @@ class TestWSL2:
         self,
         skip_upstream,
         skip_if_no_common_modern_cpu,
-        skip_access_mode_rwo_scope_function,
+        skip_rwo_default_access_mode,
         golden_image_data_volume_scope_class,
         windows_wsl2_vm,
     ):

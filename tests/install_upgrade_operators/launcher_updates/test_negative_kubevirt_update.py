@@ -23,7 +23,11 @@ class TestLauncherUpdateNegative:
         [
             pytest.param(
                 {
-                    "patch": {"spec": {WORKLOAD_UPDATE_STRATEGY_KEY_NAME: KUBEVIRT_NEGATIVE_STRATEGY}},
+                    "patch": {
+                        "spec": {
+                            WORKLOAD_UPDATE_STRATEGY_KEY_NAME: KUBEVIRT_NEGATIVE_STRATEGY
+                        }
+                    },
                 },
                 marks=pytest.mark.polarion("CNV-6945"),
             ),
@@ -32,7 +36,9 @@ class TestLauncherUpdateNegative:
                     "patch": {
                         "spec": {
                             WORKLOAD_UPDATE_STRATEGY_KEY_NAME: {
-                                "batchEvictionInterval": KUBEVIRT_NEGATIVE_STRATEGY["batchEvictionInterval"]
+                                "batchEvictionInterval": KUBEVIRT_NEGATIVE_STRATEGY[
+                                    "batchEvictionInterval"
+                                ]
                             }
                         }
                     },
@@ -44,7 +50,9 @@ class TestLauncherUpdateNegative:
                     "patch": {
                         "spec": {
                             WORKLOAD_UPDATE_STRATEGY_KEY_NAME: {
-                                "batchEvictionSize": KUBEVIRT_NEGATIVE_STRATEGY["batchEvictionSize"]
+                                "batchEvictionSize": KUBEVIRT_NEGATIVE_STRATEGY[
+                                    "batchEvictionSize"
+                                ]
                             }
                         }
                     },
@@ -56,7 +64,9 @@ class TestLauncherUpdateNegative:
                     "patch": {
                         "spec": {
                             WORKLOAD_UPDATE_STRATEGY_KEY_NAME: {
-                                WORKLOADUPDATEMETHODS: KUBEVIRT_NEGATIVE_STRATEGY[WORKLOADUPDATEMETHODS]
+                                WORKLOADUPDATEMETHODS: KUBEVIRT_NEGATIVE_STRATEGY[
+                                    WORKLOADUPDATEMETHODS
+                                ]
                             }
                         }
                     },
@@ -76,7 +86,9 @@ class TestLauncherUpdateNegative:
         """Negative tests to validate, workload update strategy fields of kubevirt gets reconciled"""
         wait_for_spec_change(
             expected=CUSTOM_STRATEGY,
-            get_spec_func=lambda: get_hco_spec(admin_client=admin_client, hco_namespace=hco_namespace),
+            get_spec_func=lambda: get_hco_spec(
+                admin_client=admin_client, hco_namespace=hco_namespace
+            ),
             base_path=[WORKLOAD_UPDATE_STRATEGY_KEY_NAME],
         )
         wait_for_spec_change(

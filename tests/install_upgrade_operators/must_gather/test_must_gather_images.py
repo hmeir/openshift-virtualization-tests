@@ -9,8 +9,6 @@ from tests.install_upgrade_operators.must_gather.utils import (
 )
 from utilities.constants import NamespacesNames
 
-pytestmark = [pytest.mark.sno, pytest.mark.post_upgrade, pytest.mark.skip_must_gather_collection]
-
 
 class TestImageGathering:
     @pytest.mark.parametrize(
@@ -27,7 +25,8 @@ class TestImageGathering:
                 marks=(pytest.mark.polarion("CNV-9235")),
             ),
             pytest.param(
-                f"namespaces/{NamespacesNames.OPENSHIFT}/imagestreamtags/" "{name}.yaml",
+                f"namespaces/{NamespacesNames.OPENSHIFT}/imagestreamtags/"
+                "{name}.yaml",
                 ImageStreamTag,
                 marks=(pytest.mark.polarion("CNV-9236")),
             ),

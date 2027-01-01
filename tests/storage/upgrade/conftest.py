@@ -3,6 +3,7 @@ import logging
 import pytest
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.storage_profile import StorageProfile
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import py_config
 
 from tests.storage.upgrade.utils import (
@@ -36,7 +37,9 @@ def storage_class_for_updating_cdiconfig_scratch(
     Choose one StorageClass which is not the current one for scratch space.
     """
     current_sc_for_scratch = cdi_config.scratch_space_storage_class_from_status
-    LOGGER.info(f"The current StorageClass for scratch space on CDIConfig is: {current_sc_for_scratch}")
+    LOGGER.info(
+        f"The current StorageClass for scratch space on CDIConfig is: {current_sc_for_scratch}"
+    )
     for sc in cluster_storage_classes:
         if sc.instance.metadata.get("name") != current_sc_for_scratch:
             LOGGER.info(f"Candidate StorageClass: {sc.instance.metadata.name}")
@@ -89,7 +92,9 @@ def snapshots_for_upgrade_a(
     admin_client,
     cirros_vm_for_upgrade_a,
 ):
-    with create_snapshot_for_upgrade(vm=cirros_vm_for_upgrade_a, client=admin_client) as snapshot:
+    with create_snapshot_for_upgrade(
+        vm=cirros_vm_for_upgrade_a, client=admin_client
+    ) as snapshot:
         yield snapshot
 
 
@@ -115,7 +120,9 @@ def snapshots_for_upgrade_b(
     admin_client,
     cirros_vm_for_upgrade_b,
 ):
-    with create_snapshot_for_upgrade(vm=cirros_vm_for_upgrade_b, client=admin_client) as snapshot:
+    with create_snapshot_for_upgrade(
+        vm=cirros_vm_for_upgrade_b, client=admin_client
+    ) as snapshot:
         yield snapshot
 
 
@@ -135,7 +142,7 @@ def blank_disk_dv_with_default_sc(upgrade_namespace_scope_session):
 @pytest.fixture(scope="session")
 def fedora_vm_for_hotplug_upg(upgrade_namespace_scope_session, cluster_common_node_cpu):
     name = "fedora-hotplug-upg"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=upgrade_namespace_scope_session.name,
         body=fedora_vm_body(name=name),
@@ -168,8 +175,12 @@ def fedora_vm_for_hotplug_upg_ssh_connectivity(fedora_vm_for_hotplug_upg):
 @pytest.fixture(scope="session")
 def skip_if_config_default_storage_class_access_mode_rwo():
     storage_class = py_config["default_storage_class"]
-    access_modes = StorageProfile(name=storage_class).first_claim_property_set_access_modes()
-    assert access_modes, f"Could not get the access mode from the {storage_class} storage profile"
+    access_modes = cluster_resource(StorageProfile)(
+        name=storage_class
+    ).first_claim_property_set_access_modes()
+    assert (
+        access_modes
+    ), f"Could not get the access mode from the {storage_class} storage profile"
     access_mode = access_modes[0]
     LOGGER.info(f"Storage class '{storage_class}' has access mode: '{access_mode}'")
     if access_mode == DataVolume.AccessMode.RWO:

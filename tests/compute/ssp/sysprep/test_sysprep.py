@@ -10,6 +10,7 @@ from ocp_resources.secret import Secret
 from ocp_resources.virtual_machine_cluster_preferences import (
     VirtualMachineClusterPreference,
 )
+from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 from pytest_testconfig import py_config
 from timeout_sampler import TimeoutSampler
@@ -33,22 +34,32 @@ NEW_TIMEZONE = "AUS Eastern Standard Time"
 def __get_sysprep_missing_autounattend_condition(vm):
     expected_error = f"Sysprep drive should contain {ANSWER_FILE_NAME}"
     return [
-        condition for condition in vm.vmi.instance.status.conditions if expected_error in condition.get("message", "")
+        condition
+        for condition in vm.vmi.instance.status.conditions
+        if expected_error in condition.get("message", "")
     ]
 
 
 def verify_changes_from_autounattend(vm, timezone, hostname):
     # timezone
     LOGGER.info(f"Verifying timezone change from answer file in vm {vm.name}")
-    actual_timezone = get_windows_timezone(ssh_exec=vm.ssh_exec, get_standard_name=True).split(":")[1].strip()
-    assert actual_timezone == timezone, f"Incorrect timezone, expected {timezone}, found {actual_timezone}"
+    actual_timezone = (
+        get_windows_timezone(ssh_exec=vm.ssh_exec, get_standard_name=True)
+        .split(":")[1]
+        .strip()
+    )
+    assert (
+        actual_timezone == timezone
+    ), f"Incorrect timezone, expected {timezone}, found {actual_timezone}"
 
     # hostname
     LOGGER.info(f"Verifying hostname change from answer file in vm {vm.name}")
-    actual_hostname = run_ssh_commands(host=vm.ssh_exec, commands=["hostname"], tcp_timeout=TCP_TIMEOUT_30SEC)[
-        0
-    ].strip()
-    assert actual_hostname == hostname, f"Incorrect hostname, expected {hostname}, found {actual_hostname}"
+    actual_hostname = run_ssh_commands(
+        host=vm.ssh_exec, commands=["hostname"], tcp_timeout=TCP_TIMEOUT_30SEC
+    )[0].strip()
+    assert (
+        actual_hostname == hostname
+    ), f"Incorrect hostname, expected {hostname}, found {actual_hostname}"
 
 
 def verify_failed_boot_without_autounattend(vm):
@@ -88,22 +99,28 @@ def sysprep_xml_string():
 
 
 @pytest.fixture(scope="class")
-def sysprep_resource(sysprep_source_matrix__class__, unprivileged_client, namespace, sysprep_xml_string):
+def sysprep_resource(
+    sysprep_source_matrix__class__, unprivileged_client, namespace, sysprep_xml_string
+):
     LOGGER.info(f"Creating sysprep {sysprep_source_matrix__class__} resource")
     if sysprep_source_matrix__class__ == "ConfigMap":
-        with ConfigMap(
+        with cluster_resource(ConfigMap)(
             client=unprivileged_client,
             name="sysprep-config",
             namespace=namespace.name,
-            data=generate_sysprep_data(xml_string=sysprep_xml_string, resource_kind="ConfigMap"),
+            data=generate_sysprep_data(
+                xml_string=sysprep_xml_string, resource_kind="ConfigMap"
+            ),
         ) as sysprep:
             yield sysprep
     elif sysprep_source_matrix__class__ == "Secret":
-        with Secret(
+        with cluster_resource(Secret)(
             client=unprivileged_client,
             name="sysprep-secret",
             namespace=namespace.name,
-            data_dict=generate_sysprep_data(xml_string=sysprep_xml_string, resource_kind="Secret"),
+            data_dict=generate_sysprep_data(
+                xml_string=sysprep_xml_string, resource_kind="Secret"
+            ),
         ) as sysprep:
             yield sysprep
 
@@ -118,7 +135,7 @@ def sysprep_vm(
     instance_type_for_test_scope_class,
 ):
     with instance_type_for_test_scope_class as vm_instance_type:
-        with VirtualMachineForTests(
+        with cluster_resource(VirtualMachineForTests)(
             name=f"sysprep-{sysprep_source_matrix__class__.lower()}-vm",
             namespace=namespace.name,
             client=unprivileged_client,
@@ -153,18 +170,24 @@ def sealed_vm(sysprep_vm):
 
 @pytest.fixture(scope="class")
 def attached_sysprep_volume_to_vm(sysprep_resource, sysprep_vm):
-    LOGGER.info(f"Attaching sysprep volume {sysprep_resource.name} to vm {sysprep_vm.name}")
+    LOGGER.info(
+        f"Attaching sysprep volume {sysprep_resource.name} to vm {sysprep_vm.name}"
+    )
 
     disks = sysprep_vm.instance.spec.template.spec.domain.devices.disks
     disks.append({"name": "sysprep", "cdrom": {"bus": "sata"}})
 
-    sysprep_resource_kind = "configMap" if sysprep_resource.kind == "ConfigMap" else "secret"
+    sysprep_resource_kind = (
+        "configMap" if sysprep_resource.kind == "ConfigMap" else "secret"
+    )
 
     volumes = sysprep_vm.instance.spec.template.spec.volumes
-    volumes.append({
-        "name": "sysprep",
-        "sysprep": {sysprep_resource_kind: {"name": sysprep_resource.name}},
-    })
+    volumes.append(
+        {
+            "name": "sysprep",
+            "sysprep": {sysprep_resource_kind: {"name": sysprep_resource.name}},
+        }
+    )
 
     with ResourceEditor(
         patches={
@@ -197,7 +220,9 @@ def migrated_sysprep_vm(sysprep_vm):
 
 
 @pytest.fixture()
-def shutdown_and_removed_autounattend_from_sysprep_resource(sysprep_vm, sysprep_resource):
+def shutdown_and_removed_autounattend_from_sysprep_resource(
+    sysprep_vm, sysprep_resource
+):
     """Shuts down sysprep_vm and renames both answerfiles in the sysprep volume
     to prepare for a negative test case where a VM attached to a sysprep volume
     missing these files will fail to boot"""
@@ -222,7 +247,9 @@ def shutdown_and_removed_autounattend_from_sysprep_resource(sysprep_vm, sysprep_
 
 
 @pytest.fixture()
-def detached_sysprep_resource_and_restarted_vm(sysprep_vm, attached_sysprep_volume_to_vm):
+def detached_sysprep_resource_and_restarted_vm(
+    sysprep_vm, attached_sysprep_volume_to_vm
+):
     LOGGER.info(f"Detaching sysprep volume from vm {sysprep_vm.name}")
     sysprep_vm.stop(wait=True)
     attached_sysprep_volume_to_vm.restore()
@@ -259,22 +286,34 @@ def detached_sysprep_resource_and_restarted_vm(sysprep_vm, attached_sysprep_volu
 class TestSysprep:
     @pytest.mark.polarion("CNV-6760")
     def test_admin_user_locale_computer_name_after_boot(self, sysprep_vm):
-        verify_changes_from_autounattend(vm=sysprep_vm, timezone=NEW_TIMEZONE, hostname=NEW_HOSTNAME)
+        verify_changes_from_autounattend(
+            vm=sysprep_vm, timezone=NEW_TIMEZONE, hostname=NEW_HOSTNAME
+        )
 
     @pytest.mark.polarion("CNV-6761")
     def test_migrate_vm_with_sysprep_cm(
-        self, skip_access_mode_rwo_scope_class, skip_if_no_common_modern_cpu, sysprep_vm, migrated_sysprep_vm
+        self,
+        skip_access_mode_rwo_scope_class,
+        skip_if_no_common_modern_cpu,
+        sysprep_vm,
+        migrated_sysprep_vm,
     ):
-        verify_changes_from_autounattend(vm=sysprep_vm, timezone=NEW_TIMEZONE, hostname=NEW_HOSTNAME)
+        verify_changes_from_autounattend(
+            vm=sysprep_vm, timezone=NEW_TIMEZONE, hostname=NEW_HOSTNAME
+        )
 
     @pytest.mark.polarion("CNV-6762")
     def test_remove_sysprep_volume_and_check_data_persistence(
         self, sysprep_vm, detached_sysprep_resource_and_restarted_vm
     ):
-        verify_changes_from_autounattend(vm=sysprep_vm, timezone=NEW_TIMEZONE, hostname=NEW_HOSTNAME)
+        verify_changes_from_autounattend(
+            vm=sysprep_vm, timezone=NEW_TIMEZONE, hostname=NEW_HOSTNAME
+        )
 
     @pytest.mark.polarion("CNV-6763")
-    def test_remove_autounattend_and_boot(self, sysprep_vm, shutdown_and_removed_autounattend_from_sysprep_resource):
+    def test_remove_autounattend_and_boot(
+        self, sysprep_vm, shutdown_and_removed_autounattend_from_sysprep_resource
+    ):
         assert verify_failed_boot_without_autounattend(
             vm=sysprep_vm
         ), f"Error condition for missing {ANSWER_FILE_NAME} not met when attempting to start VM {sysprep_vm.name}"

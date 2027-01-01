@@ -30,7 +30,9 @@ def rdp_vm(
         data_source=golden_image_data_source_scope_function,
         unprivileged_client=unprivileged_client,
     ) as rdp_vm:
-        rdp_vm.custom_service_enable(service_name="rdp-svc-test", port=3389, service_type=Service.Type.NODE_PORT)
+        rdp_vm.custom_service_enable(
+            service_name="rdp-svc-test", port=3389, service_type=Service.Type.NODE_PORT
+        )
         LOGGER.info(
             f"{Service.Type.NODE_PORT} service created to expose VirtualMachine "
             f"{rdp_vm.name} via RDP port {rdp_vm.custom_service.service_port}..."
@@ -94,7 +96,11 @@ def test_rdp_for_exposed_win_vm_as_node_port_svc(
         f"/v:{rdp_vm.custom_service.instance.spec.clusterIP}:{rdp_vm.custom_service.port} "
         f"/u:{py_config['windows_username']} /p:{py_config['windows_password']}"
     )
-    LOGGER.info(f"Checking RDP connection to exposed {Service.Type.NODE_PORT} service, Authentication only...")
-    auth_result = rdp_pod.execute(command=["bash", "-c", rdp_auth_cmd], timeout=TIMEOUT_5MIN)
+    LOGGER.info(
+        f"Checking RDP connection to exposed {Service.Type.NODE_PORT} service, Authentication only..."
+    )
+    auth_result = rdp_pod.execute(
+        command=["bash", "-c", rdp_auth_cmd], timeout=TIMEOUT_5MIN
+    )
     # The exit status is 0 when authentication succeeds, 1 otherwise.
     assert "exit status 0" in auth_result

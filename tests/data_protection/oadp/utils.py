@@ -4,17 +4,15 @@ from contextlib import contextmanager
 
 from ocp_resources.backup import Backup
 from ocp_resources.datavolume import DataVolume
-from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.restore import Restore
 from ocp_resources.storage_profile import StorageProfile
+from ocp_utilities.infra import cluster_resource
 
 from utilities import console
 from utilities.constants import (
     LS_COMMAND,
     OS_FLAVOR_RHEL,
     TIMEOUT_5MIN,
-    TIMEOUT_10SEC,
-    TIMEOUT_15SEC,
     TIMEOUT_20SEC,
     Images,
 )
@@ -35,9 +33,13 @@ TEXT_TO_TEST = "text"
 
 
 def delete_velero_resource(resource, client):
-    velero_pod = get_pod_by_name_prefix(dyn_client=client, pod_prefix="velero", namespace=ADP_NAMESPACE)
+    velero_pod = get_pod_by_name_prefix(
+        dyn_client=client, pod_prefix="velero", namespace=ADP_NAMESPACE
+    )
     velero_pod.execute(
-        command=shlex.split(f"bash -c 'echo  Y | ./velero  delete {resource.kind.lower()} {resource.name}'")
+        command=shlex.split(
+            f"bash -c 'echo  Y | ./velero  delete {resource.kind.lower()} {resource.name}'"
+        )
     )
 
 
@@ -142,7 +144,7 @@ def create_rhel_vm(
 ):
     artifactory_secret = get_artifactory_secret(namespace=namespace)
     artifactory_config_map = get_artifactory_config_map(namespace=namespace)
-    dv = DataVolume(
+    dv = cluster_resource(DataVolume)(
         name=dv_name,
         namespace=namespace,
         source="http",
@@ -159,7 +161,7 @@ def create_rhel_vm(
     )
     dv.to_dict()
     dv_metadata = dv.res["metadata"]
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         client=client,
         name=vm_name,
         namespace=dv_metadata["namespace"],
@@ -172,7 +174,8 @@ def create_rhel_vm(
             running_vm(vm=vm, wait_for_interfaces=True)
         yield vm
     cleanup_artifactory_secret_and_config_map(
-        artifactory_secret=artifactory_secret, artifactory_config_map=artifactory_config_map
+        artifactory_secret=artifactory_secret,
+        artifactory_config_map=artifactory_config_map,
     )
 
 
@@ -185,12 +188,9 @@ def check_file_in_vm(vm):
 
 
 def is_storage_class_support_volume_mode(storage_class_name, requested_volume_mode):
-    for claim_property_set in StorageProfile(name=storage_class_name).claim_property_sets:
+    for claim_property_set in StorageProfile(
+        name=storage_class_name
+    ).claim_property_sets:
         if claim_property_set.volumeMode == requested_volume_mode:
             return True
     return False
-
-
-def wait_for_restored_dv(dv):
-    dv.pvc.wait_for_status(status=PersistentVolumeClaim.Status.BOUND, timeout=TIMEOUT_15SEC)
-    dv.wait_for_dv_success(timeout=TIMEOUT_10SEC)

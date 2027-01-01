@@ -5,6 +5,7 @@ Connectivity over bond bridge on secondary interface
 from collections import OrderedDict
 
 import pytest
+from ocp_utilities.infra import cluster_resource
 
 import utilities.network
 from utilities.network import (
@@ -44,7 +45,7 @@ def ovs_linux_bond1_worker_1(
     Create BOND if setup support BOND
     """
     bond_idx = next(index_number)
-    with BondNodeNetworkConfigurationPolicy(
+    with cluster_resource(BondNodeNetworkConfigurationPolicy)(
         name=f"bond{bond_idx}nncp-worker-1",
         bond_name=f"bond{bond_idx}",
         bond_ports=nodes_available_nics[worker_node1.name][-2:],
@@ -64,7 +65,7 @@ def ovs_linux_bond1_worker_2(
     Create BOND if setup support BOND
     """
     bond_idx = next(index_number)
-    with BondNodeNetworkConfigurationPolicy(
+    with cluster_resource(BondNodeNetworkConfigurationPolicy)(
         name=f"bond{bond_idx}nncp-worker-2",
         bond_name=ovs_linux_bond1_worker_1.bond_name,  # Use the same BOND name for each test.
         bond_ports=nodes_available_nics[worker_node2.name][-2:],
@@ -127,7 +128,7 @@ def ovs_linux_bond_bridge_attached_vma(
     network_data_data = {"ethernets": {"eth1": {"addresses": ["10.200.3.1/24"]}}}
     cloud_init_data = cloud_init_network_data(data=network_data_data)
 
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
         body=fedora_vm_body(name=name),
@@ -155,7 +156,7 @@ def ovs_linux_bond_bridge_attached_vmb(
     network_data_data = {"ethernets": {"eth1": {"addresses": ["10.200.3.2/24"]}}}
     cloud_init_data = cloud_init_network_data(data=network_data_data)
 
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
         body=fedora_vm_body(name=name),

@@ -26,7 +26,9 @@ def assert_nmstate_bridge_creation(bridge):
     sampler = TimeoutSampler(
         wait_timeout=TIMEOUT_1MIN,
         sleep=TIMEOUT_5SEC,
-        func=lambda: NodeNetworkState(name=bridge.node_selector).get_interface(name=bridge_name),
+        func=lambda: NodeNetworkState(name=bridge.node_selector).get_interface(
+            name=bridge_name
+        ),
     )
     try:
         for sample in sampler:

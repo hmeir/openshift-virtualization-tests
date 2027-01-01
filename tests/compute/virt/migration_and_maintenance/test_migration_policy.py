@@ -1,6 +1,7 @@
 import pytest
 from ocp_resources.migration_policy import MigrationPolicy
 from ocp_resources.resource import ResourceEditor
+from ocp_utilities.infra import cluster_resource
 
 from utilities.constants import MIGRATION_POLICY_VM_LABEL
 from utilities.infra import label_project
@@ -31,7 +32,9 @@ def assert_applied_migration_policy(vmi, expected_policy):
 def assert_applied_migration_configuration(vmi, migration_policy):
     expected_params = DEFAULT_MIGRATION_POLICY_PARAMETERS.copy()
     expected_params.update(
-        (param, value) for param, value in migration_policy.instance.spec.items() if param in expected_params
+        (param, value)
+        for param, value in migration_policy.instance.spec.items()
+        if param in expected_params
     )
 
     wrong_values = {}
@@ -84,7 +87,7 @@ def vm_for_migration_policy_test(
     cpu_for_migration,
 ):
     name = "vm-for-migration-policy-test"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
         body=fedora_vm_body(name=name),
@@ -101,16 +104,22 @@ def vm_migrated_with_policy(vm_for_migration_policy_test):
 
 
 @pytest.fixture()
-def vm_re_migrated_after_updating_migration_policy(vm_for_migration_policy_test, migration_policy_a):
+def vm_re_migrated_after_updating_migration_policy(
+    vm_for_migration_policy_test, migration_policy_a
+):
     assert_applied_migration_configuration(
         vmi=vm_for_migration_policy_test.vmi,
         migration_policy=migration_policy_a,
     )
-    remove_spec_param_from_migration_policy(migration_policy=migration_policy_a, param="allowAutoConverge")
+    remove_spec_param_from_migration_policy(
+        migration_policy=migration_policy_a, param="allowAutoConverge"
+    )
     migrate_vm_and_verify(vm=vm_for_migration_policy_test)
 
 
-@pytest.mark.usefixtures("skip_when_one_node", "skip_access_mode_rwo_scope_class", "skip_if_no_common_cpu")
+@pytest.mark.usefixtures(
+    "skip_when_one_node", "skip_access_mode_rwo_scope_class", "skip_if_no_common_cpu"
+)
 class TestMigrationPolicies:
     @pytest.mark.gating
     @pytest.mark.parametrize(

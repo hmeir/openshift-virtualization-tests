@@ -25,7 +25,9 @@ def pod_security_violations_apis_calls(audit_logs, hco_namespace):
             logs=logs, node=node, log_entry=POD_SECURITY_AUDIT_VIOLATIONS
         ):
             audit_log_annotations = audit_log_entry_dict["annotations"]
-            pod_audit_violations = audit_log_annotations.get(POD_SECURITY_AUDIT_VIOLATIONS)
+            pod_audit_violations = audit_log_annotations.get(
+                POD_SECURITY_AUDIT_VIOLATIONS
+            )
             pod_security_reason = audit_log_annotations.get(POD_SECURITY_REASON)
             user_agent = audit_log_entry_dict["userAgent"]
             component_namespace = audit_log_entry_dict["objectRef"].get("namespace")
@@ -38,10 +40,15 @@ def pod_security_violations_apis_calls(audit_logs, hco_namespace):
             # violation contains 'container "cni-plugins"' or 'container "bridge-marker"'
             if (
                 CLUSTER_NETWORK_ADDONS_OPERATOR in user_agent
-                and f"/apis/apps/v1/namespaces/{HCO_NAMESPACE}/daemonsets" in audit_log_entry_dict["requestURI"]
+                and f"/apis/apps/v1/namespaces/{HCO_NAMESPACE}/daemonsets"
+                in audit_log_entry_dict["requestURI"]
                 and audit_log_entry_dict["verb"] in ["create", "update"]
-                and f'to ServiceAccount "{CLUSTER_NETWORK_ADDONS_OPERATOR}/{HCO_NAMESPACE}' in pod_security_reason
-                and ('container "cni-plugins"' or f'container "{BRIDGE_MARKER}"' in pod_audit_violations)
+                and f'to ServiceAccount "{CLUSTER_NETWORK_ADDONS_OPERATOR}/{HCO_NAMESPACE}'
+                in pod_security_reason
+                and (
+                    'container "cni-plugins"'
+                    or f'container "{BRIDGE_MARKER}"' in pod_audit_violations
+                )
             ):
                 continue
 

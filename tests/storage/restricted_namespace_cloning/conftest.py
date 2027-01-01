@@ -8,6 +8,7 @@ from ocp_resources.datavolume import DataVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.resource import Resource
 from ocp_resources.service_account import ServiceAccount
+from ocp_utilities.infra import cluster_resource
 
 from tests.storage.restricted_namespace_cloning.constants import (
     CREATE,
@@ -38,12 +39,17 @@ from utilities.virt import VirtualMachineForTests, running_vm
 
 @pytest.fixture(scope="module")
 def destination_namespace(admin_client):
-    yield from create_ns(name="restricted-namespace-test-destination-namespace", admin_client=admin_client)
+    yield from create_ns(
+        name="restricted-namespace-test-destination-namespace",
+        admin_client=admin_client,
+    )
 
 
 @pytest.fixture(scope="module")
 def restricted_namespace_service_account(destination_namespace):
-    with ServiceAccount(name="vm-service-account", namespace=destination_namespace.name) as sa:
+    with cluster_resource(ServiceAccount)(
+        name="vm-service-account", namespace=destination_namespace.name
+    ) as sa:
         yield sa
 
 
@@ -59,9 +65,11 @@ def cluster_role_for_creating_pods():
 
 
 @pytest.fixture()
-def data_volume_clone_settings(destination_namespace, data_volume_multi_storage_scope_module):
+def data_volume_clone_settings(
+    destination_namespace, data_volume_multi_storage_scope_module
+):
     storage_class = data_volume_multi_storage_scope_module.storage_class
-    dv = DataVolume(
+    dv = cluster_resource(DataVolume)(
         name=f"{TARGET_DV}-{storage_class}",
         namespace=destination_namespace.name,
         source=PVC,
@@ -90,7 +98,9 @@ def restricted_role_binding_for_vms_in_destination_namespace(destination_namespa
 
 
 @pytest.fixture()
-def perm_src_service_account(request, namespace, destination_namespace, restricted_namespace_service_account):
+def perm_src_service_account(
+    request, namespace, destination_namespace, restricted_namespace_service_account
+):
     with set_permissions(
         role_name="datavolume-cluster-role-src",
         role_api_groups=[DataVolume.api_group],
@@ -106,7 +116,9 @@ def perm_src_service_account(request, namespace, destination_namespace, restrict
 
 
 @pytest.fixture()
-def perm_destination_service_account(request, destination_namespace, restricted_namespace_service_account):
+def perm_destination_service_account(
+    request, destination_namespace, restricted_namespace_service_account
+):
     with set_permissions(
         role_name="datavolume-cluster-role-dst",
         role_api_groups=[DataVolume.api_group],
@@ -208,7 +220,9 @@ def permission_src_service_account_for_creating_pods(
 
 @pytest.fixture()
 def permission_destination_service_account_for_creating_pods(
-    destination_namespace, restricted_namespace_service_account, cluster_role_for_creating_pods
+    destination_namespace,
+    restricted_namespace_service_account,
+    cluster_role_for_creating_pods,
 ):
     with create_role_binding(
         name="service-account-can-create-pods-on-destination",
@@ -276,7 +290,7 @@ def vm_for_restricted_namespace_cloning_test(
     restricted_role_binding_for_vms_in_destination_namespace,
     data_volume_clone_settings,
 ):
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=VM_FOR_TEST,
         namespace=destination_namespace.name,
         os_flavor=OS_FLAVOR_CIRROS,
@@ -294,7 +308,9 @@ def user_has_get_permissions_in_source_namespace(
     namespace, unprivileged_client, data_volume_multi_storage_scope_module
 ):
     _ = DataVolume(
-        namespace=namespace.name, name=data_volume_multi_storage_scope_module.name, client=unprivileged_client
+        namespace=namespace.name,
+        name=data_volume_multi_storage_scope_module.name,
+        client=unprivileged_client,
     ).instance
 
 

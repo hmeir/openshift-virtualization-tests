@@ -10,6 +10,7 @@ from ocp_resources.datavolume import DataVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.storage_profile import StorageProfile
 from ocp_resources.volume_snapshot import VolumeSnapshot
+from ocp_utilities.infra import cluster_resource
 
 from tests.os_params import RHEL_LATEST_LABELS
 from utilities.constants import DATA_IMPORT_CRON_ENABLE, TIMEOUT_3MIN
@@ -48,9 +49,16 @@ def get_rhel9_data_import_cron_template(common_templates):
 def skip_if_no_storage_profile_with_snapshot_import_cron_format(
     snapshot_storage_class_name_scope_module,
 ):
-    sc_storage_profile = StorageProfile(name=snapshot_storage_class_name_scope_module)
-    if not sc_storage_profile.instance.status.get("dataImportCronSourceFormat") == "snapshot":
-        pytest.skip(f"Cant create cached snapshot for {snapshot_storage_class_name_scope_module} storageclass")
+    sc_storage_profile = cluster_resource(StorageProfile)(
+        name=snapshot_storage_class_name_scope_module
+    )
+    if (
+        not sc_storage_profile.instance.status.get("dataImportCronSourceFormat")
+        == "snapshot"
+    ):
+        pytest.skip(
+            f"Cant create cached snapshot for {snapshot_storage_class_name_scope_module} storageclass"
+        )
 
 
 @pytest.fixture(scope="module")
@@ -70,9 +78,9 @@ def updated_templates_rhel9_data_import_cron(
     updated_template = get_rhel9_data_import_cron_template(
         common_templates=hyperconverged_status_templates_scope_module
     )
-    updated_template["spec"]["template"]["spec"]["storage"].update({
-        "storageClassName": snapshot_storage_class_name_scope_module
-    })
+    updated_template["spec"]["template"]["spec"]["storage"].update(
+        {"storageClassName": snapshot_storage_class_name_scope_module}
+    )
     yield from update_hco_templates_spec(
         admin_client=admin_client,
         hco_namespace=hco_namespace,
@@ -80,18 +88,26 @@ def updated_templates_rhel9_data_import_cron(
         updated_template=updated_template,
     )
     if original_rhel9_boot_source_pvc:
-        LOGGER.info(f"Deleting {rhel9_boot_source_name} VolumeSnapshot and wait for the PVC to recreate")
-        VolumeSnapshot(
+        LOGGER.info(
+            f"Deleting {rhel9_boot_source_name} VolumeSnapshot and wait for the PVC to recreate"
+        )
+        cluster_resource(VolumeSnapshot)(
             name=rhel9_boot_source_name,
             namespace=golden_images_namespace.name,
         ).clean_up()
-        wait_for_succeeded_dv(namespace=golden_images_namespace.name, dv_name=rhel9_boot_source_name)
-        wait_for_auto_boot_config_stabilization(admin_client=admin_client, hco_namespace=hco_namespace)
+        wait_for_succeeded_dv(
+            namespace=golden_images_namespace.name, dv_name=rhel9_boot_source_name
+        )
+        wait_for_auto_boot_config_stabilization(
+            admin_client=admin_client, hco_namespace=hco_namespace
+        )
 
 
 @pytest.fixture(scope="module")
-def rhel9_data_import_cron(admin_client, golden_images_namespace, updated_templates_rhel9_data_import_cron):
-    data_import_cron = DataImportCron(
+def rhel9_data_import_cron(
+    admin_client, golden_images_namespace, updated_templates_rhel9_data_import_cron
+):
+    data_import_cron = cluster_resource(DataImportCron)(
         name=updated_templates_rhel9_data_import_cron["metadata"]["name"],
         namespace=golden_images_namespace.name,
         client=admin_client,
@@ -115,7 +131,7 @@ def updated_rhel9_boot_source(
 ):
     if original_rhel9_boot_source_pvc:
         # deleting the dv to create the cached snapshot
-        DataVolume(
+        cluster_resource(DataVolume)(
             name=rhel9_boot_source_name,
             namespace=golden_images_namespace.name,
         ).clean_up()
@@ -123,13 +139,15 @@ def updated_rhel9_boot_source(
 
 @pytest.fixture(scope="module")
 def rhel9_data_source_scope_module(golden_images_namespace):
-    data_source = DataSource(
+    data_source = cluster_resource(DataSource)(
         name=RHEL9_STR,
         namespace=golden_images_namespace.name,
     )
     if data_source.exists:
         return data_source
-    raise ResourceNotFoundError(f"{RHEL9_STR} DataImportCron should exist in the cluster")
+    raise ResourceNotFoundError(
+        f"{RHEL9_STR} DataImportCron should exist in the cluster"
+    )
 
 
 @pytest.fixture(scope="module")
@@ -147,7 +165,9 @@ def rhel9_cached_snapshot(
     rhel9_volume_snapshot = wait_for_volume_snapshot_ready_to_use(
         namespace=golden_images_namespace.name, name=rhel9_boot_source_name
     )
-    verify_dv_and_pvc_does_not_exist(name=rhel9_boot_source_name, namespace=golden_images_namespace.name)
+    verify_dv_and_pvc_does_not_exist(
+        name=rhel9_boot_source_name, namespace=golden_images_namespace.name
+    )
     yield rhel9_volume_snapshot
 
 
@@ -201,7 +221,7 @@ def rhel9_golden_image_vm(
     unprivileged_client,
     namespace,
 ):
-    dv = DataVolume(
+    dv = cluster_resource(DataVolume)(
         name=f"{RHEL9_STR}-test-vm",
         namespace=namespace.name,
         size=rhel9_cached_snapshot.instance.status.get("restoreSize"),

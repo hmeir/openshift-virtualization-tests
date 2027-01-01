@@ -25,21 +25,27 @@ class FedoraVirtualMachineWithSideCar(VirtualMachineForTests):
         super().to_dict()
 
         self.res["spec"]["template"]["metadata"].setdefault("annotations", {})
-        self.res["spec"]["template"]["metadata"]["annotations"].update({
-            "hooks.kubevirt.io/hookSidecars": '[{"args": ["--version", "v1alpha2"], '
-            '"image": "quay.io/kubevirt/example-hook-sidecar:latest"}]',
-            "smbios.vm.kubevirt.io/baseBoardManufacturer": "Radical Edward",
-        })
+        self.res["spec"]["template"]["metadata"]["annotations"].update(
+            {
+                "hooks.kubevirt.io/hookSidecars": '[{"args": ["--version", "v1alpha2"], '
+                '"image": "kubevirt/example-hook-sidecar:latest"}]',
+                "smbios.vm.kubevirt.io/baseBoardManufacturer": "Radical Edward",
+            }
+        )
 
         self.res["spec"]["template"]["metadata"].setdefault("labels", {})
-        self.res["spec"]["template"]["metadata"]["labels"].update({"special": self.name})
+        self.res["spec"]["template"]["metadata"]["labels"].update(
+            {"special": self.name}
+        )
 
 
 @pytest.fixture()
 def sidecar_vm(namespace, unprivileged_client):
     """Test VM with sidecar hook"""
     name = "vmi-with-sidecar-hook"
-    with FedoraVirtualMachineWithSideCar(name=name, namespace=namespace.name, client=unprivileged_client) as vm:
+    with FedoraVirtualMachineWithSideCar(
+        name=name, namespace=namespace.name, client=unprivileged_client
+    ) as vm:
         running_vm(vm=vm)
         yield vm
 
@@ -62,5 +68,7 @@ def test_vm_with_sidecar_hook(enabled_featuregate_scope_function, sidecar_vm):
     """
     run_ssh_commands(
         host=sidecar_vm.ssh_exec,
-        commands=shlex.split("sudo dmidecode -s baseboard-manufacturer | grep 'Radical Edward'\n"),
+        commands=shlex.split(
+            "sudo dmidecode -s baseboard-manufacturer | grep 'Radical Edward'\n"
+        ),
     )

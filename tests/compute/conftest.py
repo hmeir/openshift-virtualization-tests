@@ -104,7 +104,9 @@ def cluster_cpu_model_scope_function(
 
 
 @pytest.fixture()
-def vm_from_template_scope_function(request, unprivileged_client, namespace, golden_image_data_source_scope_function):
+def vm_from_template_scope_function(
+    request, unprivileged_client, namespace, golden_image_data_source_scope_function
+):
     with vm_instance_from_template(
         request=request,
         unprivileged_client=unprivileged_client,
@@ -124,11 +126,15 @@ def rwx_fs_available_storage_classes_names(cluster_storage_classes_names):
 
 
 @pytest.fixture(scope="module")
-def persistent_tpm_storage_hco_config(hyperconverged_resource_scope_module, rwx_fs_available_storage_classes_names):
+def persistent_tpm_storage_hco_config(
+    hyperconverged_resource_scope_module, rwx_fs_available_storage_classes_names
+):
     with ResourceEditorValidateHCOReconcile(
         patches={
             hyperconverged_resource_scope_module: {
-                "spec": {"vmStateStorageClass": rwx_fs_available_storage_classes_names[0]}
+                "spec": {
+                    "vmStateStorageClass": rwx_fs_available_storage_classes_names[0]
+                }
             }
         },
         list_resource_reconcile=[KubeVirt],

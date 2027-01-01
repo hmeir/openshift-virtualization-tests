@@ -10,6 +10,7 @@ from kubernetes.dynamic.exceptions import NotFoundError
 from ocp_resources.data_import_cron import DataImportCron
 from ocp_resources.ssp import SSP
 from ocp_resources.template import Template
+from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 from pytest_testconfig import config as py_config
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
@@ -31,12 +32,16 @@ LOGGER = logging.getLogger(__name__)
 
 
 def wait_for_deleted_data_import_crons(data_import_crons):
-    def _get_existing_data_import_crons(_data_import_crons, _auto_boot_data_import_cron_prefixes):
+    def _get_existing_data_import_crons(
+        _data_import_crons, _auto_boot_data_import_cron_prefixes
+    ):
         return [
             data_import_cron.name
             for data_import_cron in _data_import_crons
             if data_import_cron.exists
-            and re.sub(utilities.storage.DATA_IMPORT_CRON_SUFFIX, "", data_import_cron.name)
+            and re.sub(
+                utilities.storage.DATA_IMPORT_CRON_SUFFIX, "", data_import_cron.name
+            )
             in _auto_boot_data_import_cron_prefixes
         ]
 
@@ -79,7 +84,9 @@ def matrix_auto_boot_data_import_cron_prefixes():
     for data_source_matrix_entry in py_config["auto_update_data_source_matrix"]:
         data_source_name = [*data_source_matrix_entry][0]
         data_import_cron_prefixes.append(
-            data_source_matrix_entry[data_source_name].get("data_import_cron_prefix", data_source_name)
+            data_source_matrix_entry[data_source_name].get(
+                "data_import_cron_prefix", data_source_name
+            )
         )
 
     return data_import_cron_prefixes
@@ -98,7 +105,9 @@ def get_ssp_resource(admin_client, namespace):
         ):
             return ssp
     except NotFoundError:
-        LOGGER.error(f"SSP CR {SSP_KUBEVIRT_HYPERCONVERGED} was not found in namespace {namespace.name}")
+        LOGGER.error(
+            f"SSP CR {SSP_KUBEVIRT_HYPERCONVERGED} was not found in namespace {namespace.name}"
+        )
         raise
 
 
@@ -123,7 +132,9 @@ def wait_for_ssp_conditions(
 
 
 def wait_for_condition_message_value(resource, expected_message):
-    LOGGER.info(f"Verify {resource.name} conditions contain expected message: {expected_message}")
+    LOGGER.info(
+        f"Verify {resource.name} conditions contain expected message: {expected_message}"
+    )
     sample = None
     try:
         for sample in TimeoutSampler(
@@ -148,7 +159,7 @@ def create_custom_template_from_url(url, template_name, template_dir, namespace)
         url=url,
         filename=template_filepath,
     )
-    with Template(
+    with cluster_resource(Template)(
         yaml_file=template_filepath,
         namespace=namespace,
     ) as template:
@@ -167,14 +178,20 @@ def get_windows_timezone(ssh_exec, get_standard_name=False):
         get_standard_name (bool, default False): If True, get only Windows StandardName
     """
     standard_name_cmd = '| findstr "StandardName"' if get_standard_name else ""
-    timezone_cmd = shlex.split(f'powershell -command "Get-TimeZone {standard_name_cmd}"')
-    return run_ssh_commands(host=ssh_exec, commands=[timezone_cmd], tcp_timeout=TCP_TIMEOUT_30SEC)[0]
+    timezone_cmd = shlex.split(
+        f'powershell -command "Get-TimeZone {standard_name_cmd}"'
+    )
+    return run_ssh_commands(
+        host=ssh_exec, commands=[timezone_cmd], tcp_timeout=TCP_TIMEOUT_30SEC
+    )[0]
 
 
 def get_ga_version(ssh_exec):
     return run_ssh_commands(
         host=ssh_exec,
-        commands=shlex.split(r'wmic datafile "C:\\\\Program Files\\\\Qemu-ga\\\\qemu-ga.exe" get Version /value'),
+        commands=shlex.split(
+            r'wmic datafile "C:\\\\Program Files\\\\Qemu-ga\\\\qemu-ga.exe" get Version /value'
+        ),
         tcp_timeout=TCP_TIMEOUT_30SEC,
     )[0].strip()
 
@@ -183,7 +200,9 @@ def get_cim_instance_json(ssh_exec):
     return json.loads(
         run_ssh_commands(
             host=ssh_exec,
-            commands=shlex.split('powershell -c "Get-CimInstance -Class Win32_OperatingSystem | ConvertTo-Json"'),
+            commands=shlex.split(
+                'powershell -c "Get-CimInstance -Class Win32_OperatingSystem | ConvertTo-Json"'
+            ),
         )[0]
     )
 
@@ -200,20 +219,33 @@ def get_reg_product_name(ssh_exec):
 
 def get_windows_os_info(ssh_exec):
     cim_instance_json = get_cim_instance_json(ssh_exec=ssh_exec)
+    is_win_2012 = True if "2012" in cim_instance_json["Caption"] else False
     return {
-        "guestAgentVersion": guest_agent_version_parser(version_string=get_ga_version(ssh_exec=ssh_exec)),
+        "guestAgentVersion": guest_agent_version_parser(
+            version_string=get_ga_version(ssh_exec=ssh_exec)
+        ),
         "hostname": cim_instance_json["CSName"],
         "os": {
             "name": "Microsoft Windows",
             "kernelRelease": cim_instance_json["BuildNumber"],
             "version": re.search(r"(.+\d+)", cim_instance_json["Caption"]).group(1),
-            "prettyName": re.search(r"REG_SZ\s+(.+)\r\n", get_reg_product_name(ssh_exec=ssh_exec)).group(1),
-            "versionId": re.search(r"\D+(\d+)", cim_instance_json["Caption"]).group(1),
-            "kernelVersion": re.search(r"(\d+\.\d+)\.", cim_instance_json["Version"]).group(1),
-            "machine": "x86_64" if "64" in cim_instance_json["OSArchitecture"] else "x86",
+            "prettyName": re.search(
+                r"REG_SZ\s+(.+)\r\n", get_reg_product_name(ssh_exec=ssh_exec)
+            ).group(1),
+            "versionId": "2012r2"
+            if is_win_2012
+            else re.search(r"\D+(\d+)", cim_instance_json["Caption"]).group(1),
+            "kernelVersion": re.search(
+                r"(\d+\.\d+)\.", cim_instance_json["Version"]
+            ).group(1),
+            "machine": "x86_64"
+            if "64" in cim_instance_json["OSArchitecture"]
+            else "x86",
             "id": "mswindows",
         },
-        "timezone": get_windows_timezone(ssh_exec=ssh_exec),
+        "timezone": get_windows_timezone(ssh_exec=ssh_exec)
+        if not is_win_2012
+        else None,
     }
 
 
@@ -227,4 +259,6 @@ def validate_os_info_vmi_vs_windows_os(vm):
         if os_param_value not in windows_info[os_param_name]:
             data_mismatch.append(f"OS data mismatch - {os_param_name}")
 
-    assert not data_mismatch, f"Data mismatch {data_mismatch}!\nVMI: {vmi_info}\nOS: {windows_info}"
+    assert (
+        not data_mismatch
+    ), f"Data mismatch {data_mismatch}!\nVMI: {vmi_info}\nOS: {windows_info}"

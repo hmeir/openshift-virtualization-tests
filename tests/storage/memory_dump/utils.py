@@ -24,7 +24,9 @@ def wait_for_memory_dump_status_completed(vm):
             if sample == VirtualMachine.Status.COMPLETED:
                 return
     except TimeoutExpiredError:
-        raise MemoryDumpPhaseCompletedError(f"VM {vm.name} memoryDumpRequest.phase is {sample}")
+        raise MemoryDumpPhaseCompletedError(
+            f"VM {vm.name} memoryDumpRequest.phase is {sample}"
+        )
 
 
 def wait_for_memory_dump_status_removed(vm):
@@ -39,4 +41,6 @@ def wait_for_memory_dump_status_removed(vm):
             if sample is None:
                 return
     except TimeoutExpiredError:
-        raise MemoryDumpPhaseRemovedError(f"VM {vm.name} status.memoryDumpRequest is {sample}")
+        raise MemoryDumpPhaseRemovedError(
+            f"VM {vm.name} status.memoryDumpRequest is {sample}"
+        )

@@ -12,4 +12,6 @@ pytestmark = pytest.mark.post_upgrade
 @pytest.mark.polarion("CNV-4296")
 def test_selinuxlaunchertype_in_kubevirt_config(kubevirt_config):
     selinux_launcher_type = "selinuxLauncherType"
-    assert selinux_launcher_type not in kubevirt_config, f"{selinux_launcher_type} is found in {kubevirt_config}"
+    assert (
+        selinux_launcher_type not in kubevirt_config
+    ), f"{selinux_launcher_type} is found in {kubevirt_config}"

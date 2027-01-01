@@ -13,6 +13,7 @@ from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.resource import ResourceEditor
 from ocp_resources.storage_profile import StorageProfile
 from ocp_resources.volume_snapshot import VolumeSnapshot
+from ocp_utilities.infra import cluster_resource
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from utilities.constants import (
@@ -38,7 +39,9 @@ RHEL8_DIGEST = "947541648d7f12fd56d2224d55ce708d369f76ffeb4938c8846b287197f30970
 LOGGER = logging.getLogger(__name__)
 
 
-def wait_for_succeeded_imported_object(namespace, name, storage_with_import_cron_source_snapshot):
+def wait_for_succeeded_imported_object(
+    namespace, name, storage_with_import_cron_source_snapshot
+):
     if storage_with_import_cron_source_snapshot:
         wait_for_volume_snapshot_ready_to_use(namespace=namespace, name=name)
     else:
@@ -49,15 +52,19 @@ def assert_first_imported_object_was_deleted(namespace, name):
     samples = TimeoutSampler(
         wait_timeout=TIMEOUT_3MIN,
         sleep=TIMEOUT_5SEC,
-        func=lambda: PersistentVolumeClaim(namespace=namespace, name=name).exists
-        or VolumeSnapshot(namespace=namespace, name=name).exists,
+        func=lambda: cluster_resource(PersistentVolumeClaim)(
+            namespace=namespace, name=name
+        ).exists
+        or cluster_resource(VolumeSnapshot)(namespace=namespace, name=name).exists,
     )
     try:
         for sample in samples:
             if not sample:
                 return
     except TimeoutExpiredError:
-        LOGGER.error(f"Garbage collection failed, first object '{name}' was not deleted")
+        LOGGER.error(
+            f"Garbage collection failed, first object '{name}' was not deleted"
+        )
         raise
 
 
@@ -65,8 +72,13 @@ def assert_first_imported_object_was_deleted(namespace, name):
 def storage_with_import_cron_source_snapshot(
     storage_class_name_scope_function,
 ):
-    sc_storage_profile = StorageProfile(name=storage_class_name_scope_function)
-    yield sc_storage_profile.instance.status.get("dataImportCronSourceFormat") == "snapshot"
+    sc_storage_profile = cluster_resource(StorageProfile)(
+        name=storage_class_name_scope_function
+    )
+    yield (
+        sc_storage_profile.instance.status.get("dataImportCronSourceFormat")
+        == "snapshot"
+    )
 
 
 @pytest.fixture()
@@ -82,7 +94,7 @@ def rhel8_image_stream(admin_client, namespace):
             "referencePolicy": {"type": "Source"},
         }
     ]
-    with ImageStream(
+    with cluster_resource(ImageStream)(
         name=RHEL8_IMAGE_STREAM,
         namespace=namespace.name,
         tags=tags,
@@ -101,14 +113,16 @@ def rhel8_latest_image_truncated_sha_from_image_stream(namespace, rhel8_image_st
         if sample:
             match = re.match(r"^.*sha256:(.*)$", sample)
             assert match, f"image sha256 doesn't exist in {sample}"
-            return match.group(1)[
+            return match.group(
+                1
+            )[
                 0:12
             ]  # The DV is created by dataimportcron which named datasource_name + [0:12] of the digest
 
 
 @pytest.fixture()
 def data_import_cron_image_stream(namespace, storage_class_name_scope_function):
-    with DataImportCron(
+    with cluster_resource(DataImportCron)(
         name=f"{RHEL8_STR}-image-import-cron",
         namespace=namespace.name,
         image_stream=RHEL8_IMAGE_STREAM,
@@ -131,7 +145,9 @@ def first_object_name(rhel8_latest_image_truncated_sha_from_image_stream):
 
 
 @pytest.fixture()
-def first_imported_object(namespace, first_object_name, storage_with_import_cron_source_snapshot):
+def first_imported_object(
+    namespace, first_object_name, storage_with_import_cron_source_snapshot
+):
     wait_for_succeeded_imported_object(
         namespace=namespace.name,
         name=first_object_name,
@@ -190,8 +206,12 @@ def second_object_cleanup(
         f"Cleanup the remaining second_object '{second_object_name}' "
         f"(DV/PVC or VolumeSnapshot) that was created by the DataImportCron"
     )
-    resource_class = VolumeSnapshot if storage_with_import_cron_source_snapshot else DataVolume
-    resource_class(namespace=namespace.name, name=second_object_name).clean_up()
+    resource_class = (
+        VolumeSnapshot if storage_with_import_cron_source_snapshot else DataVolume
+    )
+    cluster_resource(resource_class)(
+        namespace=namespace.name, name=second_object_name
+    ).clean_up()
 
 
 @pytest.mark.polarion("CNV-7602")
@@ -207,8 +227,14 @@ def test_data_import_cron_garbage_collection(
     second_object_name,
     storage_with_import_cron_source_snapshot,
 ):
-    assert_first_imported_object_was_deleted(namespace=namespace.name, name=first_object_name)
-    resource_class = VolumeSnapshot if storage_with_import_cron_source_snapshot else PersistentVolumeClaim
-    assert resource_class(
+    assert_first_imported_object_was_deleted(
+        namespace=namespace.name, name=first_object_name
+    )
+    resource_class = (
+        VolumeSnapshot
+        if storage_with_import_cron_source_snapshot
+        else PersistentVolumeClaim
+    )
+    assert cluster_resource(resource_class)(
         namespace=namespace.name, name=second_object_name
     ).exists, f"Second {resource_class.kind} '{second_object_name}' does not exist"

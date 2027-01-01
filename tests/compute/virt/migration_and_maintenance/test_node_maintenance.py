@@ -9,6 +9,7 @@ import pytest
 from ocp_resources.virtual_machine_instance_migration import (
     VirtualMachineInstanceMigration,
 )
+from ocp_utilities.infra import cluster_resource
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from tests.compute import utils as compute_utils
@@ -40,14 +41,10 @@ LOGGER = logging.getLogger(__name__)
 
 
 def drain_using_console(dyn_client, source_node, source_pod, vm):
-    vmi_old_uid = vm.vmi.instance.metadata.uid
     with virt_utils.running_sleep_in_linux(vm=vm):
         with node_mgmt_console(node=source_node, node_mgmt="drain"):
             check_migration_process_after_node_drain(
-                dyn_client=dyn_client,
-                source_pod=source_pod,
-                vm=vm,
-                vmi_old_uid=vmi_old_uid,
+                dyn_client=dyn_client, source_pod=source_pod, vm=vm
             )
 
 
@@ -57,7 +54,6 @@ def drain_using_console_windows(
     source_pod,
     vm,
 ):
-    vmi_old_uid = vm.vmi.instance.metadata.uid
     process_name = "mspaint.exe"
     pre_migrate_processid = compute_utils.start_and_fetch_processid_on_windows_vm(
         vm=vm,
@@ -65,7 +61,7 @@ def drain_using_console_windows(
     )
     with node_mgmt_console(node=source_node, node_mgmt="drain"):
         check_migration_process_after_node_drain(
-            dyn_client=dyn_client, source_pod=source_pod, vm=vm, vmi_old_uid=vmi_old_uid
+            dyn_client=dyn_client, source_pod=source_pod, vm=vm
         )
         post_migrate_processid = compute_utils.fetch_pid_from_windows_vm(
             vm=vm,
@@ -94,7 +90,7 @@ def vm_container_disk_fedora(
     unprivileged_client,
 ):
     name = f"vm-nodemaintenance-{random.randrange(99999)}"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
         body=fedora_vm_body(name=name),
@@ -105,12 +101,16 @@ def vm_container_disk_fedora(
 
 
 def get_migration_job(dyn_client, namespace):
-    for migration_job in VirtualMachineInstanceMigration.get(dyn_client=dyn_client, namespace=namespace):
+    for migration_job in VirtualMachineInstanceMigration.get(
+        dyn_client=dyn_client, namespace=namespace
+    ):
         return migration_job
 
 
 @pytest.fixture()
-def no_migration_job(admin_client, golden_image_vm_instance_from_template_multi_storage_scope_class):
+def no_migration_job(
+    admin_client, golden_image_vm_instance_from_template_multi_storage_scope_class
+):
     migration_job = get_migration_job(
         dyn_client=admin_client,
         namespace=golden_image_vm_instance_from_template_multi_storage_scope_class.namespace,

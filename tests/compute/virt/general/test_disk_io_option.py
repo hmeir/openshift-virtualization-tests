@@ -46,7 +46,9 @@ def check_disk_io_option_on_domain_xml(vm, expected_disk_io_option):
         disk = vm.vmi.xml_dict["domain"]["devices"]["disk"]
         if disk["source"]["@dev"] == f"/dev/{ROOTDISK}":
             driver_io = disk["driver"]["@io"]
-    assert driver_io == expected_disk_io_option, f"expected:{expected_disk_io_option},found: {driver_io}"
+    assert (
+        driver_io == expected_disk_io_option
+    ), f"expected:{expected_disk_io_option},found: {driver_io}"
 
 
 @pytest.fixture()

@@ -10,6 +10,7 @@ import pytest
 from kubernetes.client.rest import ApiException
 from ocp_resources.virtual_machine_restore import VirtualMachineRestore
 from ocp_resources.virtual_machine_snapshot import VirtualMachineSnapshot
+from ocp_utilities.infra import cluster_resource
 
 from tests.storage.constants import ADMIN_NAMESPACE_PARAM
 from tests.storage.snapshots.constants import (
@@ -124,7 +125,7 @@ class TestRestoreSnapshots:
             rhel_vm_for_snapshot.stop(wait=True)
         for idx in range(len(snapshots_to_restore_idx)):
             snap_idx = snapshots_to_restore_idx[idx]
-            with VirtualMachineRestore(
+            with cluster_resource(VirtualMachineRestore)(
                 client=admin_client,
                 name=f"restore-snapshot-{snap_idx}",
                 namespace=rhel_vm_for_snapshot.namespace,
@@ -162,7 +163,7 @@ class TestRestoreSnapshots:
             ApiException,
             match=ERROR_MSG_VM_IS_RUNNING,
         ):
-            with VirtualMachineRestore(
+            with cluster_resource(VirtualMachineRestore)(
                 client=admin_client,
                 name="restore-snapshot-cnv-5048",
                 namespace=rhel_vm_for_snapshot.namespace,
@@ -195,7 +196,7 @@ class TestRestoreSnapshots:
             ApiException,
             match=ERROR_MSG_USER_CANNOT_CREATE_VM_RESTORE,
         ):
-            with VirtualMachineRestore(
+            with cluster_resource(VirtualMachineRestore)(
                 client=unprivileged_client,
                 name="restore-snapshot-cnv-5049-unprivileged",
                 namespace=rhel_vm_for_snapshot.namespace,
@@ -225,7 +226,7 @@ class TestRestoreSnapshots:
     ):
         if rhel_vm_for_snapshot.ready:
             rhel_vm_for_snapshot.stop(wait=True)
-        with VirtualMachineRestore(
+        with cluster_resource(VirtualMachineRestore)(
             client=admin_client,
             name="restore-snapshot-cnv-5084-first",
             namespace=rhel_vm_for_snapshot.namespace,
@@ -233,7 +234,7 @@ class TestRestoreSnapshots:
             snapshot_name=snapshots_with_content[0].name,
         ) as first_restore:
             first_restore.wait_restore_done()
-            with VirtualMachineRestore(
+            with cluster_resource(VirtualMachineRestore)(
                 client=admin_client,
                 name="restore-snapshot-cnv-5084-second",
                 namespace=rhel_vm_for_snapshot.namespace,
@@ -294,7 +295,9 @@ def test_remove_snapshots_while_vm_is_running(
             command=LS_COMMAND,
             expected_result=expected_result,
         )
-        restart_vm_wait_for_running_vm(vm=rhel_vm_for_snapshot, check_ssh_connectivity=True)
+        restart_vm_wait_for_running_vm(
+            vm=rhel_vm_for_snapshot, check_ssh_connectivity=True
+        )
         run_command_on_vm_and_check_output(
             vm=rhel_vm_for_snapshot,
             command=LS_COMMAND,
@@ -320,7 +323,9 @@ def test_remove_snapshots_while_vm_is_running(
     ],
     indirect=["namespace"],
 )
-def test_unprivileged_client_fails_to_list_resources(namespace, unprivileged_client, resource, error_msg):
+def test_unprivileged_client_fails_to_list_resources(
+    namespace, unprivileged_client, resource, error_msg
+):
     with pytest.raises(
         ApiException,
         match=error_msg,
@@ -391,13 +396,15 @@ def test_online_windows_vm_successful_restore(
     windows_snapshot,
     snapshot_dirctory_removed,
 ):
-    with VirtualMachineRestore(
+    with cluster_resource(VirtualMachineRestore)(
         name="restore-vm",
         namespace=windows_vm_for_snapshot.namespace,
         vm_name=windows_vm_for_snapshot.name,
         snapshot_name=windows_snapshot.name,
     ) as restore:
-        start_windows_vm_after_restore(vm_restore=restore, windows_vm=windows_vm_for_snapshot)
+        start_windows_vm_after_restore(
+            vm_restore=restore, windows_vm=windows_vm_for_snapshot
+        )
         assert_directory_existence(
             expected_result=True,
             windows_vm=windows_vm_for_snapshot,
@@ -420,10 +427,12 @@ def test_write_to_file_while_snapshot(
     windows_snapshot,
     file_created_during_snapshot,
 ):
-    with VirtualMachineRestore(
+    with cluster_resource(VirtualMachineRestore)(
         name="restore-vm",
         namespace=windows_vm_for_snapshot.namespace,
         vm_name=windows_vm_for_snapshot.name,
         snapshot_name=windows_snapshot.name,
     ) as restore:
-        start_windows_vm_after_restore(vm_restore=restore, windows_vm=windows_vm_for_snapshot)
+        start_windows_vm_after_restore(
+            vm_restore=restore, windows_vm=windows_vm_for_snapshot
+        )

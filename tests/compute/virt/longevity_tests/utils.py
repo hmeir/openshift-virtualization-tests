@@ -7,6 +7,7 @@ from multiprocessing import Process
 from ocp_resources.data_source import DataSource
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.template import Template
+from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
@@ -88,16 +89,19 @@ def start_win_upgrade_multi_vms(vm_list):
         interface_name = "Ethernet 2" if "win10" in vm.name else "Ethernet Instance 0"
         run_ssh_commands(
             host=vm.ssh_exec,
-            commands=shlex.split(f'netsh interface ipv4 set subinterface "{interface_name}" mtu=1400 store=persistent'),
+            commands=shlex.split(
+                f'netsh interface ipv4 set subinterface "{interface_name}" mtu=1400 store=persistent'
+            ),
         )
 
     def _prepare_win_upgrade(vm):
         LOGGER.info(f"VM {vm.name}: Installing upgrade tools")
         win_upgrade_prepare_cmds = [
             shlex.split('powershell -c "Set-ExecutionPolicy RemoteSigned -Force"'),
-            shlex.split('powershell -c "Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force"'),
+            shlex.split(
+                'powershell -c "Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force"'
+            ),
             shlex.split('powershell -c "Install-Module PSWindowsUpdate -Force"'),
-            # workaround until Windows images are updated
             shlex.split(
                 r'powershell -c "Invoke-WebRequest -Uri https://download.sysinternals.com/files/PSTools.zip '
                 rf'-OutFile {ADMIN_DOWNLOADS_FOLDER_PATH}\psexec.zip"'
@@ -130,7 +134,9 @@ def start_win_upgrade_multi_vms(vm_list):
             )
             LOGGER.info(f"VM {vm.name}: Finished upgrades download/install stage")
         except socket.timeout:
-            LOGGER.warning(f"VM {vm.name}: Finished upgrades download/install stage but the script was stuck")
+            LOGGER.warning(
+                f"VM {vm.name}: Finished upgrades download/install stage but the script was stuck"
+            )
 
     upgrade_proc_list = []
 
@@ -148,7 +154,9 @@ def start_win_upgrade_multi_vms(vm_list):
     for proc in upgrade_proc_list:
         proc.join()
 
-    LOGGER.info("Restarting all VMs to finish installation process and perform finalization stage")
+    LOGGER.info(
+        "Restarting all VMs to finish installation process and perform finalization stage"
+    )
     for vm in vm_list:
         reboot_vm(vm=vm)
 
@@ -161,7 +169,9 @@ def verify_pid_after_migrate_multi_vms(vms_with_pids, os_type):
         orig_pid = vms_with_pids[vm_name]["pid"]
         new_pid = None
         try:
-            new_pid = os_dict["fetch_pid"](vm=vms_with_pids[vm_name]["vm"], process_name=os_dict["proc_name"])
+            new_pid = os_dict["fetch_pid"](
+                vm=vms_with_pids[vm_name]["vm"], process_name=os_dict["proc_name"]
+            )
         except (AssertionError, ValueError):
             vms_with_wrong_pids_dict[vm_name] = {
                 "orig_pid": orig_pid,
@@ -174,7 +184,9 @@ def verify_pid_after_migrate_multi_vms(vms_with_pids, os_type):
                 "new_pid": new_pid,
             }
 
-    assert not vms_with_wrong_pids_dict, f"Some VMs have wrong pids after migration - {vms_with_wrong_pids_dict}"
+    assert (
+        not vms_with_wrong_pids_dict
+    ), f"Some VMs have wrong pids after migration - {vms_with_wrong_pids_dict}"
 
 
 def verify_wsl2_guest_works_multi_vm(vm_list):
@@ -185,18 +197,24 @@ def verify_wsl2_guest_works_multi_vm(vm_list):
             verify_wsl2_guest_works(vm=vm)
         except TimeoutExpiredError:
             failed_vm_list.append(vm.name)
-    assert not failed_vm_list, f"Some VMs have no WSL2 guests running! Failed VMs: {failed_vm_list}"
+    assert (
+        not failed_vm_list
+    ), f"Some VMs have no WSL2 guests running! Failed VMs: {failed_vm_list}"
 
 
 def verify_windows_upgraded_recently_multi_vms(vm_list):
-    get_upgrade_history_cmd = shlex.split('powershell -c "Get-WUHistory -MaxDate (Get-Date).AddDays(-1) -Last 5"')
+    get_upgrade_history_cmd = shlex.split(
+        'powershell -c "Get-WUHistory -MaxDate (Get-Date).AddDays(-1) -Last 5"'
+    )
 
     failed_vms_list = []
     for vm in vm_list:
         if not run_ssh_commands(host=vm.ssh_exec, commands=get_upgrade_history_cmd)[0]:
             failed_vms_list.append(vm.name)
 
-    assert not failed_vms_list, f"Some VMs failed to upgrade! Falied VMs: {failed_vms_list}"
+    assert (
+        not failed_vms_list
+    ), f"Some VMs failed to upgrade! Falied VMs: {failed_vms_list}"
 
 
 def wait_vms_booted_and_start_processes(vms_list, os_type, wsl2_guest=False):
@@ -237,9 +255,13 @@ def wait_windows_reboot_multi_vm(vm_list):
                 return
             else:
                 upgrading_vms = [vm.name for vm in vm_list if vm.name not in sample]
-                LOGGER.info(f"Not all VMs rebooted\nVMs still upgrading: {upgrading_vms}\nVMs rebooted: {sample}")
+                LOGGER.info(
+                    f"Not all VMs rebooted\nVMs still upgrading: {upgrading_vms}\nVMs rebooted: {sample}"
+                )
     except TimeoutExpiredError:
-        LOGGER.error(f"Some VMs failed to reboot\nVMs still upgrading: {upgrading_vms}\nVMs rebooted: {sample}")
+        LOGGER.error(
+            f"Some VMs failed to reboot\nVMs still upgrading: {upgrading_vms}\nVMs rebooted: {sample}"
+        )
         raise
 
 
@@ -280,7 +302,7 @@ def deploy_datasources(datasource_dict):
 
 def create_containerdisk_vms(vm_deploys, client, name, namespace):
     vms = [
-        VirtualMachineForTests(
+        cluster_resource(VirtualMachineForTests)(
             name=f"{name}-{deployment + 1}",
             namespace=namespace.name,
             body=fedora_vm_body(name=name),
@@ -305,9 +327,11 @@ def create_dv_vms(
     for vm in vm_params:
         vm_name = [*vm][0]
         vms_per_type = [
-            VirtualMachineForTestsFromTemplate(
+            cluster_resource(VirtualMachineForTestsFromTemplate)(
                 name=f"{vm_name}-{deployment + 1}",
-                labels=Template.generate_template_labels(**vm[vm_name].get("os_labels")),
+                labels=Template.generate_template_labels(
+                    **vm[vm_name].get("os_labels")
+                ),
                 namespace=namespace.name,
                 client=client,
                 termination_grace_period=0,
@@ -334,7 +358,7 @@ def create_multi_dvs(namespace, client, dv_params):
     dvs = {}
     for dv in dv_params:
         dv_name = [*dv][0]
-        dvs[dv_name] = DataVolume(
+        dvs[dv_name] = cluster_resource(DataVolume)(
             name=dv_name,
             client=client,
             namespace=namespace_name,
@@ -349,14 +373,15 @@ def create_multi_dvs(namespace, client, dv_params):
 
     yield from deploy_and_wait_for_dvs(dv_dict=dvs)
     cleanup_artifactory_secret_and_config_map(
-        artifactory_secret=artifactory_secret, artifactory_config_map=artifactory_config_map
+        artifactory_secret=artifactory_secret,
+        artifactory_config_map=artifactory_config_map,
     )
 
 
 def create_multi_datasources(client, dvs):
     datasources_dict = {}
     for dv_name in dvs:
-        datasources_dict[dv_name] = DataSource(
+        datasources_dict[dv_name] = cluster_resource(DataSource)(
             name=dv_name,
             namespace=dvs[dv_name].namespace,
             client=client,

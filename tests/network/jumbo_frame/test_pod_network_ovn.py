@@ -26,7 +26,9 @@ class TestJumboPodNetworkOnly:
         assert_ping_successful(
             src_vm=running_vma_jumbo_primary_interface_worker_1,
             packet_size=cluster_network_mtu,
-            dst_ip=get_destination_ip_address(destination_vm=running_vmb_jumbo_primary_interface_worker_2),
+            dst_ip=get_destination_ip_address(
+                destination_vm=running_vmb_jumbo_primary_interface_worker_2
+            ),
         )
 
     @pytest.mark.polarion("CNV-9671")
@@ -39,7 +41,9 @@ class TestJumboPodNetworkOnly:
         assert_ping_successful(
             src_vm=running_vma_jumbo_primary_interface_worker_1,
             packet_size=cluster_network_mtu,
-            dst_ip=get_destination_ip_address(destination_vm=running_vmc_jumbo_primary_interface_worker_1),
+            dst_ip=get_destination_ip_address(
+                destination_vm=running_vmc_jumbo_primary_interface_worker_1
+            ),
         )
 
     @pytest.mark.polarion("CNV-9672")
@@ -50,7 +54,9 @@ class TestJumboPodNetworkOnly:
         running_vmb_jumbo_primary_interface_worker_2,
         cluster_network_mtu,
     ):
-        dst_ip = get_destination_ip_address(destination_vm=running_vmb_jumbo_primary_interface_worker_2)
+        dst_ip = get_destination_ip_address(
+            destination_vm=running_vmb_jumbo_primary_interface_worker_2
+        )
         assert_no_ping(
             src_vm=running_vma_jumbo_primary_interface_worker_1,
             dst_ip=dst_ip,

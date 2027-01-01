@@ -1,5 +1,6 @@
 import pytest
 from ocp_resources.datavolume import DataVolume
+from ocp_utilities.infra import cluster_resource
 
 from tests.chaos.snapshot.utils import VirtualMachineSnapshotWithDeadline
 from utilities.constants import OS_FLAVOR_RHEL, TIMEOUT_8MIN, TIMEOUT_10MIN, Images
@@ -12,10 +13,8 @@ def chaos_dv_rhel9_for_snapshot(
     chaos_namespace,
     storage_class_matrix_snapshot_matrix__function__,
     rhel9_http_image_url,
-    artifactory_secret_chaos_namespace_scope_module,
-    artifactory_config_map_chaos_namespace_scope_module,
 ):
-    yield DataVolume(
+    yield cluster_resource(DataVolume)(
         source="http",
         name="chaos-dv",
         api_name="storage",
@@ -24,15 +23,15 @@ def chaos_dv_rhel9_for_snapshot(
         size=Images.Rhel.DEFAULT_DV_SIZE,
         storage_class=[*storage_class_matrix_snapshot_matrix__function__][0],
         client=admin_client,
-        secret=artifactory_secret_chaos_namespace_scope_module,
-        cert_configmap=artifactory_config_map_chaos_namespace_scope_module.name,
     )
 
 
 @pytest.fixture()
-def chaos_vm_rhel9_for_snapshot(admin_client, chaos_namespace, chaos_dv_rhel9_for_snapshot):
+def chaos_vm_rhel9_for_snapshot(
+    admin_client, chaos_namespace, chaos_dv_rhel9_for_snapshot
+):
     chaos_dv_rhel9_for_snapshot.to_dict()
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         client=admin_client,
         name="vm-chaos-snapshot",
         namespace=chaos_namespace.name,
@@ -55,7 +54,7 @@ def chaos_online_snapshots(
 ):
     vm_snapshots = []
     for idx in range(request.param["number_of_snapshots"]):
-        with VirtualMachineSnapshotWithDeadline(
+        with cluster_resource(VirtualMachineSnapshotWithDeadline)(
             name=f"snapshot-{chaos_vm_rhel9_for_snapshot.name}-{idx}",
             namespace=chaos_vm_rhel9_for_snapshot.namespace,
             vm_name=chaos_vm_rhel9_for_snapshot.name,

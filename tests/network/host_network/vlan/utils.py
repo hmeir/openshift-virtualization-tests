@@ -23,10 +23,14 @@ def dhcp_server_cloud_init_data(dhcp_iface_ip_addr):
         DHCP_IP_RANGE_END=DHCP_IP_RANGE_END,
     )
     cloud_init_extra_user_data = {"runcmd": [dhcpd_data]}
-    network_data_data = {"ethernets": {"eth1": {"addresses": [f"{dhcp_iface_ip_addr}/24"]}}}
+    network_data_data = {
+        "ethernets": {"eth1": {"addresses": [f"{dhcp_iface_ip_addr}/24"]}}
+    }
     cloud_init_data = cloud_init_network_data(data=network_data_data)
 
-    cloud_init_data["userData"] = {}  # update_cloud_init_extra_user_data needs to update userData.
+    cloud_init_data[
+        "userData"
+    ] = {}  # update_cloud_init_extra_user_data needs to update userData.
     update_cloud_init_extra_user_data(
         cloud_init_data=cloud_init_data["userData"],
         cloud_init_extra_user_data=cloud_init_extra_user_data,
@@ -38,29 +42,41 @@ def set_ipv4_dhcp_client(vlan_iface_nncp, enabled, selected_node=None):
     for iface_idx, interface in enumerate(vlan_iface_nncp.desired_state["interfaces"]):
         if interface["type"] == "vlan":
             vlan_iface = vlan_iface_nncp.desired_state["interfaces"].pop(iface_idx)
-            vlan_iface.update({
-                "ipv4": {"dhcp": enabled, "enabled": enabled},
-                "ipv6": {"enabled": False},
-            })
+            vlan_iface.update(
+                {
+                    "ipv4": {"dhcp": enabled, "enabled": enabled},
+                    "ipv6": {"enabled": False},
+                }
+            )
             vlan_iface_nncp.desired_state["interfaces"].insert(iface_idx, vlan_iface)
 
             resource_dict = {
                 "metadata": {"name": vlan_iface_nncp.name},
-                "spec": {"desiredState": {"interfaces": vlan_iface_nncp.desired_state["interfaces"]}},
+                "spec": {
+                    "desiredState": {
+                        "interfaces": vlan_iface_nncp.desired_state["interfaces"]
+                    }
+                },
             }
             if selected_node:
-                resource_dict["spec"]["nodeSelector"] = {"kubernetes.io/hostname": selected_node}
+                resource_dict["spec"]["nodeSelector"] = {
+                    "kubernetes.io/hostname": selected_node
+                }
 
             vlan_iface_nncp.update(resource_dict=resource_dict)
             vlan_iface_nncp.wait_for_status_success()
 
 
 def enable_ipv4_dhcp_client(vlan_iface_nncp, selected_node=None):
-    set_ipv4_dhcp_client(vlan_iface_nncp=vlan_iface_nncp, enabled=True, selected_node=selected_node)
+    set_ipv4_dhcp_client(
+        vlan_iface_nncp=vlan_iface_nncp, enabled=True, selected_node=selected_node
+    )
 
 
 def disable_ipv4_dhcp_client(vlan_iface_nncp, selected_node=None):
-    set_ipv4_dhcp_client(vlan_iface_nncp=vlan_iface_nncp, enabled=False, selected_node=selected_node)
+    set_ipv4_dhcp_client(
+        vlan_iface_nncp=vlan_iface_nncp, enabled=False, selected_node=selected_node
+    )
 
 
 def sampling_handler(
@@ -72,7 +88,9 @@ def sampling_handler(
 ):
     node = None
     try:
-        sampled_ip_search = TimeoutSampler(wait_timeout=timeout, sleep=interval, func=sampled_func)
+        sampled_ip_search = TimeoutSampler(
+            wait_timeout=timeout, sleep=interval, func=sampled_func
+        )
         for sample in sampled_ip_search:
             if sample[0]:
                 return
@@ -88,12 +106,16 @@ def assert_vlan_dynamic_ip(iface_name, utility_pods, dhcp_clients_list):
     def _find_vlan_ip():
         node = None
         for node in dhcp_clients_list:
-            vlan_ip = ExecCommandOnPod(utility_pods=utility_pods, node=node).get_interface_ip(interface=iface_name)
+            vlan_ip = ExecCommandOnPod(
+                utility_pods=utility_pods, node=node
+            ).get_interface_ip(interface=iface_name)
             if (vlan_ip is None) or (DHCP_IP_SUBNET not in vlan_ip):
                 return False, node.name
         return True, node.name
 
-    err_msg = "VLAN interface {iface_name} on node {node} was not assigned a dynamic IP."
+    err_msg = (
+        "VLAN interface {iface_name} on node {node} was not assigned a dynamic IP."
+    )
     sampling_handler(sampled_func=_find_vlan_ip, err_msg=err_msg, iface_name=iface_name)
 
 
@@ -101,7 +123,9 @@ def assert_vlan_iface_no_ip(utility_pods, iface_name, no_dhcp_client_list):
     def _find_vlan_ip():
         node = None
         for node in no_dhcp_client_list:
-            vlan_ip = ExecCommandOnPod(utility_pods=utility_pods, node=node).get_interface_ip(interface=iface_name)
+            vlan_ip = ExecCommandOnPod(
+                utility_pods=utility_pods, node=node
+            ).get_interface_ip(interface=iface_name)
             if vlan_ip is not None:
                 return False, node.name
         return True, node.name
@@ -114,7 +138,9 @@ def assert_vlan_interface(utility_pods, iface_name, schedulable_nodes):
     def _vlan_iface():
         node = None
         for node in schedulable_nodes:
-            iface_status = ExecCommandOnPod(utility_pods=utility_pods, node=node).interface_status(interface=iface_name)
+            iface_status = ExecCommandOnPod(
+                utility_pods=utility_pods, node=node
+            ).interface_status(interface=iface_name)
             if iface_status is None:
                 return False, node
         return True, node

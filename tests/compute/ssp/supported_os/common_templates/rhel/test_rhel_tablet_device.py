@@ -60,7 +60,9 @@ class TestRHELTabletDevice:
                     "vm_name": "rhel-virtio-tablet-device-vm",
                     "start_vm": True,
                     "template_labels": RHEL_LATEST_LABELS,
-                    "vm_dict": utils.set_vm_tablet_device_dict({"bus": VIRTIO, "name": "tablet", "type": "tablet"}),
+                    "vm_dict": utils.set_vm_tablet_device_dict(
+                        {"bus": VIRTIO, "name": "tablet", "type": "tablet"}
+                    ),
                 },
                 marks=pytest.mark.polarion("CNV-3072"),
             ),
@@ -93,7 +95,9 @@ class TestRHELTabletDevice:
                     "vm_name": "rhel-usb-tablet-device-vm",
                     "start_vm": True,
                     "template_labels": RHEL_LATEST_LABELS,
-                    "vm_dict": utils.set_vm_tablet_device_dict({"name": "my_tablet", "type": "tablet", "bus": "usb"}),
+                    "vm_dict": utils.set_vm_tablet_device_dict(
+                        {"name": "my_tablet", "type": "tablet", "bus": "usb"}
+                    ),
                 },
                 marks=pytest.mark.polarion("CNV-3073"),
             ),
@@ -126,7 +130,9 @@ class TestRHELTabletDevice:
                     "vm_name": "rhel-default-tablet-device-vm",
                     "start_vm": True,
                     "template_labels": RHEL_LATEST_LABELS,
-                    "vm_dict": utils.set_vm_tablet_device_dict({"name": "tablet1", "type": "tablet"}),
+                    "vm_dict": utils.set_vm_tablet_device_dict(
+                        {"name": "tablet1", "type": "tablet"}
+                    ),
                 },
                 marks=pytest.mark.polarion("CNV-2640"),
             ),
@@ -158,7 +164,9 @@ class TestRHELTabletDevice:
                 {
                     "vm_name": "rhel-migrate-tablet-device-vm",
                     "template_labels": RHEL_LATEST_LABELS,
-                    "vm_dict": utils.set_vm_tablet_device_dict({"name": "my_tablet", "type": "tablet", "bus": "usb"}),
+                    "vm_dict": utils.set_vm_tablet_device_dict(
+                        {"name": "my_tablet", "type": "tablet", "bus": "usb"}
+                    ),
                     "set_vm_common_cpu": True,
                 },
                 marks=pytest.mark.polarion("CNV-5833"),
@@ -204,7 +212,9 @@ class TestRHELTabletDeviceNegative:
                 {
                     "vm_name": "rhel-ps2-tablet-device-vm",
                     "template_labels": RHEL_LATEST_LABELS,
-                    "vm_dict": utils.set_vm_tablet_device_dict({"name": "tablet1", "type": "tablet", "bus": "ps2"}),
+                    "vm_dict": utils.set_vm_tablet_device_dict(
+                        {"name": "tablet1", "type": "tablet", "bus": "ps2"}
+                    ),
                 },
                 marks=pytest.mark.polarion("CNV-3074"),
             ),
@@ -212,7 +222,9 @@ class TestRHELTabletDeviceNegative:
                 {
                     "vm_name": "rhel-zen-tablet-device-vm",
                     "template_labels": RHEL_LATEST_LABELS,
-                    "vm_dict": utils.set_vm_tablet_device_dict({"name": "tablet1", "type": "tablet", "bus": "zen"}),
+                    "vm_dict": utils.set_vm_tablet_device_dict(
+                        {"name": "tablet1", "type": "tablet", "bus": "zen"}
+                    ),
                 },
                 marks=pytest.mark.polarion("CNV-3441"),
             ),
@@ -220,11 +232,13 @@ class TestRHELTabletDeviceNegative:
                 {
                     "vm_name": "rhel-tranition-tablet-device-vm",
                     "template_labels": RHEL_LATEST_LABELS,
-                    "vm_dict": utils.set_vm_tablet_device_dict({
-                        "name": "tablet1",
-                        "type": "tablet",
-                        "bus": "virtio-transitional",
-                    }),
+                    "vm_dict": utils.set_vm_tablet_device_dict(
+                        {
+                            "name": "tablet1",
+                            "type": "tablet",
+                            "bus": "virtio-transitional",
+                        }
+                    ),
                 },
                 marks=pytest.mark.polarion("CNV-3442"),
             ),
@@ -254,7 +268,9 @@ class TestRHELTabletDeviceNegative:
                 {
                     "vm_name": "rhel-keyboard-tablet-device-vm",
                     "template_labels": RHEL_LATEST_LABELS,
-                    "vm_dict": utils.set_vm_tablet_device_dict({"name": "tablet1", "type": "keyboard", "bus": "usb"}),
+                    "vm_dict": utils.set_vm_tablet_device_dict(
+                        {"name": "tablet1", "type": "keyboard", "bus": "usb"}
+                    ),
                 },
                 marks=pytest.mark.polarion("CNV-2642"),
             ),

@@ -1,5 +1,7 @@
 from contextlib import contextmanager
 
+from ocp_utilities.infra import cluster_resource
+
 from utilities.network import compose_cloud_init_data_dict
 from utilities.virt import VirtualMachineForTests, fedora_vm_body
 
@@ -15,7 +17,7 @@ def create_vm_for_jumbo_test(
 ):
     vm_name = f"vm-jumbo-pod-{index}"
 
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace_name,
         name=vm_name,
         body=fedora_vm_body(name=vm_name),

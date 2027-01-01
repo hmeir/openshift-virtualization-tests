@@ -5,6 +5,7 @@ import shlex
 import pytest
 from ocp_resources.virtual_machine_clone import VirtualMachineClone
 from ocp_resources.virtual_machine_snapshot import VirtualMachineSnapshot
+from ocp_utilities.infra import cluster_resource
 
 from utilities.infra import run_virtctl_command
 
@@ -21,7 +22,7 @@ VIRTCTL_CREATE_CLONE_COMMAND = (
 
 
 def create_cloning_job_from_manifest_and_wait_for_success(manifest):
-    with VirtualMachineClone(yaml_file=manifest) as vmc:
+    with cluster_resource(VirtualMachineClone)(yaml_file=manifest) as vmc:
         vmc.wait_for_status(status=VirtualMachineClone.Status.SUCCEEDED)
 
 
@@ -35,14 +36,16 @@ def virtctl_cloning_manifest(request, fedora_vm_for_cloning):
         cloning_job_name=f"manifest-clone-{source_type}",
         mac="01" if source_type == "vm" else "02",
     )
-    _, out, _ = run_virtctl_command(command=shlex.split(cmd), namespace=fedora_vm_for_cloning.namespace, check=True)
+    _, out, _ = run_virtctl_command(
+        command=shlex.split(cmd), namespace=fedora_vm_for_cloning.namespace, check=True
+    )
     LOGGER.info(f"Manifest:\n {out}")
     return io.StringIO(out)
 
 
 @pytest.fixture()
 def vmsnapshot_created(fedora_vm_for_cloning):
-    with VirtualMachineSnapshot(
+    with cluster_resource(VirtualMachineSnapshot)(
         name=fedora_vm_for_cloning.name,
         namespace=fedora_vm_for_cloning.namespace,
         vm_name=fedora_vm_for_cloning.name,
@@ -75,7 +78,9 @@ class TestVMCloneVirtctlManifest:
     )
     @pytest.mark.polarion("CNV-10300")
     def test_clone_vm_with_virtctl_manifest(self, virtctl_cloning_manifest):
-        create_cloning_job_from_manifest_and_wait_for_success(manifest=virtctl_cloning_manifest)
+        create_cloning_job_from_manifest_and_wait_for_success(
+            manifest=virtctl_cloning_manifest
+        )
 
     @pytest.mark.parametrize(
         "virtctl_cloning_manifest",
@@ -85,5 +90,9 @@ class TestVMCloneVirtctlManifest:
         indirect=True,
     )
     @pytest.mark.polarion("CNV-10301")
-    def test_clone_vmsnapshot_with_virtctl_manifest(self, vmsnapshot_created, virtctl_cloning_manifest):
-        create_cloning_job_from_manifest_and_wait_for_success(manifest=virtctl_cloning_manifest)
+    def test_clone_vmsnapshot_with_virtctl_manifest(
+        self, vmsnapshot_created, virtctl_cloning_manifest
+    ):
+        create_cloning_job_from_manifest_and_wait_for_success(
+            manifest=virtctl_cloning_manifest
+        )

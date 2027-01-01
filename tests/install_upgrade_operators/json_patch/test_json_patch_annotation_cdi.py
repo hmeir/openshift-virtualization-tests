@@ -23,7 +23,9 @@ from utilities.hco import (
 
 
 @pytest.fixture(scope="class")
-def json_patched_cdi(admin_client, hco_namespace, prometheus, hyperconverged_resource_scope_class):
+def json_patched_cdi(
+    admin_client, hco_namespace, prometheus, hyperconverged_resource_scope_class
+):
     with update_hco_annotations(
         resource=hyperconverged_resource_scope_class,
         path=PATH_CDI,
@@ -32,7 +34,9 @@ def json_patched_cdi(admin_client, hco_namespace, prometheus, hyperconverged_res
         resource_list=[CDI],
     ):
         yield
-    assert not is_hco_tainted(admin_client=admin_client, hco_namespace=hco_namespace.name)
+    assert not is_hco_tainted(
+        admin_client=admin_client, hco_namespace=hco_namespace.name
+    )
     wait_for_firing_alert_clean_up(prometheus=prometheus, alert_name=ALERT_NAME)
 
 
@@ -64,7 +68,9 @@ class TestKubevirtJsonPatch:
         )
 
     @pytest.mark.polarion("CNV-9707")
-    def test_cdi_json_patch_metrics(self, prometheus, kubevirt_all_unsafe_modification_metrics_before_test):
+    def test_cdi_json_patch_metrics(
+        self, prometheus, kubevirt_all_unsafe_modification_metrics_before_test
+    ):
         before_value = filter_metric_by_component(
             metrics=kubevirt_all_unsafe_modification_metrics_before_test,
             component_name=COMPONENT_CDI,
@@ -79,4 +85,6 @@ class TestKubevirtJsonPatch:
 
     @pytest.mark.polarion("CNV-9706")
     def test_cdi_json_patch_alert(self, prometheus):
-        wait_for_alert(prometheus=prometheus, alert_name=ALERT_NAME, component_name=COMPONENT_CDI)
+        wait_for_alert(
+            prometheus=prometheus, alert_name=ALERT_NAME, component_name=COMPONENT_CDI
+        )

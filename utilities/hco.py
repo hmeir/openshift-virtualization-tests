@@ -11,6 +11,7 @@ from ocp_resources.namespace import Namespace
 from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.resource import Resource, ResourceEditor, get_client
 from ocp_resources.ssp import SSP
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import py_config
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
@@ -28,6 +29,7 @@ from utilities.constants import (
     TIMEOUT_30MIN,
     StorageClassNames,
 )
+from utilities.data_collector import collect_cnv_information
 from utilities.ssp import (
     wait_for_at_least_one_auto_update_data_import_cron,
     wait_for_deleted_data_import_crons,
@@ -114,7 +116,9 @@ def wait_for_hco_conditions(
     EXPECTED_STATUS_CONDITIONS in order for option list_dependent_crs_to_check to work as expected.
     """
     if list_dependent_crs_to_check:
-        LOGGER.info(f"Waiting for {len(list_dependent_crs_to_check)} CRs managed by HCO to reconcile: ")
+        LOGGER.info(
+            f"Waiting for {len(list_dependent_crs_to_check)} CRs managed by HCO to reconcile: "
+        )
         for resource in list_dependent_crs_to_check:
             utilities.infra.wait_for_consistent_resource_conditions(
                 dynamic_client=admin_client,
@@ -136,6 +140,7 @@ def wait_for_hco_conditions(
             consecutive_checks_count=consecutive_checks_count,
         )
     except TimeoutExpiredError:
+        collect_cnv_information()
         raise
 
 
@@ -172,20 +177,24 @@ def wait_for_dp(dp):
         for sample in samples:
             status = sample.get("status")
             metadata = sample.get("metadata")
-            if metadata.get("generation") == status.get("observedGeneration") and status.get("replicas") == status.get(
-                "updatedReplicas"
-            ):
+            if metadata.get("generation") == status.get(
+                "observedGeneration"
+            ) and status.get("replicas") == status.get("updatedReplicas"):
                 break
     except TimeoutExpiredError:
         LOGGER.error(f"Timeout waiting for deployment {dp.name} to be up to date.")
         raise
 
 
-def apply_np_changes(admin_client, hco, hco_namespace, infra_placement=None, workloads_placement=None):
+def apply_np_changes(
+    admin_client, hco, hco_namespace, infra_placement=None, workloads_placement=None
+):
     current_infra = hco.instance.to_dict()["spec"].get("infra")
     current_workloads = hco.instance.to_dict()["spec"].get("workloads")
     target_infra = infra_placement if infra_placement is not None else current_infra
-    target_workloads = workloads_placement if workloads_placement is not None else current_workloads
+    target_workloads = (
+        workloads_placement if workloads_placement is not None else current_workloads
+    )
     if target_workloads != current_workloads or target_infra != current_infra:
         patch = {
             "spec": {
@@ -196,7 +205,9 @@ def apply_np_changes(admin_client, hco, hco_namespace, infra_placement=None, wor
         LOGGER.info(f"Updating HCO with node placement. {patch}")
         editor = ResourceEditor(patches={hco: patch})
         editor.update(backup_resources=False)
-        wait_for_hco_post_update_stable_state(admin_client=admin_client, hco_namespace=hco_namespace)
+        wait_for_hco_post_update_stable_state(
+            admin_client=admin_client, hco_namespace=hco_namespace
+        )
     else:
         LOGGER.info("No actual changes to node placement configuration, skipping")
 
@@ -209,7 +220,9 @@ def wait_for_hco_post_update_stable_state(admin_client, hco_namespace):
         admin_client (DynamicClient): Dynamic client object
         hco_namespace (Namespace): Namespace object
     """
-    LOGGER.info("Waiting for all HCO conditions to detect that it's back to a stable configuration.")
+    LOGGER.info(
+        "Waiting for all HCO conditions to detect that it's back to a stable configuration."
+    )
     wait_for_hco_conditions(
         admin_client=admin_client,
         hco_namespace=hco_namespace,
@@ -227,7 +240,9 @@ def wait_for_hco_post_update_stable_state(admin_client, hco_namespace):
     # deployment and daemonsets controller report uptodate=false.
     # We have also to compare the observedGeneration with the generation number
     # to be sure that the relevant controller already updated the status
-    for ds in utilities.infra.get_daemonsets(admin_client=admin_client, namespace=hco_namespace.name):
+    for ds in utilities.infra.get_daemonsets(
+        admin_client=admin_client, namespace=hco_namespace.name
+    ):
         # We need to skip checking "hostpath-provisioner" daemonset, since it is not managed by HCO CR
         if not ds.name.startswith(StorageClassNames.HOSTPATH):
             wait_for_ds(ds=ds)
@@ -296,7 +311,9 @@ def get_hco_version(client, hco_ns_name):
         str: hyperconverged operator version
     """
     return (
-        utilities.infra.get_hyperconverged_resource(client=client, hco_ns_name=hco_ns_name)
+        utilities.infra.get_hyperconverged_resource(
+            client=client, hco_ns_name=hco_ns_name
+        )
         .instance.status.versions[0]
         .version
     )
@@ -331,7 +348,9 @@ def wait_for_hco_version(client, hco_ns_name, cnv_version):
                 LOGGER.info(f"HCO version updated to {cnv_version}")
                 return sample
     except TimeoutExpiredError:
-        LOGGER.error(f"Expected HCO version: {cnv_version}, actual hco version: {sample}")
+        LOGGER.error(
+            f"Expected HCO version: {cnv_version}, actual hco version: {sample}"
+        )
         raise
 
 
@@ -346,7 +365,9 @@ def disable_common_boot_image_import_feature_gate(
             hco_resource=hco_resource,
             enable_feature_gate=False,
         )
-        wait_for_deleted_data_import_crons(data_import_crons=golden_images_data_import_crons)
+        wait_for_deleted_data_import_crons(
+            data_import_crons=golden_images_data_import_crons
+        )
         yield
         # Always enable enableCommonBootImageImport feature gate after test execution
         enable_common_boot_image_import_feature_gate_wait_for_data_import_cron(
@@ -358,13 +379,17 @@ def disable_common_boot_image_import_feature_gate(
         yield
 
 
-def enable_common_boot_image_import_feature_gate_wait_for_data_import_cron(hco_resource, admin_client, namespace):
+def enable_common_boot_image_import_feature_gate_wait_for_data_import_cron(
+    hco_resource, admin_client, namespace
+):
     hco_namespace = Namespace(name=hco_resource.namespace)
     update_common_boot_image_import_feature_gate(
         hco_resource=hco_resource,
         enable_feature_gate=True,
     )
-    wait_for_at_least_one_auto_update_data_import_cron(admin_client=admin_client, namespace=namespace)
+    wait_for_at_least_one_auto_update_data_import_cron(
+        admin_client=admin_client, namespace=namespace
+    )
     wait_for_ssp_conditions(admin_client=admin_client, hco_namespace=hco_namespace)
     wait_for_hco_conditions(admin_client=admin_client, hco_namespace=hco_namespace)
 
@@ -372,26 +397,41 @@ def enable_common_boot_image_import_feature_gate_wait_for_data_import_cron(hco_r
 def update_common_boot_image_import_feature_gate(hco_resource, enable_feature_gate):
     def _wait_for_feature_gate_update(_hco_resource, _enable_feature_gate):
         LOGGER.info(
-            f"Wait for HCO {ENABLE_COMMON_BOOT_IMAGE_IMPORT} " f"feature gate to be set to {_enable_feature_gate}."
+            f"Wait for HCO {ENABLE_COMMON_BOOT_IMAGE_IMPORT} "
+            f"feature gate to be set to {_enable_feature_gate}."
         )
         try:
             for sample in TimeoutSampler(
                 wait_timeout=TIMEOUT_2MIN,
                 sleep=5,
-                func=lambda: _hco_resource.instance.spec.featureGates[ENABLE_COMMON_BOOT_IMAGE_IMPORT]
+                func=lambda: _hco_resource.instance.spec.featureGates[
+                    ENABLE_COMMON_BOOT_IMAGE_IMPORT
+                ]
                 == _enable_feature_gate,
             ):
                 if sample:
                     return
         except TimeoutExpiredError:
-            LOGGER.error(f"{ENABLE_COMMON_BOOT_IMAGE_IMPORT} was not updated to {_enable_feature_gate}")
+            LOGGER.error(
+                f"{ENABLE_COMMON_BOOT_IMAGE_IMPORT} was not updated to {_enable_feature_gate}"
+            )
             raise
 
     editor = ResourceEditor(
-        patches={hco_resource: {"spec": {"featureGates": {ENABLE_COMMON_BOOT_IMAGE_IMPORT: enable_feature_gate}}}},
+        patches={
+            hco_resource: {
+                "spec": {
+                    "featureGates": {
+                        ENABLE_COMMON_BOOT_IMAGE_IMPORT: enable_feature_gate
+                    }
+                }
+            }
+        },
     )
     editor.update(backup_resources=True)
-    _wait_for_feature_gate_update(_hco_resource=hco_resource, _enable_feature_gate=enable_feature_gate)
+    _wait_for_feature_gate_update(
+        _hco_resource=hco_resource, _enable_feature_gate=enable_feature_gate
+    )
 
 
 def get_hco_namespace(admin_client, namespace="openshift-cnv"):
@@ -404,13 +444,15 @@ def get_hco_namespace(admin_client, namespace="openshift-cnv"):
 def get_json_patch_annotation_values(component, path, value=None, op="add"):
     component_dict = HCO_JSONPATCH_ANNOTATION_COMPONENT_DICT[component]
     return {
-        f"{component_dict['api_group_prefix']}.{Resource.ApiGroup.KUBEVIRT_IO}/jsonpatch": json.dumps([
-            {
-                "op": op,
-                "path": f"/spec/{component_dict.get('config', '')}{path}",
-                "value": value,
-            }
-        ])
+        f"{component_dict['api_group_prefix']}.{Resource.ApiGroup.KUBEVIRT_IO}/jsonpatch": json.dumps(
+            [
+                {
+                    "op": op,
+                    "path": f"/spec/{component_dict.get('config', '')}{path}",
+                    "value": value,
+                }
+            ]
+        )
     }
 
 
@@ -418,7 +460,9 @@ def hco_cr_jsonpatch_annotations_dict(component, path, value=None, op="add"):
     # https://github.com/kubevirt/hyperconverged-cluster-operator/blob/master/docs/cluster-configuration.md#jsonpatch-annotations
     return {
         "metadata": {
-            "annotations": get_json_patch_annotation_values(component=component, path=path, value=value, op=op)
+            "annotations": get_json_patch_annotation_values(
+                component=component, path=path, value=value, op=op
+            )
         }
     }
 
@@ -452,7 +496,9 @@ def update_hco_annotations(
         f"{HCO_JSONPATCH_ANNOTATION_COMPONENT_DICT[component]['api_group_prefix']}."
         f"{Resource.ApiGroup.KUBEVIRT_IO}/jsonpatch"
     )
-    resource_existing_jsonpatch_annotation = resource.instance.metadata.get("annotations", {}).get(jsonpatch_key)
+    resource_existing_jsonpatch_annotation = resource.instance.metadata.get(
+        "annotations", {}
+    ).get(jsonpatch_key)
     hco_config_jsonpath_dict = hco_cr_jsonpatch_annotations_dict(
         component=component,
         path=path,
@@ -485,7 +531,11 @@ def is_hco_tainted(admin_client, hco_namespace):
         client=admin_client,
         hco_ns_name=hco_namespace,
     )
-    return [condition for condition in hco.instance.status.conditions if condition["type"] == "TaintedConfiguration"]
+    return [
+        condition
+        for condition in hco.instance.status.conditions
+        if condition["type"] == "TaintedConfiguration"
+    ]
 
 
 def wait_for_auto_boot_config_stabilization(admin_client, hco_namespace):
@@ -502,16 +552,22 @@ def update_hco_templates_spec(
     golden_images_namespace=None,
 ):
     with ResourceEditorValidateHCOReconcile(
-        patches={hyperconverged_resource: {"spec": {SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME: [updated_template]}}},
+        patches={
+            hyperconverged_resource: {
+                "spec": {SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME: [updated_template]}
+            }
+        },
         list_resource_reconcile=[SSP, CDI],
         wait_for_reconcile_post_update=True,
     ):
-        wait_for_auto_boot_config_stabilization(admin_client=admin_client, hco_namespace=hco_namespace)
+        wait_for_auto_boot_config_stabilization(
+            admin_client=admin_client, hco_namespace=hco_namespace
+        )
         yield updated_template
     # delete the datasource associated with custom template that was created earlier, as it won't be cleaned up
     # otherwise
     if custom_datasource_name:
-        DataSource(
+        cluster_resource(DataSource)(
             client=admin_client,
             name=custom_datasource_name,
             namespace=golden_images_namespace.name,

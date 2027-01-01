@@ -13,7 +13,7 @@ from utilities.constants import (
     TIMEOUT_5MIN,
     VIRTCTL,
 )
-from utilities.data_collector import get_data_collector_base_directory
+from utilities.data_collector import get_data_collector_dict
 
 LOGGER = logging.getLogger(__name__)
 
@@ -44,11 +44,14 @@ class Console(object):
         self.login_prompt = "login:"
         self.prompt = prompt if prompt else "#" if self.username == "root" else [r"\$"]
         self.cmd = self._generate_cmd()
-        self.base_dir = get_data_collector_base_directory()
+        data_collector_dict = get_data_collector_dict()
+        self.base_dir = data_collector_dict["data_collector_base_directory"]
 
     def connect(self):
         LOGGER.info(f"Connect to {self.vm.name} console")
-        self.console_eof_sampler(func=pexpect.spawn, command=self.cmd, timeout=self.timeout)
+        self.console_eof_sampler(
+            func=pexpect.spawn, command=self.cmd, timeout=self.timeout
+        )
 
         self._connect()
 
@@ -70,7 +73,9 @@ class Console(object):
 
     def disconnect(self):
         if self.child.terminated:
-            self.console_eof_sampler(func=pexpect.spawn, command=self.cmd, timeout=self.timeout)
+            self.console_eof_sampler(
+                func=pexpect.spawn, command=self.cmd, timeout=self.timeout
+            )
 
         self.child.send("\n\n")
         self.child.expect(self.prompt)
@@ -85,7 +90,9 @@ class Console(object):
         Method is a workaround for RHEL 7.7.
         For some reason, console may not be logged out successfully in __exit__()
         """
-        self.console_eof_sampler(func=pexpect.spawn, command=self.cmd, timeout=self.timeout)
+        self.console_eof_sampler(
+            func=pexpect.spawn, command=self.cmd, timeout=self.timeout
+        )
         self.disconnect()
 
     def console_eof_sampler(self, func, command, timeout):
@@ -101,7 +108,9 @@ class Console(object):
         for sample in sampler:
             if sample:
                 self.child = sample
-                self.child.logfile = open(f"{self.base_dir}/{self.vm.name}.pexpect.log", "a")
+                self.child.logfile = open(
+                    f"{self.base_dir}/{self.vm.name}.pexpect.log", "a"
+                )
                 break
 
     def _generate_cmd(self):

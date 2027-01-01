@@ -66,9 +66,11 @@ HYPERV_DICT = {
 @pytest.mark.parametrize(
     "golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class",
     [
-        ({
-            "vm_dict": HYPERV_DICT,
-        })
+        (
+            {
+                "vm_dict": HYPERV_DICT,
+            }
+        )
     ],
     indirect=True,
 )
@@ -91,12 +93,16 @@ class TestCommonTemplatesFedora:
         """Test CNV VM creation from template"""
 
         LOGGER.info("Create VM from template.")
-        golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class.create(wait=True)
+        golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class.create(
+            wait=True
+        )
 
     @pytest.mark.sno
     @pytest.mark.ibm_bare_metal
     @pytest.mark.ocp_interop
-    @pytest.mark.dependency(name=f"{TESTS_CLASS_NAME}::start_vm", depends=[f"{TESTS_CLASS_NAME}::create_vm"])
+    @pytest.mark.dependency(
+        name=f"{TESTS_CLASS_NAME}::start_vm", depends=[f"{TESTS_CLASS_NAME}::create_vm"]
+    )
     @pytest.mark.polarion("CNV-3345")
     def test_start_vm(
         self,
@@ -108,7 +114,9 @@ class TestCommonTemplatesFedora:
     ):
         """Test CNV common templates VM initiation"""
 
-        running_vm(vm=golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class)
+        running_vm(
+            vm=golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class
+        )
 
     @pytest.mark.sno
     @pytest.mark.dependency(depends=[f"{TESTS_CLASS_NAME}::start_vm"])
@@ -195,7 +203,9 @@ class TestCommonTemplatesFedora:
     ):
         """CNV common templates 'domain' label contains vm name"""
         vm = golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class
-        domain_label = vm.instance.spec.template.metadata["labels"]["kubevirt.io/domain"]
+        domain_label = vm.instance.spec.template.metadata["labels"][
+            "kubevirt.io/domain"
+        ]
         assert domain_label == vm.name, f"Wrong domain label: {domain_label}"
 
     @pytest.mark.sno
@@ -269,7 +279,9 @@ class TestCommonTemplatesFedora:
         fedora_os_matrix__class__,
         golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class,
     ):
-        with console.Fedora(vm=golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class):
+        with console.Fedora(
+            vm=golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class
+        ):
             common_templates_utils.validate_user_info_virtctl_vs_linux_os(
                 vm=golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class
             )
@@ -377,4 +389,6 @@ class TestCommonTemplatesFedora:
         golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class,
     ):
         """Test CNV common templates VM deletion"""
-        golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class.delete(wait=True)
+        golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class.delete(
+            wait=True
+        )

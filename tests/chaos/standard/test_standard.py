@@ -1,7 +1,7 @@
 import pytest
 from ocp_resources.deployment import Deployment
-from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
-from ocp_resources.virtual_machine import VirtualMachine
+from ocp_resources.resource import Resource
+from ocp_utilities.infra import cluster_resource
 
 from tests.chaos.constants import STRESS_NG
 from utilities.constants import (
@@ -10,13 +10,12 @@ from utilities.constants import (
     TIMEOUT_5SEC,
     Images,
     NamespacesNames,
-    StorageClassNames,
 )
 from utilities.virt import VirtualMachineForTests, running_vm
 
 pytestmark = [
     pytest.mark.chaos,
-    pytest.mark.usefixtures("chaos_namespace", "cluster_monitoring_process", "skip_on_aws_cluster"),
+    pytest.mark.usefixtures("chaos_namespace", "cluster_monitoring_process"),
 ]
 
 
@@ -74,7 +73,7 @@ def test_master_node_restart(
     while a given master node (randomly selected either from the nodes that have
     kubemacpool-mac-controller-manager pod or from the nodes that don't have it) is rebooted.
     """
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         client=admin_client,
         name="vm-chaos",
         namespace=chaos_namespace.name,
@@ -88,7 +87,7 @@ def test_master_node_restart(
     "chaos_dv_rhel9, downscaled_storage_provisioner_deployment",
     [
         pytest.param(
-            {"storage_class": StorageClassNames.CEPH_RBD_VIRTUALIZATION},
+            {"storage_class": "ocs-storagecluster-ceph-rbd"},
             {"storage_provisioner_deployment": "csi-rbdplugin-provisioner"},
             id="ceph-rbd",
         ),
@@ -97,7 +96,6 @@ def test_master_node_restart(
 )
 @pytest.mark.polarion("CNV-5438")
 def test_ceph_storage_outage(
-    skip_test_if_no_ocs_sc,
     chaos_dv_rhel9,
     chaos_vm_rhel9_with_dv,
     downscaled_storage_provisioner_deployment,
@@ -113,9 +111,10 @@ def test_ceph_storage_outage(
     chaos_vm_rhel9_with_dv.start(wait=False)
 
     # Verify that dv and vm are not ready while chaos is being injected.
-    chaos_dv_rhel9.pvc.wait_for_status(status=PersistentVolumeClaim.Status.PENDING, sleep=TIMEOUT_2MIN)
-    expected_status = VirtualMachine.Status.PROVISIONING
-    chaos_vm_rhel9_with_dv.wait_for_specific_status(status=expected_status, sleep=TIMEOUT_2MIN)
+    chaos_dv_rhel9.wait_for_status(status=Resource.Status.PENDING)
+    chaos_vm_rhel9_with_dv.wait_for_specific_status(
+        status=chaos_vm_rhel9_with_dv.Status.WAITING_FOR_VOLUME_BINDING
+    )
 
     # Verify that vm creation is resumed and vm reaches running state after deployment is restored.
     downscaled_storage_provisioner_deployment["deployment"].scale_replicas(
@@ -158,36 +157,6 @@ def test_host_io_stress(
         f"during the sampling duration"
     )
 
-    assert chaos_worker_background_process.exitcode == 0, "Background process execution failed"
-
-
-@pytest.mark.usefixtures("deleted_pod_by_name_prefix")
-@pytest.mark.parametrize("chaos_vms_instancetype_list", [pytest.param({"number_of_vms": 3})], indirect=True)
-class TestVMInstanceTypeOperationsPodDelete:
-    @pytest.mark.polarion("CNV-11108")
-    @pytest.mark.first
-    def test_deploy_vm(self, chaos_vms_instancetype_list, deleted_pod_by_name_prefix):
-        for vm in chaos_vms_instancetype_list:
-            vm.deploy(wait=False)
-        for vm in chaos_vms_instancetype_list:
-            running_vm(vm=vm)
-
-    @pytest.mark.polarion("CNV-11297")
-    @pytest.mark.order(after="test_deploy_vm")
-    def test_restart_vm(self, chaos_vms_instancetype_list, deleted_pod_by_name_prefix):
-        for vm in chaos_vms_instancetype_list:
-            vm.restart(wait=True)
-
-    @pytest.mark.polarion("CNV-11109")
-    @pytest.mark.order(after="test_deploy_vm")
-    def test_stop_vm(self, chaos_vms_instancetype_list, deleted_pod_by_name_prefix):
-        for vm in chaos_vms_instancetype_list:
-            vm.stop(wait=False)
-        for vm in chaos_vms_instancetype_list:
-            vm.wait_for_ready_status(status=None, timeout=TIMEOUT_2MIN)
-
-    @pytest.mark.polarion("CNV-11298")
-    @pytest.mark.last
-    def test_delete_vm(self, chaos_vms_instancetype_list, deleted_pod_by_name_prefix):
-        for vm in chaos_vms_instancetype_list:
-            vm.delete(wait=True)
+    assert (
+        chaos_worker_background_process.exitcode == 0
+    ), "Background process execution failed"

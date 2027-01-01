@@ -39,9 +39,13 @@ class TestCommonTemplatesCentos:
         """Test CNV VM creation from template"""
 
         LOGGER.info("Create VM from template.")
-        golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class.create(wait=True)
+        golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class.create(
+            wait=True
+        )
 
-    @pytest.mark.dependency(name=f"{TESTS_CLASS_NAME}::start_vm", depends=[f"{TESTS_CLASS_NAME}::create_vm"])
+    @pytest.mark.dependency(
+        name=f"{TESTS_CLASS_NAME}::start_vm", depends=[f"{TESTS_CLASS_NAME}::create_vm"]
+    )
     @pytest.mark.polarion("CNV-5338")
     def test_start_vm(
         self,
@@ -53,7 +57,9 @@ class TestCommonTemplatesCentos:
     ):
         """Test CNV common templates VM initiation"""
 
-        running_vm(vm=golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class)
+        running_vm(
+            vm=golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class
+        )
 
     @pytest.mark.dependency(depends=[f"{TESTS_CLASS_NAME}::start_vm"])
     @pytest.mark.polarion("CNV-5341")
@@ -101,7 +107,9 @@ class TestCommonTemplatesCentos:
     ):
         """CNV common templates 'domain' label contains vm name"""
         vm = golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class
-        domain_label = vm.instance.spec.template.metadata["labels"]["kubevirt.io/domain"]
+        domain_label = vm.instance.spec.template.metadata["labels"][
+            "kubevirt.io/domain"
+        ]
         assert domain_label == vm.name, f"Wrong domain label: {domain_label}"
 
     @pytest.mark.dependency(
@@ -173,7 +181,9 @@ class TestCommonTemplatesCentos:
         schedulable_node_ips,
         golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class,
     ):
-        with console.Centos(vm=golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class):
+        with console.Centos(
+            vm=golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class
+        ):
             common_templates_utils.validate_user_info_virtctl_vs_linux_os(
                 vm=golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class
             )
@@ -288,4 +298,6 @@ class TestCommonTemplatesCentos:
         golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class,
     ):
         """Test CNV common templates VM deletion"""
-        golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class.delete(wait=True)
+        golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class.delete(
+            wait=True
+        )

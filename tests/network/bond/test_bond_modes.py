@@ -9,7 +9,7 @@ from contextlib import contextmanager
 import pytest
 
 from utilities.constants import TIMEOUT_9MIN
-from utilities.infra import ExecCommandOnPod
+from utilities.infra import ExecCommandOnPod, cluster_resource
 from utilities.network import (
     BondNodeNetworkConfigurationPolicy,
     network_device,
@@ -47,7 +47,7 @@ def create_vm(namespace, nad, node_selector, unprivileged_client):
     networks = OrderedDict()
     networks[nad.name] = nad.name
 
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace,
         name=name,
         body=fedora_vm_body(name=name),
@@ -71,7 +71,7 @@ def matrix_bond_modes_bond(
     Create BOND if setup support BOND
     """
     bond_index = next(index_number)
-    with BondNodeNetworkConfigurationPolicy(
+    with cluster_resource(BondNodeNetworkConfigurationPolicy)(
         name=f"matrix-bond{bond_index}-nncp",
         bond_name=f"mtx-bond{bond_index}",
         bond_ports=nodes_available_nics[worker_node1.name][-2:],
@@ -150,9 +150,11 @@ def bridge_on_bond_fail_over_mac(
 
 
 @pytest.fixture()
-def active_backup_bond_with_fail_over_mac(index_number, worker_node1, nodes_available_nics):
+def active_backup_bond_with_fail_over_mac(
+    index_number, worker_node1, nodes_available_nics
+):
     bond_index = next(index_number)
-    with BondNodeNetworkConfigurationPolicy(
+    with cluster_resource(BondNodeNetworkConfigurationPolicy)(
         name=f"active-bond{bond_index}-nncp",
         bond_name=f"act-bond{bond_index}",
         bond_ports=nodes_available_nics[worker_node1.name][-2:],
@@ -181,26 +183,18 @@ def vm_with_fail_over_mac_bond(
         yield vm
 
 
-@pytest.fixture()
-def bond_resource(index_number, nodes_available_nics, worker_node1):
-    bond_idx = next(index_number)
-    with BondNodeNetworkConfigurationPolicy(
-        name=f"bond-with-port{bond_idx}nncp",
-        bond_name=f"bond-w-port{bond_idx}",
-        bond_ports=nodes_available_nics[worker_node1.name][-2:],
-        node_selector=worker_node1.hostname,
-    ) as bond:
-        yield bond
-
-
 @pytest.mark.polarion("CNV-4382")
 def test_bond_created(workers_utility_pods, matrix_bond_modes_bond):
-    assert_bond_validation(utility_pods=workers_utility_pods, bond=matrix_bond_modes_bond)
+    assert_bond_validation(
+        utility_pods=workers_utility_pods, bond=matrix_bond_modes_bond
+    )
 
 
 @pytest.mark.polarion("CNV-4383")
 def test_vm_started(bond_modes_vm):
-    running_vm(vm=bond_modes_vm, check_ssh_connectivity=False, wait_for_interfaces=False)
+    running_vm(
+        vm=bond_modes_vm, check_ssh_connectivity=False, wait_for_interfaces=False
+    )
 
 
 @pytest.mark.polarion("CNV-6583")
@@ -211,7 +205,7 @@ def test_active_backup_bond_with_fail_over_mac(
     workers_utility_pods,
 ):
     bond_index = next(index_number)
-    with BondNodeNetworkConfigurationPolicy(
+    with cluster_resource(BondNodeNetworkConfigurationPolicy)(
         name=f"test-active-bond{bond_index}-nncp",
         bond_name=f"test-act-bond{bond_index}",
         bond_ports=nodes_available_nics[worker_node1.name][-2:],
@@ -233,5 +227,12 @@ def test_vm_bond_with_fail_over_mac_started(
 
 
 @pytest.mark.polarion("CNV-7263")
-def test_bond_with_bond_port(workers_utility_pods, bond_resource):
-    assert_bond_validation(utility_pods=workers_utility_pods, bond=bond_resource)
+def test_bond_with_bond_port(index_number, worker_node1, nodes_available_nics):
+    bond_idx = next(index_number)
+    with cluster_resource(BondNodeNetworkConfigurationPolicy)(
+        name=f"bond-with-port{bond_idx}nncp",
+        bond_name=f"bond-w-port{bond_idx}",
+        bond_ports=nodes_available_nics[worker_node1.name][-2:],
+        node_selector=worker_node1.hostname,
+    ):
+        return

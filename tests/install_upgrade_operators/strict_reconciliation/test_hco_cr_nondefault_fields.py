@@ -66,7 +66,9 @@ class TestHCONonDefaultFields:
             pytest.param(
                 {
                     "rpatch": {
-                        "spec": {RESOURCE_REQUIREMENTS_KEY_HCO_CR: RESOURCE_REQUIREMENTS},
+                        "spec": {
+                            RESOURCE_REQUIREMENTS_KEY_HCO_CR: RESOURCE_REQUIREMENTS
+                        },
                     },
                     "list_resource_reconcile": [CDI],
                 },
@@ -164,7 +166,9 @@ class TestHCONonDefaultFields:
         field_to_verify,
         expected,
     ):
-        LOGGER.info(f"Validating: {reconciled_cr_post_hco_update.name} for reconciliation.")
+        LOGGER.info(
+            f"Validating: {reconciled_cr_post_hco_update.name} for reconciliation."
+        )
         current_value = get_resource_current_value(
             resource_spec=reconciled_cr_post_hco_update.instance.to_dict()["spec"],
             field_to_validate=field_to_verify,

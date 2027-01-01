@@ -36,7 +36,9 @@ def create_flat_overlay_vm(
     networks = {nad_name: nad_name}
     network_data = {
         "ethernets": {
-            "eth1": {"addresses": [f"{IPV4_ADDRESS_SUBNET_PREFIX}.{host_ip_suffix}/24"]},
+            "eth1": {
+                "addresses": [f"{IPV4_ADDRESS_SUBNET_PREFIX}.{host_ip_suffix}/24"]
+            },
         }
     }
     cloud_init_data = compose_cloud_init_data_dict(network_data=network_data)
@@ -70,7 +72,9 @@ def create_ip_block(ip_address, ingress=True):
 def wait_for_multi_network_policy_resources(deploy_mnp_crd=False):
     sample = None
     consecutive_check = 0
-    mnp_crd = CustomResourceDefinition(name=f"multi-networkpolicies.{NamespacedResource.ApiGroup.K8S_CNI_CNCF_IO}")
+    mnp_crd = CustomResourceDefinition(
+        name=f"multi-networkpolicies.{NamespacedResource.ApiGroup.K8S_CNI_CNCF_IO}"
+    )
     try:
         sampler = TimeoutSampler(
             wait_timeout=TIMEOUT_3MIN,
@@ -97,7 +101,9 @@ def get_vm_connection_reply(
     port,
 ):
     rc, out, _ = source_vm.ssh_exec.run_command(
-        command=shlex.split(f"echo -e ' GET http://{dst_ip}:{port} HTTP/1.0\n\n' | nc {dst_ip} {port} -d 1")
+        command=shlex.split(
+            f"echo -e ' GET http://{dst_ip}:{port} HTTP/1.0\n\n' | nc {dst_ip} {port} -d 1"
+        )
     )
     assert not rc, "Could not establish a netcat connection"
     return out.strip()
@@ -121,7 +127,9 @@ def is_port_number_available(
     worker_node1,
     port,
 ):
-    port_in_use = ExecCommandOnPod(utility_pods=workers_utility_pods, node=worker_node1).exec(
+    port_in_use = ExecCommandOnPod(
+        utility_pods=workers_utility_pods, node=worker_node1
+    ).exec(
         command=f"ss -tulnap | grep {port}",
         ignore_rc=True,  # return value should be 1 if no socket was found
     )

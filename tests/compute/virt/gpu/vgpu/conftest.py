@@ -6,29 +6,34 @@ import pytest
 from ocp_resources.kubevirt import KubeVirt
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
-from tests.compute.virt.gpu.constants import (
-    MDEV_GRID_NAME_STR,
-    MDEV_GRID_TYPE_STR,
-    MDEV_NAME_STR,
-    MDEV_TYPE_STR,
-    NVIDIA_VGPU_MANAGER_DS,
-    VGPU_DEVICE_NAME_STR,
-    VGPU_GRID_NAME_STR,
-)
 from tests.compute.virt.gpu.utils import wait_for_manager_pods_deployed
-from utilities.constants import TIMEOUT_5SEC, TIMEOUT_20SEC
+from utilities.constants import (
+    MDEV_GRID_T4_16Q_NAME,
+    MDEV_GRID_T4_16Q_TYPE,
+    MDEV_NAME,
+    MDEV_TYPE,
+    NVIDIA_VGPU_MANAGER_DS,
+    TIMEOUT_5SEC,
+    TIMEOUT_20SEC,
+    VGPU_DEVICE_NAME,
+    VGPU_GRID_T4_16Q_NAME,
+)
 from utilities.hco import ResourceEditorValidateHCOReconcile
 from utilities.infra import ExecCommandOnPod, label_nodes
 
 
 @pytest.fixture(scope="session")
-def gpu_nodes_labeled_with_vm_vgpu(nodes_with_supported_gpus):
-    yield from label_nodes(nodes=nodes_with_supported_gpus, labels={"nvidia.com/gpu.workload.config": "vm-vgpu"})
+def gpu_nodes_labeled_with_vm_vgpu(gpu_nodes):
+    yield from label_nodes(
+        nodes=gpu_nodes, labels={"nvidia.com/gpu.workload.config": "vm-vgpu"}
+    )
 
 
 @pytest.fixture(scope="session")
 def vgpu_ready_nodes(admin_client, gpu_nodes_labeled_with_vm_vgpu):
-    wait_for_manager_pods_deployed(admin_client=admin_client, ds_name=NVIDIA_VGPU_MANAGER_DS)
+    wait_for_manager_pods_deployed(
+        admin_client=admin_client, ds_name=NVIDIA_VGPU_MANAGER_DS
+    )
     yield gpu_nodes_labeled_with_vm_vgpu
 
 
@@ -59,7 +64,7 @@ def non_existent_mdev_bus_nodes(workers_utility_pods, vgpu_ready_nodes):
             non_existent_mdev_bus_nodes.append(node.name)
     if non_existent_mdev_bus_nodes:
         pytest.fail(
-            reason=(
+            msg=(
                 f"On these nodes: {non_existent_mdev_bus_nodes} {desired_bus} is not available."
                 "Ensure that in 'nvidia-driver' namespace simple-kmod-driver-container Pod is Running."
             )
@@ -67,17 +72,21 @@ def non_existent_mdev_bus_nodes(workers_utility_pods, vgpu_ready_nodes):
 
 
 @pytest.fixture(scope="class")
-def hco_cr_with_mdev_permitted_hostdevices(hyperconverged_resource_scope_class, supported_gpu_device):
+def hco_cr_with_mdev_permitted_hostdevices(
+    admin_client, hco_namespace, hyperconverged_resource_scope_class
+):
     with ResourceEditorValidateHCOReconcile(
         patches={
             hyperconverged_resource_scope_class: {
                 "spec": {
-                    "mediatedDevicesConfiguration": {"mediatedDeviceTypes": [supported_gpu_device[MDEV_TYPE_STR]]},
+                    "mediatedDevicesConfiguration": {
+                        "mediatedDeviceTypes": [MDEV_TYPE]
+                    },
                     "permittedHostDevices": {
                         "mediatedDevices": [
                             {
-                                "mdevNameSelector": supported_gpu_device[MDEV_NAME_STR],
-                                "resourceName": supported_gpu_device[VGPU_DEVICE_NAME_STR],
+                                "mdevNameSelector": MDEV_NAME,
+                                "resourceName": VGPU_DEVICE_NAME,
                             }
                         ]
                     },
@@ -92,30 +101,35 @@ def hco_cr_with_mdev_permitted_hostdevices(hyperconverged_resource_scope_class, 
 
 @pytest.fixture(scope="class")
 def hco_cr_with_node_specific_mdev_permitted_hostdevices(
-    hyperconverged_resource_scope_class, supported_gpu_device, nodes_with_supported_gpus
+    admin_client,
+    hco_namespace,
+    hyperconverged_resource_scope_class,
+    gpu_nodes,
 ):
     with ResourceEditorValidateHCOReconcile(
         patches={
             hyperconverged_resource_scope_class: {
                 "spec": {
                     "mediatedDevicesConfiguration": {
-                        "mediatedDeviceTypes": [supported_gpu_device[MDEV_TYPE_STR]],
+                        "mediatedDeviceTypes": [MDEV_TYPE],
                         "nodeMediatedDeviceTypes": [
                             {
-                                "mediatedDeviceTypes": [supported_gpu_device[MDEV_GRID_TYPE_STR]],
-                                "nodeSelector": {"kubernetes.io/hostname": nodes_with_supported_gpus[1].name},
+                                "mediatedDeviceTypes": [MDEV_GRID_T4_16Q_TYPE],
+                                "nodeSelector": {
+                                    "kubernetes.io/hostname": [*gpu_nodes][1].name
+                                },
                             }
                         ],
                     },
                     "permittedHostDevices": {
                         "mediatedDevices": [
                             {
-                                "mdevNameSelector": supported_gpu_device[MDEV_NAME_STR],
-                                "resourceName": supported_gpu_device[VGPU_DEVICE_NAME_STR],
+                                "mdevNameSelector": MDEV_NAME,
+                                "resourceName": VGPU_DEVICE_NAME,
                             },
                             {
-                                "mdevNameSelector": supported_gpu_device[MDEV_GRID_NAME_STR],
-                                "resourceName": supported_gpu_device[VGPU_GRID_NAME_STR],
+                                "mdevNameSelector": MDEV_GRID_T4_16Q_NAME,
+                                "resourceName": VGPU_GRID_T4_16Q_NAME,
                             },
                         ]
                     },

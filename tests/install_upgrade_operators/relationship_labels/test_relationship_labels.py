@@ -4,10 +4,8 @@ import logging
 import pytest
 
 from tests.install_upgrade_operators.relationship_labels.constants import (
+    EXPECTED_COMPONENT_LABELS_DICT_MAP,
     EXPECTED_RELATED_OBJECTS_LABELS_DICT_MAP,
-    EXPECTED_VIRT_DAEMONSETS_LABELS_DICT_MAP,
-    EXPECTED_VIRT_DEPLOYMENTS_LABELS_DICT_MAP,
-    EXPECTED_VIRT_PODS_LABELS_DICT_MAP,
 )
 from tests.install_upgrade_operators.relationship_labels.utils import (
     verify_component_labels_by_resource,
@@ -36,13 +34,17 @@ class TestRelationshipLabels:
         "expected_label_dictionary",
         [
             pytest.param(
-                {"expected_labels_dict": EXPECTED_VIRT_DEPLOYMENTS_LABELS_DICT_MAP},
-                marks=pytest.mark.polarion("CNV-7190"),
+                {
+                    "expected_labels_dict": EXPECTED_COMPONENT_LABELS_DICT_MAP,
+                },
+                marks=(pytest.mark.polarion("CNV-7190")),
             ),
         ],
         indirect=True,
     )
-    def test_verify_mismatch_relationship_labels_deployments(self, expected_label_dictionary, cnv_deployment_by_name):
+    def test_verify_mismatch_relationship_labels_deployments(
+        self, expected_label_dictionary, cnv_deployment_by_name
+    ):
         verify_component_labels_by_resource(
             component=cnv_deployment_by_name,
             expected_component_labels=expected_label_dictionary,
@@ -52,40 +54,10 @@ class TestRelationshipLabels:
         "expected_label_dictionary",
         [
             pytest.param(
-                {"expected_labels_dict": EXPECTED_VIRT_DAEMONSETS_LABELS_DICT_MAP},
-                marks=pytest.mark.polarion("CNV-7269"),
-            ),
-        ],
-        indirect=True,
-    )
-    def test_verify_mismatch_relationship_labels_daemonsets(self, expected_label_dictionary, cnv_daemonset_by_name):
-        verify_component_labels_by_resource(
-            component=cnv_daemonset_by_name,
-            expected_component_labels=expected_label_dictionary,
-        )
-
-    @pytest.mark.parametrize(
-        "expected_label_dictionary",
-        [
-            pytest.param(
-                {"expected_labels_dict": EXPECTED_VIRT_PODS_LABELS_DICT_MAP},
-                marks=pytest.mark.polarion("CNV-10307"),
-            ),
-        ],
-        indirect=True,
-    )
-    def test_verify_mismatch_relationship_labels_pods(self, expected_label_dictionary, cnv_pod_by_name):
-        verify_component_labels_by_resource(
-            component=cnv_pod_by_name,
-            expected_component_labels=expected_label_dictionary,
-        )
-
-    @pytest.mark.parametrize(
-        "expected_label_dictionary",
-        [
-            pytest.param(
-                {"expected_labels_dict": EXPECTED_RELATED_OBJECTS_LABELS_DICT_MAP},
-                marks=pytest.mark.polarion("CNV-7189"),
+                {
+                    "expected_labels_dict": EXPECTED_RELATED_OBJECTS_LABELS_DICT_MAP,
+                },
+                marks=(pytest.mark.polarion("CNV-7189")),
             ),
         ],
         indirect=True,

@@ -30,16 +30,11 @@ from tests.install_upgrade_operators.must_gather.utils import (
     validate_no_empty_files_collected_must_gather_vm,
 )
 from tests.os_params import FEDORA_LATEST
-from utilities.constants import AMD_64, COUNT_FIVE
+from utilities.constants import COUNT_FIVE
 
-pytestmark = [pytest.mark.sno, pytest.mark.post_upgrade, pytest.mark.skip_must_gather_collection]
+pytestmark = [pytest.mark.sno, pytest.mark.post_upgrade]
 
 LOGGER = logging.getLogger(__name__)
-
-
-@pytest.fixture(scope="session")
-def kubevirt_architecture_configuration_scope_session(kubevirt_resource_scope_session):
-    return kubevirt_resource_scope_session.instance.spec.configuration.architectureConfiguration[AMD_64]
 
 
 @pytest.mark.usefixtures("collected_cluster_must_gather_with_vms")
@@ -172,7 +167,7 @@ class TestMustGatherVmDetails:
     )
     def test_data_collected_from_virt_launcher(
         self,
-        kubevirt_architecture_configuration_scope_session,
+        kubevirt_resource_scope_session,
         must_gather_vm,
         collected_vm_details_must_gather,
         nad_mac_address,
@@ -183,7 +178,9 @@ class TestMustGatherVmDetails:
         executed_bridge_link_show_command,
     ):
         if "name" in format_regex and "namespace" in format_regex:
-            format_regex = format_regex.format(namespace=must_gather_vm.namespace, name=must_gather_vm.name)
+            format_regex = format_regex.format(
+                namespace=must_gather_vm.namespace, name=must_gather_vm.name
+            )
         elif "mac_address" in format_regex:
             format_regex = format_regex.format(mac_address=nad_mac_address)
         elif "interface_name" in format_regex:
@@ -192,10 +189,13 @@ class TestMustGatherVmDetails:
             format_regex = executed_bridge_link_show_command
         elif "machine_type" in format_regex:
             format_regex = format_regex.format(
-                machine_type=kubevirt_architecture_configuration_scope_session.machineType
+                machine_type=kubevirt_resource_scope_session.instance.spec.configuration.machineType
             )
         elif "ovmfpath" in format_regex:
-            format_regex = format_regex.format(ovmfpath=kubevirt_architecture_configuration_scope_session.ovmfPath)
+            kv_instance = kubevirt_resource_scope_session.instance
+            format_regex = format_regex.format(
+                ovmfpath=kv_instance.spec.configuration.architectureConfiguration.amd64.ovmfPath
+            )
         LOGGER.info(
             f"Results from search: "
             f"{re.search(format_regex, extracted_data_from_must_gather_file, re.MULTILINE | re.IGNORECASE)}"
@@ -268,7 +268,9 @@ class TestMustGatherVmDetails:
 
 
 class TestGuestConsoleLog:
-    @pytest.mark.usefixtures("updated_disable_serial_console_log_false", "must_gather_vm_scope_class")
+    @pytest.mark.usefixtures(
+        "updated_disable_serial_console_log_false", "must_gather_vm_scope_class"
+    )
     @pytest.mark.polarion("CNV-10630")
     def test_guest_console_logs(
         self,
@@ -283,12 +285,12 @@ class TestGuestConsoleLog:
 
 class TestNoMultipleFilesCollected:
     @pytest.mark.parametrize(
-        "vm_for_migration_test, migrated_vm_multiple_times",
+        "vm_for_test, migrated_vm_multiple_times",
         [
             pytest.param(
                 "vm-migrate",
                 COUNT_FIVE,
-                marks=(pytest.mark.polarion("CNV-10643")),
+                marks=pytest.mark.polarion("CNV-10643"),
             )
         ],
         indirect=True,
@@ -296,18 +298,18 @@ class TestNoMultipleFilesCollected:
     def test_no_multiple_empty_files_collected_from_must_gather_migrated_vm(
         self,
         skip_if_no_common_cpu,
-        vm_for_migration_test,
+        vm_for_test,
         migrated_vm_multiple_times,
         collected_vm_details_must_gather,
         must_gather_vm_files_path,
     ):
         check_no_duplicate_and_missing_files_collected_from_migrated_vm(
             must_gather_vm_file_list=must_gather_vm_files_path,
-            vm_namespace=vm_for_migration_test.namespace,
-            vm_name=vm_for_migration_test.name,
+            vm_namespace=vm_for_test.namespace,
+            vm_name=vm_for_test.name,
         )
         validate_no_empty_files_collected_must_gather_vm(
-            vm=vm_for_migration_test,
+            vm=vm_for_test,
             must_gather_vm_file_list=must_gather_vm_files_path,
             must_gather_vm_path=collected_vm_details_must_gather,
         )

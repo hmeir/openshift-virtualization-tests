@@ -27,6 +27,7 @@ from utilities.constants import (
 )
 from utilities.hco import add_labels_to_nodes, apply_np_changes, wait_for_hco_conditions
 from utilities.infra import (
+    cluster_resource,
     get_daemonset_by_name,
     get_deployment_by_name,
     get_subscription,
@@ -91,7 +92,9 @@ def node_placement_labels(
 def create_dict_by_label(values):
     nl = {}
     for selector, label in SELECTORS:
-        nl[label] = [key for key, labels in values.items() if labels.get(selector) == label]
+        nl[label] = [
+            key for key, labels in values.items() if labels.get(selector) == label
+        ]
     return nl
 
 
@@ -102,7 +105,10 @@ def expected_node_by_label(node_placement_labels):
 
 @pytest.fixture(scope="class")
 def np_nodes_labels_dict(admin_client):
-    return {node.name: node.instance.metadata.labels for node in Node.get(dyn_client=admin_client)}
+    return {
+        node.name: node.instance.metadata.labels
+        for node in cluster_resource(Node).get(dyn_client=admin_client)
+    }
 
 
 @pytest.fixture(scope="class")
@@ -120,7 +126,9 @@ def virt_template_validator_spec_nodeselector(admin_client, hco_namespace):
 
 @pytest.fixture()
 def network_addon_config_spec_placement(admin_client):
-    return get_network_addon_config(admin_client=admin_client).instance.to_dict()["spec"]["placementConfiguration"]
+    return get_network_addon_config(admin_client=admin_client).instance.to_dict()[
+        "spec"
+    ]["placementConfiguration"]
 
 
 @pytest.fixture()
@@ -130,7 +138,9 @@ def network_deployment_placement(admin_client, hco_namespace):
         namespace_name=hco_namespace.name,
         deployment_name=KUBEMACPOOL_MAC_CONTROLLER_MANAGER,
     ).instance.to_dict()["spec"]["template"]["spec"]
-    node_selector_deployments[KUBEMACPOOL_MAC_CONTROLLER_MANAGER] = nw_deployment.get("nodeSelector").get("infra-comp")
+    node_selector_deployments[KUBEMACPOOL_MAC_CONTROLLER_MANAGER] = nw_deployment.get(
+        "nodeSelector"
+    ).get("infra-comp")
     return node_selector_deployments
 
 
@@ -146,7 +156,9 @@ def network_daemonsets_placement(admin_client, hco_namespace):
             daemonset_name=daemonset,
             namespace_name=hco_namespace.name,
         ).instance.to_dict()["spec"]["template"]["spec"]
-        node_selector_daemonset[daemonset] = nw_daemonset.get("nodeSelector").get("work-comp")
+        node_selector_daemonset[daemonset] = nw_daemonset.get("nodeSelector").get(
+            "work-comp"
+        )
     return node_selector_daemonset
 
 
@@ -194,7 +206,9 @@ def hco_pods_per_nodes(admin_client, hco_namespace):
 
 
 @pytest.fixture()
-def hco_pods_per_nodes_after_altering_placement(admin_client, hco_namespace, alter_np_configuration):
+def hco_pods_per_nodes_after_altering_placement(
+    admin_client, hco_namespace, alter_np_configuration
+):
     return get_pod_per_nodes(
         admin_client=admin_client,
         hco_namespace=hco_namespace,
@@ -203,13 +217,19 @@ def hco_pods_per_nodes_after_altering_placement(admin_client, hco_namespace, alt
 
 
 @pytest.fixture(scope="class")
-def hyperconverged_resource_before_np(admin_client, hco_namespace, hyperconverged_resource_scope_class):
+def hyperconverged_resource_before_np(
+    admin_client, hco_namespace, hyperconverged_resource_scope_class
+):
     """
     Update HCO CR with infrastructure and workloads spec.
     """
     LOGGER.info("Fetching HCO to save its initial node placement configuration ")
-    initial_infra = hyperconverged_resource_scope_class.instance.to_dict()["spec"].get("infra", {})
-    initial_workloads = hyperconverged_resource_scope_class.instance.to_dict()["spec"].get("workloads", {})
+    initial_infra = hyperconverged_resource_scope_class.instance.to_dict()["spec"].get(
+        "infra", {}
+    )
+    initial_workloads = hyperconverged_resource_scope_class.instance.to_dict()[
+        "spec"
+    ].get("workloads", {})
     yield hyperconverged_resource_scope_class
     LOGGER.info("Revert to initial HCO node placement configuration ")
     apply_np_changes(
@@ -254,7 +274,7 @@ def vm_placement_vm_work3(
     nodes_labeled,
 ):
     name = "vm-placement-sanity-tests-vm"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         name=name,
         node_selector=nodes_labeled["work3"][0],
@@ -301,12 +321,18 @@ def cnv_subscription_scope_function(admin_client, hco_namespace):
 
 
 @pytest.fixture(scope="class")
-def cnv_subscription_resource_before_np(admin_client, hco_namespace, cnv_subscription_scope_class):
+def cnv_subscription_resource_before_np(
+    admin_client, hco_namespace, cnv_subscription_scope_class
+):
     """
     Update HCO CR with infrastructure and workloads spec.
     """
-    LOGGER.info("Fetching CNV Subscription to save its initial node placement configuration ")
-    initial_config = cnv_subscription_scope_class.instance.to_dict()["spec"].get("config")
+    LOGGER.info(
+        "Fetching CNV Subscription to save its initial node placement configuration "
+    )
+    initial_config = cnv_subscription_scope_class.instance.to_dict()["spec"].get(
+        "config"
+    )
     yield cnv_subscription_scope_class
     LOGGER.info("Revert to initial HCO node placement configuration ")
     update_subscription_config(

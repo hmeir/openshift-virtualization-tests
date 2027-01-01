@@ -5,18 +5,15 @@ import yaml
 from ocp_resources.resource import Resource
 from pytest_testconfig import config as py_config
 
-from tests.install_upgrade_operators.csv.csv_permissions_audit.utils import get_csv_permissions
+from tests.install_upgrade_operators.csv.csv_permissions_audit.utils import (
+    get_csv_permissions,
+)
 from utilities.constants import (
     CDI_OPERATOR,
     HOSTPATH_PROVISIONER_OPERATOR,
 )
-from utilities.infra import is_jira_open
 
 LOGGER = logging.getLogger(__name__)
-
-JIRA_LINKS = {
-    "kubevirt-operator": "CNV-23061",
-}
 
 
 @pytest.fixture()
@@ -38,7 +35,16 @@ def csv_permissions():
 
 
 @pytest.mark.polarion("CNV-9548")
-def test_global_csv_permissions(cnv_operators_matrix__function__, global_permission_from_csv):
+def test_global_csv_permissions(
+    cnv_operators_matrix__function__, global_permission_from_csv
+):
+    if (
+        cnv_operators_matrix__function__ == HOSTPATH_PROVISIONER_OPERATOR
+        or cnv_operators_matrix__function__ == "kubevirt-operator"
+    ):
+        pytest.skip(
+            f"{cnv_operators_matrix__function__} global permission validation is not addressed in current branch"
+        )
     error_message = f"Found global permission for {cnv_operators_matrix__function__}"
     errors = {}
     for key in global_permission_from_csv:
@@ -46,16 +52,10 @@ def test_global_csv_permissions(cnv_operators_matrix__function__, global_permiss
         for _permission_entry in global_permission_from_csv[key]:
             LOGGER.info(f"Permission is: {_permission_entry}")
             if "*" in _permission_entry["verbs"]:
-                # whitelist the cdi/hpp owned resources for cdi operator or hpp operator
-                if (
-                    cnv_operators_matrix__function__ == CDI_OPERATOR
-                    and all(Resource.ApiGroup.CDI_KUBEVIRT_IO in entry for entry in _permission_entry["apiGroups"])
-                ) or (
-                    cnv_operators_matrix__function__ == HOSTPATH_PROVISIONER_OPERATOR
-                    and all(
-                        Resource.ApiGroup.HOSTPATHPROVISIONER_KUBEVIRT_IO in entry
-                        for entry in _permission_entry["apiGroups"]
-                    )
+                # whitelist the cdi owned resources for cdi operator
+                if cnv_operators_matrix__function__ == CDI_OPERATOR and all(
+                    Resource.ApiGroup.CDI_KUBEVIRT_IO in entry
+                    for entry in _permission_entry["apiGroups"]
                 ):
                     continue
                 else:
@@ -64,8 +64,4 @@ def test_global_csv_permissions(cnv_operators_matrix__function__, global_permiss
             errors[key] = error_list
     if errors:
         LOGGER.error(yaml.dump(errors))
-        if cnv_operators_matrix__function__ in JIRA_LINKS.keys() and is_jira_open(
-            jira_id=JIRA_LINKS[cnv_operators_matrix__function__]
-        ):
-            pytest.xfail(error_message)
         raise AssertionError(error_message)

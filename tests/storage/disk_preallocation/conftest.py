@@ -24,7 +24,9 @@ def cdi_preallocation_enabled(hyperconverged_resource_scope_module, cdi_config):
         },
         list_resource_reconcile=[CDI],
     ):
-        wait_for_cdi_preallocation_enabled(cdi_config=cdi_config, expected_value=preallocation_value)
+        wait_for_cdi_preallocation_enabled(
+            cdi_config=cdi_config, expected_value=preallocation_value
+        )
         yield
 
 

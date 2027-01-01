@@ -1,18 +1,27 @@
 import logging
 
 import bitmath
+import packaging
 import pytest
 from ocp_resources.cluster_service_version import ClusterServiceVersion
 from ocp_resources.hostpath_provisioner import HostPathProvisioner
 from ocp_resources.hyperconverged import HyperConverged
+from ocp_resources.image_digest_mirror_set import ImageDigestMirrorSet
 from ocp_resources.installplan import InstallPlan
 from ocp_resources.persistent_volume import PersistentVolume
 from ocp_resources.resource import get_client
+from ocp_utilities.infra import cluster_resource
 from packaging.version import Version
 from pytest_testconfig import py_config
 
 from tests.install_upgrade_operators.product_install.constants import (
     HCO_NOT_INSTALLED_ALERT,
+)
+from tests.install_upgrade_operators.utils import (
+    KONFLUX_IDMS_NAME,
+    KONFLUX_MIRROR_BASE_URL,
+    apply_konflux_idms,
+    idms_has_all_mirrors,
 )
 from utilities.constants import (
     CRITICAL_STR,
@@ -28,9 +37,9 @@ from utilities.constants import (
 from utilities.infra import (
     create_ns,
     get_cluster_platform,
-    get_cnv_info_by_iib,
+    get_cnv_version_by_iib,
     get_csv_by_name,
-    get_latest_stable_released_z_stream_info,
+    get_latest_z_stream,
 )
 from utilities.operator import (
     create_catalog_source,
@@ -52,9 +61,43 @@ LOGGER = logging.getLogger(__name__)
 
 
 @pytest.fixture(scope="module")
+def installed_konflux_idms(
+    admin_client,
+    is_production_source,
+    cnv_version_to_install,
+    nodes,
+    machine_config_pools,
+    machine_config_pools_conditions_scope_module,
+):
+    if is_production_source:
+        LOGGER.info("Production source install, IDMS update not needed.")
+        return
+
+    version = Version(version=cnv_version_to_install)
+    required_mirrors = [f"{KONFLUX_MIRROR_BASE_URL}/v{version.major}-{version.minor}"]
+
+    idms = ImageDigestMirrorSet(name=KONFLUX_IDMS_NAME, client=admin_client)
+    if idms.exists and idms_has_all_mirrors(
+        idms=idms, required_mirrors=required_mirrors
+    ):
+        LOGGER.info(f"IDMS {KONFLUX_IDMS_NAME} already contains required mirrors.")
+        return
+
+    apply_konflux_idms(
+        idms=idms,
+        required_mirrors=required_mirrors,
+        machine_config_pools=machine_config_pools,
+        mcp_conditions=machine_config_pools_conditions_scope_module,
+        nodes=nodes,
+    )
+
+
+@pytest.fixture(scope="module")
 def hyperconverged_catalog_source(admin_client, is_production_source, cnv_image_url):
     if is_production_source:
-        LOGGER.info("No creation or update to catalogsource is needed for installation from production source.")
+        LOGGER.info(
+            "No creation or update to catalogsource is needed for installation from production source."
+        )
         return
     LOGGER.info(f"Creating catalog source {HCO_CATALOG_SOURCE}")
     catalog_source = create_catalog_source(
@@ -97,15 +140,17 @@ def installed_cnv_subscription(
     is_production_source,
     hyperconverged_catalog_source,
     created_cnv_namespace,
-    cnv_version_to_install_info,
 ):
-    PRODUCTION_CATALOG_SOURCE if is_production_source else hyperconverged_catalog_source.name
+    catalogsource_name = (
+        PRODUCTION_CATALOG_SOURCE
+        if is_production_source
+        else hyperconverged_catalog_source.name
+    )
     return create_subscription(
         subscription_name=HCO_SUBSCRIPTION,
         package_name=py_config["hco_cr_name"],
         namespace_name=created_cnv_namespace.name,
-        catalogsource_name=PRODUCTION_CATALOG_SOURCE if is_production_source else hyperconverged_catalog_source.name,
-        channel_name=cnv_version_to_install_info["channel"],
+        catalogsource_name=catalogsource_name,
     )
 
 
@@ -119,26 +164,31 @@ def cnv_install_plan_installed(
     admin_client,
     created_cnv_namespace,
     updated_subscription_with_install_plan,
-    cnv_version_to_install_info,
+    cnv_version_to_install,
 ):
-    install_plan = InstallPlan(
+    install_plan = cluster_resource(InstallPlan)(
         client=admin_client,
         name=updated_subscription_with_install_plan,
         namespace=created_cnv_namespace.name,
     )
-    install_plan.wait_for_status(status=install_plan.Status.COMPLETE, timeout=TIMEOUT_5MIN)
+    install_plan.wait_for_status(
+        status=install_plan.Status.COMPLETE, timeout=TIMEOUT_5MIN
+    )
     csv = get_csv_by_name(
-        csv_name=f"kubevirt-hyperconverged-operator.v{cnv_version_to_install_info['version']}",
+        csv_name=f"kubevirt-hyperconverged-operator.v{cnv_version_to_install}",
         admin_client=admin_client,
         namespace=created_cnv_namespace.name,
     )
-    csv.wait_for_status(status=ClusterServiceVersion.Status.SUCCEEDED, timeout=TIMEOUT_10MIN)
+    csv.wait_for_status(
+        status=ClusterServiceVersion.Status.SUCCEEDED, timeout=TIMEOUT_10MIN
+    )
 
 
 @pytest.fixture(scope="module")
 def installed_openshift_virtualization(
     admin_client,
     disabled_default_sources_in_operatorhub_scope_module,
+    installed_konflux_idms,
     hyperconverged_catalog_source,
     created_cnv_namespace,
     created_cnv_operator_group,
@@ -189,21 +239,25 @@ def cluster_backend_storage():
 def hpp_volume_size(cluster_backend_storage):
     hpp_volume_size = "70Gi"
     if cluster_backend_storage == LOCAL_BLOCK_HPP:
-        persistent_volumes = PersistentVolume.get(
+        persistent_volumes = cluster_resource(PersistentVolume).get(
             dyn_client=get_client(),
             label_selector=f"storage.openshift.com/local-volume-owner-name={cluster_backend_storage}",
         )
         for persistent_volume in persistent_volumes:
             persistent_volume_size = persistent_volume.instance.spec.capacity.storage
-            if bitmath.parse_string_unsafe(persistent_volume_size) < bitmath.parse_string_unsafe(hpp_volume_size):
+            if bitmath.parse_string_unsafe(
+                persistent_volume_size
+            ) < bitmath.parse_string_unsafe(hpp_volume_size):
                 hpp_volume_size = persistent_volume_size
     return hpp_volume_size
 
 
 @pytest.fixture(scope="module")
 def installed_hpp(cluster_backend_storage, hpp_volume_size):
-    LOGGER.info(f"Creating HPP CR using backend storage: {cluster_backend_storage} and storage size: {hpp_volume_size}")
-    hpp_cr = HPPWithStoragePool(
+    LOGGER.info(
+        f"Creating HPP CR using backend storage: {cluster_backend_storage} and storage size: {hpp_volume_size}"
+    )
+    hpp_cr = cluster_resource(HPPWithStoragePool)(
         name=HostPathProvisioner.Name.HOSTPATH_PROVISIONER,
         backend_storage_class_name=cluster_backend_storage,
         volume_size=hpp_volume_size,
@@ -218,19 +272,27 @@ def installed_hpp(cluster_backend_storage, hpp_volume_size):
 
 
 @pytest.fixture(scope="session")
-def cnv_version_to_install_info(is_production_source, openshift_current_version, cnv_image_url):
+def cnv_version_to_install(
+    is_production_source, openshift_current_version, cnv_image_url
+):
     latest_z_stream = None
     if is_production_source:
-        ocp_version = Version(version=openshift_current_version)
+        ocp_version = packaging.version.parse(version=openshift_current_version)
         minor_version = f"{ocp_version.major}.{ocp_version.minor}"
-        latest_z_stream = get_latest_stable_released_z_stream_info(minor_version=f"v{minor_version}")
+        latest_z_stream = get_latest_z_stream(minor_version=f"v{minor_version}")
         LOGGER.info(
             f"Using production catalog source for: {minor_version}. "
-            f"CNV latest stable released version info: {latest_z_stream}"
+            f"CNV latest released version: {latest_z_stream}"
         )
     else:
-        latest_z_stream = get_cnv_info_by_iib(iib=cnv_image_url.split(":")[-1])
-        LOGGER.info(f"Using iib image {cnv_image_url}: CNV version info associated: {latest_z_stream}")
+        latest_z_stream = get_cnv_version_by_iib(iib=cnv_image_url.split(":")[-1])
+        LOGGER.info(
+            f"Using iib image {cnv_image_url}: CNV version "
+            f"associated: {latest_z_stream}"
+        )
     if not latest_z_stream:
-        pytest.exit(reason="CNV version can't be determined for this run", returncode=INSTALLATION_VERSION_MISMATCH)
+        pytest.exit(
+            reason="CNV version can't be determined for this run",
+            returncode=INSTALLATION_VERSION_MISMATCH,
+        )
     return latest_z_stream

@@ -3,6 +3,7 @@ import os
 
 import pytest
 from ocp_resources.virtual_machine_restore import VirtualMachineRestore
+from ocp_utilities.infra import cluster_resource
 
 from tests.upgrade_params import (
     IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID,
@@ -29,7 +30,9 @@ class TestUpgradeStorage:
     @pytest.mark.sno
     @pytest.mark.polarion("CNV-4880")
     @pytest.mark.order(before=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
-    @pytest.mark.dependency(name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_cdiconfig_scratch_overriden_before_upgrade")
+    @pytest.mark.dependency(
+        name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_cdiconfig_scratch_overriden_before_upgrade"
+    )
     def test_cdiconfig_scratch_overriden_before_upgrade(
         self,
         cdi_config,
@@ -39,7 +42,9 @@ class TestUpgradeStorage:
         """
         Check that the scratch StorageClass configuration should be changed before CNV upgrade
         """
-        expected_sc = storage_class_for_updating_cdiconfig_scratch.instance.metadata.name
+        expected_sc = (
+            storage_class_for_updating_cdiconfig_scratch.instance.metadata.name
+        )
         actual_sc = cdi_config.scratch_space_storage_class_from_status
         assert (
             actual_sc == expected_sc
@@ -48,14 +53,16 @@ class TestUpgradeStorage:
     @pytest.mark.sno
     @pytest.mark.polarion("CNV-5993")
     @pytest.mark.order(before=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
-    @pytest.mark.dependency(name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_vm_snapshot_restore_before_upgrade")
+    @pytest.mark.dependency(
+        name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_vm_snapshot_restore_before_upgrade"
+    )
     def test_vm_snapshot_restore_before_upgrade(
         self,
         skip_if_no_storage_class_for_snapshot,
         cirros_vm_for_upgrade_a,
         snapshots_for_upgrade_a,
     ):
-        with VirtualMachineRestore(
+        with cluster_resource(VirtualMachineRestore)(
             name=f"restore-snapshot-{cirros_vm_for_upgrade_a.name}",
             namespace=snapshots_for_upgrade_a.namespace,
             vm_name=cirros_vm_for_upgrade_a.name,
@@ -72,7 +79,9 @@ class TestUpgradeStorage:
     @pytest.mark.sno
     @pytest.mark.polarion("CNV-5995")
     @pytest.mark.order(before=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
-    @pytest.mark.dependency(name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_vm_snapshot_created_before_upgrade")
+    @pytest.mark.dependency(
+        name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_vm_snapshot_created_before_upgrade"
+    )
     def test_vm_snapshot_created_before_upgrade(
         self,
         skip_if_no_storage_class_for_snapshot,
@@ -82,7 +91,9 @@ class TestUpgradeStorage:
 
     @pytest.mark.polarion("CNV-7258")
     @pytest.mark.order(before=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
-    @pytest.mark.dependency(name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_vm_with_hotplug_before_upgrade")
+    @pytest.mark.dependency(
+        name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_vm_with_hotplug_before_upgrade"
+    )
     def test_vm_with_hotplug_before_upgrade(
         self,
         skip_if_config_default_storage_class_access_mode_rwo,
@@ -93,7 +104,9 @@ class TestUpgradeStorage:
     ):
         wait_for_vm_volume_ready(vm=fedora_vm_for_hotplug_upg)
         assert_disk_serial(vm=fedora_vm_for_hotplug_upg)
-        assert_hotplugvolume_nonexist_optional_restart(vm=fedora_vm_for_hotplug_upg, restart=True)
+        assert_hotplugvolume_nonexist_optional_restart(
+            vm=fedora_vm_for_hotplug_upg, restart=True
+        )
 
     """ Post-upgrade tests """
 
@@ -116,7 +129,9 @@ class TestUpgradeStorage:
         """
         Check that the scratch StorageClass configuration should be preserved by the upgrade
         """
-        expected_sc = storage_class_for_updating_cdiconfig_scratch.instance.metadata.name
+        expected_sc = (
+            storage_class_for_updating_cdiconfig_scratch.instance.metadata.name
+        )
         actual_sc = cdi_config.scratch_space_storage_class_from_status
         assert (
             actual_sc == expected_sc
@@ -152,8 +167,10 @@ class TestUpgradeStorage:
         ],
         scope=DEPENDENCY_SCOPE_SESSION,
     )
-    def test_vm_snapshot_restore_create_after_upgrade(self, cirros_vm_for_upgrade_b, snapshots_for_upgrade_b):
-        with VirtualMachineRestore(
+    def test_vm_snapshot_restore_create_after_upgrade(
+        self, cirros_vm_for_upgrade_b, snapshots_for_upgrade_b
+    ):
+        with cluster_resource(VirtualMachineRestore)(
             name=f"restore-snapshot-{cirros_vm_for_upgrade_b.name}",
             namespace=snapshots_for_upgrade_b.namespace,
             vm_name=cirros_vm_for_upgrade_b.name,

@@ -37,7 +37,12 @@ from tests.network.utils import (
 )
 from utilities import console
 from utilities.constants import PORT_80, TIMEOUT_4MIN, TIMEOUT_10SEC
-from utilities.infra import add_scc_to_service_account, create_ns, unique_name
+from utilities.infra import (
+    add_scc_to_service_account,
+    cluster_resource,
+    create_ns,
+    unique_name,
+)
 from utilities.virt import running_vm, vm_console_run_commands, wait_for_console
 
 LOGGER = logging.getLogger(__name__)
@@ -84,12 +89,14 @@ class DestinationRuleForTests(DestinationRule):
         self.res["spec"]["host"] = self.app_name
         self.res["spec"].setdefault("subsets", [])
         for version in self.versions:
-            self.res["spec"]["subsets"].append({
-                "name": version,  # Same as inner name.
-                "labels": {
-                    "version": version  # Maps to version label in deployment
-                },
-            })
+            self.res["spec"]["subsets"].append(
+                {
+                    "name": version,  # Same as inner name.
+                    "labels": {
+                        "version": version  # Maps to version label in deployment
+                    },
+                }
+            )
 
 
 class VirtualServiceForTests(VirtualService):
@@ -193,7 +200,7 @@ def httpbin_deployment_service_mesh(namespace):
 
 @pytest.fixture(scope="class")
 def httpbin_service_account_service_mesh(httpbin_deployment_service_mesh):
-    with ServiceAccount(
+    with cluster_resource(ServiceAccount)(
         name=httpbin_deployment_service_mesh.app_name,
         namespace=httpbin_deployment_service_mesh.namespace,
     ) as sa:
@@ -206,7 +213,9 @@ def httpbin_service_account_service_mesh(httpbin_deployment_service_mesh):
 
 
 @pytest.fixture(scope="class")
-def httpbin_service_service_mesh(httpbin_deployment_service_mesh, httpbin_service_account_service_mesh):
+def httpbin_service_service_mesh(
+    httpbin_deployment_service_mesh, httpbin_service_account_service_mesh
+):
     with ServiceMeshDeploymentService(
         namespace=httpbin_deployment_service_mesh.namespace,
         app_name=httpbin_deployment_service_mesh.app_name,
@@ -228,7 +237,7 @@ def vm_fedora_with_service_mesh_annotation(
     service_mesh_member_roll,
 ):
     vm_name = "service-mesh-vm"
-    with FedoraVirtualMachineForServiceMesh(
+    with cluster_resource(FedoraVirtualMachineForServiceMesh)(
         client=unprivileged_client,
         name=vm_name,
         namespace=namespace.name,
@@ -247,7 +256,7 @@ def outside_mesh_vm_fedora_with_service_mesh_annotation(
     ns_outside_of_service_mesh,
 ):
     vm_name = "out-service-mesh-vm"
-    with FedoraVirtualMachineForServiceMesh(
+    with cluster_resource(FedoraVirtualMachineForServiceMesh)(
         client=admin_client,
         name=vm_name,
         namespace=ns_outside_of_service_mesh.name,
@@ -341,7 +350,7 @@ def virtual_service_mesh_service(server_deployment_v1, gateway_service_mesh):
 
 @pytest.fixture(scope="class")
 def destination_rule_service_mesh(server_deployment_v1, server_deployment_v2):
-    with DestinationRuleForTests(
+    with cluster_resource(DestinationRuleForTests)(
         app_name=server_deployment_v1.app_name,
         namespace=server_deployment_v1.namespace,
         versions=[server_deployment_v1.version, server_deployment_v2.version],
@@ -387,7 +396,9 @@ def change_routing_to_v2(
     vm_fedora_with_service_mesh_annotation,
     service_mesh_ingress_service_addr,
 ):
-    LOGGER.info(f"Change routing to direct traffic only to: {server_deployment_v2.version}")
+    LOGGER.info(
+        f"Change routing to direct traffic only to: {server_deployment_v2.version}"
+    )
     patch = {
         "spec": {
             "http": [
@@ -416,7 +427,9 @@ def change_routing_to_v2(
 
 @pytest.fixture(scope="class")
 def peer_authentication_strict_service_mesh(service_mesh_member_roll, namespace):
-    with PeerAuthenticationForTests(name=service_mesh_member_roll.name, namespace=namespace.name) as pa:
+    with PeerAuthenticationForTests(
+        name=service_mesh_member_roll.name, namespace=namespace.name
+    ) as pa:
         yield pa
 
 
@@ -443,5 +456,7 @@ def vmi_http_server(vm_fedora_with_service_mesh_annotation):
     vm_console_run_commands(
         console_impl=console.Fedora,
         vm=vm_fedora_with_service_mesh_annotation,
-        commands=[f'while true ; do  echo -e "HTTP/1.1 200 OK\n\n $(date)" | nc -l -p {SERVICE_MESH_PORT}  ; done &'],
+        commands=[
+            f'while true ; do  echo -e "HTTP/1.1 200 OK\n\n $(date)" | nc -l -p {SERVICE_MESH_PORT}  ; done &'
+        ],
     )

@@ -1,6 +1,7 @@
 import logging
 
 import pytest
+from ocp_utilities.infra import cluster_resource
 
 from utilities.constants import OS_FLAVOR_CIRROS, Images
 from utilities.virt import CIRROS_IMAGE, VirtualMachineForTests, running_vm
@@ -16,7 +17,7 @@ def vm_cirros(
     unprivileged_client,
     namespace,
 ):
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=VM_CIRROS,
         namespace=namespace.name,
         client=unprivileged_client,
@@ -30,7 +31,9 @@ def vm_cirros(
 
 
 @pytest.fixture(scope="module")
-def skip_if_not_ipv4_single_stack_cluster(ipv4_supported_cluster, ipv6_supported_cluster):
+def skip_if_not_ipv4_single_stack_cluster(
+    ipv4_supported_cluster, ipv6_supported_cluster
+):
     if not ipv4_supported_cluster or ipv6_supported_cluster:
         pytest.skip("Test should only run on an IPv4 single-stack cluster")
 
@@ -41,7 +44,9 @@ def virt_launcher_pid(worker_node1_pod_executor, vm_cirros):
     Find the compute container (outcome of the VM created for this test) and extract the vm_cirros virt-launcher PID.
     """
     crictl_cmd = "sudo crictl"
-    compute_containers = worker_node1_pod_executor.exec(command=f"{crictl_cmd} ps --name compute -q")
+    compute_containers = worker_node1_pod_executor.exec(
+        command=f"{crictl_cmd} ps --name compute -q"
+    )
     assert compute_containers, "No compute container was found!"
 
     for container in compute_containers.split("\n"):
@@ -57,7 +62,9 @@ def virt_launcher_pid(worker_node1_pod_executor, vm_cirros):
 
 
 @pytest.fixture()
-def listening_dhcpv6_pid_in_virt_launcher_pod(worker_node1_pod_executor, virt_launcher_pid):
+def listening_dhcpv6_pid_in_virt_launcher_pod(
+    worker_node1_pod_executor, virt_launcher_pid
+):
     """
     Enter the VMI virt-launcher Linux-network-namespace using the nsenter command.
     Find processes that listens to the network traffic.
@@ -82,4 +89,6 @@ def test_dhcp6_disabled_on_ipv4_single_stack_cluster(
     LOGGER.info(
         f"Checking if the process {listening_dhcpv6_pid_in_virt_launcher_pod} is listening to the port {DHCPV6_PORT}"
     )
-    assert not listening_dhcpv6_pid_in_virt_launcher_pod, "DHCPv6 is not disabled on this IPv4-single-stack cluster!"
+    assert (
+        not listening_dhcpv6_pid_in_virt_launcher_pod
+    ), "DHCPv6 is not disabled on this IPv4-single-stack cluster!"

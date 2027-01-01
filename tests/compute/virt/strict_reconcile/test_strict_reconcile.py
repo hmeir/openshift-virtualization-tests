@@ -44,7 +44,9 @@ def update_resource(resource, resource_dict):
 
 def update_resource_and_prepare_sampler(resource, resource_dict):
     updated_resource = update_resource(resource=resource, resource_dict=resource_dict)
-    LOGGER.info(f"Waiting for resource {resource.kind}: {resource.name} to be reconciled.")
+    LOGGER.info(
+        f"Waiting for resource {resource.kind}: {resource.name} to be reconciled."
+    )
     samples = TimeoutSampler(
         wait_timeout=45,
         sleep=5,
@@ -63,20 +65,28 @@ def restore_and_log_error(
     actual_value,
 ):
     updated_resource.restore()  # Only restore explicitly, if virt-operator fails to revert automatically.
-    LOGGER.error(f"Timeout waiting for {resource.kind}: {resource.name} resource being reconciled.")
+    LOGGER.error(
+        f"Timeout waiting for {resource.kind}: {resource.name} resource being reconciled."
+    )
     LOGGER.error(f"Expected: {expected_value}\n Actual: {actual_value}")
     raise
 
 
 def verify_resource_reconciled(admin_client, hco_namespace, resource):
     if resource.kind == ConfigMap.kind:
-        verify_reconciled_configmap_resource(resource=resource, resource_dict={"data": CM_DATA})
+        verify_reconciled_configmap_resource(
+            resource=resource, resource_dict={"data": CM_DATA}
+        )
     elif resource.kind == Secret.kind:
-        verify_reconciled_secret_resource(resource=resource, resource_dict={"data": SECRET_DATA})
+        verify_reconciled_secret_resource(
+            resource=resource, resource_dict={"data": SECRET_DATA}
+        )
     elif resource.kind == Role.kind or resource.kind == ClusterRole.kind:
         resource_dict = resource.instance.to_dict()
         resource_dict["rules"][0]["verbs"].remove("get")
-        verify_reconciled_role_or_clusterrole_resource(resource=resource, resource_dict=resource_dict)
+        verify_reconciled_role_or_clusterrole_resource(
+            resource=resource, resource_dict=resource_dict
+        )
     elif resource.kind == RoleBinding.kind or resource.kind == ClusterRoleBinding.kind:
         verify_reconciled_rolebinding_or_clusterrolebinding_resource(
             resource=resource, resource_dict={"subjects": ROLE_BINDING_SUBJECT}
@@ -111,7 +121,9 @@ def verify_reconciled_role_or_clusterrole_resource(resource, resource_dict):
         )
 
 
-def verify_reconciled_rolebinding_or_clusterrolebinding_resource(resource, resource_dict):
+def verify_reconciled_rolebinding_or_clusterrolebinding_resource(
+    resource, resource_dict
+):
     original_resource_dict = resource.instance.to_dict()
     updated_and_reconciled_resource = update_resource_and_prepare_sampler(
         resource=resource, resource_dict=resource_dict
@@ -123,7 +135,8 @@ def verify_reconciled_rolebinding_or_clusterrolebinding_resource(resource, resou
             entity.append(sample_subjects)
             if (
                 len(sample_subjects) == len(original_resource_dict["subjects"])
-                and original_resource_dict["subjects"][0]["name"] == sample_subjects[0]["name"]
+                and original_resource_dict["subjects"][0]["name"]
+                == sample_subjects[0]["name"]
             ):
                 break
     except TimeoutExpiredError:
@@ -217,11 +230,15 @@ def verify_reconciled_secret_resource(resource, resource_dict):
         ),
     ],
 )
-def test_strict_reconcile_resources(admin_client, hco_namespace, resource_type, managed_resource_name):
+def test_strict_reconcile_resources(
+    admin_client, hco_namespace, resource_type, managed_resource_name
+):
     """Test that virt-operator strictly reconciles managed KubeVirt resources successfully"""
     for resource in resource_type.get(
         dyn_client=admin_client,
         namespace=hco_namespace.name,
         name=managed_resource_name,
     ):
-        verify_resource_reconciled(resource=resource, admin_client=admin_client, hco_namespace=hco_namespace)
+        verify_resource_reconciled(
+            resource=resource, admin_client=admin_client, hco_namespace=hco_namespace
+        )

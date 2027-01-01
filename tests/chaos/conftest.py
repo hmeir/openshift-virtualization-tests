@@ -7,8 +7,8 @@ from kubernetes.dynamic.exceptions import ResourceNotFoundError
 from ocp_resources.daemonset import DaemonSet
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.deployment import Deployment
-from ocp_resources.infrastructure import Infrastructure
 from ocp_resources.virtual_machine_instance import VirtualMachineInstance
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import py_config
 
 from tests.chaos.constants import CHAOS_LABEL, CHAOS_LABEL_KEY, HOST_LABEL
@@ -17,8 +17,6 @@ from tests.chaos.utils import (
     create_nginx_monitoring_process,
     create_pod_deleting_process,
     create_vm_with_nginx_service,
-    get_instance_type,
-    pod_deleting_process_recover,
     terminate_process,
 )
 from utilities.constants import (
@@ -30,8 +28,6 @@ from utilities.constants import (
     TIMEOUT_5SEC,
     TIMEOUT_10MIN,
     TIMEOUT_10SEC,
-    TIMEOUT_15MIN,
-    U1_SMALL,
     Images,
     NamespacesNames,
 )
@@ -40,7 +36,6 @@ from utilities.infra import (
     create_ns,
     get_artifactory_config_map,
     get_artifactory_secret,
-    get_infrastructure,
     get_nodes_with_label,
     get_pod_by_name_prefix,
     get_utility_pods_from_nodes,
@@ -63,7 +58,7 @@ def chaos_namespace():
 def chaos_vms_list_rhel9(request, admin_client, chaos_namespace):
     vms_list = []
     for idx in range(request.param["number_of_vms"]):
-        vm = VirtualMachineForTests(
+        vm = cluster_resource(VirtualMachineForTests)(
             client=admin_client,
             name=f"vm-chaos-{idx}",
             namespace=chaos_namespace.name,
@@ -78,7 +73,7 @@ def chaos_vms_list_rhel9(request, admin_client, chaos_namespace):
 
 @pytest.fixture()
 def chaos_vm_rhel9(admin_client, chaos_namespace):
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         client=admin_client,
         name="vm-chaos",
         namespace=chaos_namespace.name,
@@ -98,7 +93,7 @@ def chaos_dv_rhel9(
     artifactory_secret_chaos_namespace_scope_module,
     artifactory_config_map_chaos_namespace_scope_module,
 ):
-    yield DataVolume(
+    yield cluster_resource(DataVolume)(
         source="http",
         name="chaos-dv",
         api_name="storage",
@@ -115,7 +110,7 @@ def chaos_dv_rhel9(
 @pytest.fixture()
 def chaos_vm_rhel9_with_dv(admin_client, chaos_namespace, chaos_dv_rhel9):
     chaos_dv_rhel9.to_dict()
-    yield VirtualMachineForTests(
+    yield cluster_resource(VirtualMachineForTests)(
         client=admin_client,
         name="vm-chaos",
         namespace=chaos_namespace.name,
@@ -137,7 +132,7 @@ def chaos_vm_rhel9_with_dv_started(chaos_dv_rhel9, chaos_vm_rhel9_with_dv):
 
 @pytest.fixture()
 def downscaled_storage_provisioner_deployment(request):
-    deployment = Deployment(
+    deployment = cluster_resource(Deployment)(
         namespace=NamespacesNames.OPENSHIFT_STORAGE,
         name=request.param["storage_provisioner_deployment"],
     )
@@ -171,7 +166,11 @@ def rebooted_master_node(request, admin_client, masters, kmp_manager_nodes):
         yield random.choice(seq=kmp_manager_nodes)
     else:
         yield random.choice(
-            seq=[node for node in masters if node.name not in [node.name for node in kmp_manager_nodes]]
+            seq=[
+                node
+                for node in masters
+                if node.name not in [node.name for node in kmp_manager_nodes]
+            ]
         )
 
 
@@ -184,9 +183,11 @@ def rebooting_master_node(
     ExecCommandOnPod(utility_pods=masters_utility_pods, node=rebooted_master_node).exec(
         command="shutdown -r", ignore_rc=True
     )
-    wait_for_node_status(node=rebooted_master_node, status=False, wait_timeout=TIMEOUT_3MIN)
+    wait_for_node_status(
+        node=rebooted_master_node, status=False, wait_timeout=TIMEOUT_3MIN
+    )
     yield rebooted_master_node
-    wait_for_node_status(node=rebooted_master_node, wait_timeout=TIMEOUT_15MIN)
+    wait_for_node_status(node=rebooted_master_node, wait_timeout=TIMEOUT_10MIN)
 
 
 @pytest.fixture()
@@ -194,16 +195,20 @@ def pod_deleting_process(request, admin_client):
     def _get_resources_to_recover(_resource, _namespace, _pod_prefix):
         resources = [
             resource
-            for resource in _resource.get(namespace=_namespace)
+            for resource in cluster_resource(_resource).get(namespace=_namespace)
             if _pod_prefix in resource.name or _resource == VirtualMachineInstance
         ]
         if not resources:
-            raise ResourceNotFoundError(f"No {_resource}s were found in the {_namespace} namespace.")
+            raise ResourceNotFoundError(
+                f"No {_resource}s were found in the {_namespace} namespace."
+            )
         return resources
 
     def _pod_deleting_process_recover(_resource, _namespace, _pod_prefix):
         # This function will make sure that the pods for the affected deployment/daemonset/VMI recover after the test.
-        resources = _get_resources_to_recover(_resource=_resource, _namespace=_namespace, _pod_prefix=_pod_prefix)
+        resources = _get_resources_to_recover(
+            _resource=_resource, _namespace=_namespace, _pod_prefix=_pod_prefix
+        )
         for resource in resources:
             if resource.kind == DaemonSet.kind:
                 resource.wait_until_deployed()
@@ -236,7 +241,9 @@ def pod_deleting_process(request, admin_client):
 
 @pytest.fixture()
 def cluster_monitoring_process(admin_client, hco_namespace, chaos_namespace):
-    LOGGER.info(f"Monitoring pods in namespaces: {hco_namespace.name}, {chaos_namespace.name}")
+    LOGGER.info(
+        f"Monitoring pods in namespaces: {hco_namespace.name}, {chaos_namespace.name}"
+    )
 
     cluster_monitoring_process = create_cluster_monitoring_process(
         client=admin_client,
@@ -273,7 +280,9 @@ def chaos_worker_background_process(
     LOGGER.info(f"Target node is: {target_node.name}")
     background_process = multiprocessing.Process(
         name=process_name,
-        target=lambda: ExecCommandOnPod(utility_pods=utility_pods_for_chaos_tests, node=target_node).exec(
+        target=lambda: ExecCommandOnPod(
+            utility_pods=utility_pods_for_chaos_tests, node=target_node
+        ).exec(
             command=request.param["background_command"],
             chroot_host=False,
             timeout=request.param["max_duration"] + TIMEOUT_5SEC,
@@ -316,7 +325,9 @@ def vm_with_nginx_service(chaos_namespace, admin_client, workers_utility_pods, w
 
 
 @pytest.fixture()
-def vm_with_nginx_service_and_node_selector(chaos_namespace, admin_client, workers_utility_pods, workers):
+def vm_with_nginx_service_and_node_selector(
+    chaos_namespace, admin_client, workers_utility_pods, workers
+):
     yield from create_vm_with_nginx_service(
         chaos_namespace=chaos_namespace,
         admin_client=admin_client,
@@ -333,7 +344,9 @@ def label_host_node(workers):
 
 @pytest.fixture()
 def label_migration_target_node_for_chaos(workers, vm_with_nginx_service):
-    target_node = random.choice([node for node in workers if node.name != vm_with_nginx_service.vmi.node.name])
+    target_node = random.choice(
+        [node for node in workers if node.name != vm_with_nginx_service.vmi.node.name]
+    )
     LOGGER.info(f"Migration target Node is: {target_node.name}")
     yield from label_nodes(
         nodes=[target_node],
@@ -394,58 +407,3 @@ def artifactory_config_map_chaos_namespace_scope_module(chaos_namespace):
     yield artifactory_config_map
     if artifactory_config_map.exists:
         artifactory_config_map.clean_up()
-
-
-@pytest.fixture(scope="session")
-def is_aws_cluster():
-    return get_infrastructure().instance.platform == Infrastructure.Type.AWS
-
-
-@pytest.fixture(scope="session")
-def skip_on_aws_cluster(is_aws_cluster):
-    if is_aws_cluster:
-        pytest.skip("This test is skipped on an AWS cluster")
-
-
-@pytest.fixture(scope="class")
-def chaos_vms_instancetype_list(request, admin_client, chaos_namespace):
-    required_instancetype = get_instance_type(name=U1_SMALL)
-
-    vms_list = []
-    for idx in range(request.param["number_of_vms"]):
-        vm = VirtualMachineForTests(
-            client=admin_client,
-            name=f"vm-chaos-{idx}",
-            namespace=chaos_namespace.name,
-            image=Images.Rhel.RHEL9_REGISTRY_GUEST_IMG,
-            vm_instance_type=required_instancetype,
-        )
-        vms_list.append(vm)
-    yield vms_list
-    for vm in vms_list:
-        if vm.exists:
-            vm.clean_up()
-
-
-@pytest.fixture(scope="class")
-def deleted_pod_by_name_prefix(admin_client, cnv_pod_deletion_test_matrix__class__):
-    pod_matrix_key = [*cnv_pod_deletion_test_matrix__class__][0]
-    pod_deletion_config = cnv_pod_deletion_test_matrix__class__[pod_matrix_key]
-
-    deleted_pod_by_name_prefix = create_pod_deleting_process(
-        dyn_client=admin_client,
-        pod_prefix=pod_deletion_config["pod_prefix"],
-        namespace_name=pod_deletion_config["namespace_name"],
-        ratio=pod_deletion_config["ratio"],
-        interval=pod_deletion_config["interval"],
-        max_duration=pod_deletion_config["max_duration"],
-    )
-    deleted_pod_by_name_prefix.start()
-    yield
-    terminate_process(process=deleted_pod_by_name_prefix)
-
-    pod_deleting_process_recover(
-        resource=pod_deletion_config["resource"],
-        namespace=pod_deletion_config["namespace_name"],
-        pod_prefix=pod_deletion_config["pod_prefix"],
-    )

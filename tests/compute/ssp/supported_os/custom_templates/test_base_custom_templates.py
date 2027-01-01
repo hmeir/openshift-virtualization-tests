@@ -3,6 +3,7 @@ import logging
 import pytest
 from kubernetes.dynamic.exceptions import UnprocessibleEntityError
 from ocp_resources.template import Template
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import py_config
 
 from tests.os_params import FEDORA_LATEST, FEDORA_LATEST_OS
@@ -41,20 +42,28 @@ class CustomTemplate(Template):
 
     def to_dict(self):
         template_dict = self.source_template.instance.to_dict()
-        self.remove_template_metadata_unique_keys(template_metadata=template_dict["metadata"])
-        template_dict["metadata"].update({
-            "labels": {f"{self.ApiGroup.APP_KUBERNETES_IO}/name": self.name},
-            "name": self.name,
-            "namespace": self.namespace,
-        })
+        self.remove_template_metadata_unique_keys(
+            template_metadata=template_dict["metadata"]
+        )
+        template_dict["metadata"].update(
+            {
+                "labels": {f"{self.ApiGroup.APP_KUBERNETES_IO}/name": self.name},
+                "name": self.name,
+                "namespace": self.namespace,
+            }
+        )
         if self.vm_validation_rule:
-            template_dict = self.get_template_dict_with_added_vm_validation_rule(template_dict=template_dict)
+            template_dict = self.get_template_dict_with_added_vm_validation_rule(
+                template_dict=template_dict
+            )
         self.res = template_dict
 
     def get_template_dict_with_added_vm_validation_rule(self, template_dict):
         modified_template_dict = template_dict.copy()
         vm_annotation = modified_template_dict["objects"][0]["metadata"]["annotations"]
-        add_validation_rule_to_annotation(vm_annotation=vm_annotation, vm_validation_rule=self.vm_validation_rule)
+        add_validation_rule_to_annotation(
+            vm_annotation=vm_annotation, vm_validation_rule=self.vm_validation_rule
+        )
         return modified_template_dict
 
     @staticmethod
@@ -66,8 +75,10 @@ class CustomTemplate(Template):
 
 @pytest.fixture()
 def custom_template_from_base_template(request, namespace):
-    base_template = Template(namespace=NamespacesNames.OPENSHIFT, name=request.param["base_template_name"])
-    with CustomTemplate(
+    base_template = cluster_resource(Template)(
+        namespace=NamespacesNames.OPENSHIFT, name=request.param["base_template_name"]
+    )
+    with cluster_resource(CustomTemplate)(
         name=request.param["new_template_name"],
         namespace=namespace.name,
         source_template=base_template,
@@ -96,7 +107,7 @@ class TestBaseCustomTemplates:
         [
             pytest.param(
                 {
-                    "base_template_name": f"fedora-{Template.Workload.DESKTOP}-{Template.Flavor.SMALL}",
+                    "base_template_name": f"fedora-{Template.Workload.DESKTOP}-{Template.Flavor.TINY}",
                     "new_template_name": "fedora-custom-template-for-test",
                 },
                 "vm-from-custom-template",
@@ -104,7 +115,7 @@ class TestBaseCustomTemplates:
             ),
             pytest.param(
                 {
-                    "base_template_name": f"fedora-{Template.Workload.DESKTOP}-{Template.Flavor.SMALL}",
+                    "base_template_name": f"fedora-{Template.Workload.DESKTOP}-{Template.Flavor.TINY}",
                     "new_template_name": "fedora-custom-template-disks-wildcard",
                     "validation_rule": {
                         "name": "volumes-validation",
@@ -142,7 +153,7 @@ class TestBaseCustomTemplates:
         [
             pytest.param(
                 {
-                    "base_template_name": f"fedora-{Template.Workload.DESKTOP}-{Template.Flavor.SMALL}",
+                    "base_template_name": f"fedora-{Template.Workload.DESKTOP}-{Template.Flavor.TINY}",
                     "new_template_name": "custom-fedora-template-core-validation",
                     "validation_rule": {
                         "name": "minimal-required-cpu-core",
@@ -164,7 +175,9 @@ class TestBaseCustomTemplates:
         golden_image_data_source_scope_class,
         custom_template_from_base_template,
     ):
-        with pytest.raises(UnprocessibleEntityError, match=r".*This VM has too many cores.*"):
+        with pytest.raises(
+            UnprocessibleEntityError, match=r".*This VM has too many cores.*"
+        ):
             with VirtualMachineForTestsFromTemplate(
                 name="vm-from-custom-template-core-validation",
                 namespace=custom_template_from_base_template.namespace,

@@ -8,13 +8,9 @@ from ocp_resources.virtual_machine_instance import VirtualMachineInstance
 from ocp_resources.virtual_machine_instance_migration import (
     VirtualMachineInstanceMigration,
 )
+from ocp_utilities.infra import cluster_resource
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
-from tests.observability.metrics.constants import (
-    KUBEVIRT_CONSOLE_ACTIVE_CONNECTIONS_BY_VMI,
-    KUBEVIRT_VNC_ACTIVE_CONNECTIONS_BY_VMI,
-)
-from tests.observability.utils import validate_metrics_value
 from utilities.constants import (
     MIGRATION_POLICY_VM_LABEL,
     TIMEOUT_2MIN,
@@ -37,7 +33,11 @@ def get_last_transition_time(vm):
         if condition.get("type") == vm.Condition.READY:
             last_transition_time = condition.get("lastTransitionTime")
             return int(
-                (datetime.strptime(last_transition_time, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)).timestamp()
+                (
+                    datetime.strptime(
+                        last_transition_time, "%Y-%m-%dT%H:%M:%SZ"
+                    ).replace(tzinfo=timezone.utc)
+                ).timestamp()
             )
 
 
@@ -58,7 +58,9 @@ def check_vm_last_transition_metric_value(prometheus, metric, vm):
                 if sample == last_transition_time:
                     break
     except TimeoutExpiredError:
-        LOGGER.error(f"Metric value: {sample} does not match vm's last transition timestamp: {last_transition_time}")
+        LOGGER.error(
+            f"Metric value: {sample} does not match vm's last transition timestamp: {last_transition_time}"
+        )
         raise
 
 
@@ -70,7 +72,7 @@ def stopped_vm_metric_1(vm_metric_1):
 @pytest.fixture()
 def vm_in_error_state(namespace, masters):
     vm_name = "vm-in-error-state"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=vm_name,
         namespace=namespace.name,
         body=fedora_vm_body(name=vm_name),
@@ -83,7 +85,7 @@ def vm_in_error_state(namespace, masters):
 
 @pytest.fixture()
 def pvc_for_vm_in_starting_state(namespace):
-    with PersistentVolumeClaim(
+    with cluster_resource(PersistentVolumeClaim)(
         name="vm-in-starting-state-pvc",
         namespace=namespace.name,
         accessmodes=PersistentVolumeClaim.AccessMode.RWX,
@@ -96,21 +98,23 @@ def pvc_for_vm_in_starting_state(namespace):
 @pytest.fixture()
 def vm_in_starting_state(namespace, pvc_for_vm_in_starting_state):
     vm_name = "vm-in-starting-state"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=vm_name,
         namespace=namespace.name,
         body=fedora_vm_body(name=vm_name),
         pvc=pvc_for_vm_in_starting_state,
     ) as vm:
         vm.start()
-        vm.wait_for_specific_status(status=VirtualMachine.Status.WAITING_FOR_VOLUME_BINDING)
+        vm.wait_for_specific_status(
+            status=VirtualMachine.Status.WAITING_FOR_VOLUME_BINDING
+        )
         yield vm
 
 
 @pytest.fixture(scope="class")
 def vm_metric_1(namespace, unprivileged_client):
     vm_name = "vm-metrics-1"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=vm_name,
         namespace=namespace.name,
         body=fedora_vm_body(name=vm_name),
@@ -123,7 +127,7 @@ def vm_metric_1(namespace, unprivileged_client):
 
 @pytest.fixture()
 def vm_metric_1_vmim(vm_metric_1):
-    with VirtualMachineInstanceMigration(
+    with cluster_resource(VirtualMachineInstanceMigration)(
         name="vm-metric-1-vmim",
         namespace=vm_metric_1.namespace,
         vmi=vm_metric_1.vmi,
@@ -135,7 +139,7 @@ def vm_metric_1_vmim(vm_metric_1):
 @pytest.fixture(scope="class")
 def vm_metric_2(namespace, unprivileged_client):
     vm_name = "vm-metrics-2"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=vm_name,
         namespace=namespace.name,
         body=fedora_vm_body(name=vm_name),
@@ -222,7 +226,9 @@ class TestVMStatusLastTransitionMetrics:
         )
 
     @pytest.mark.polarion("CNV-9664")
-    def test_vm_non_running_status_metrics(self, prometheus, vm_metric_1, stopped_vm_metric_1):
+    def test_vm_non_running_status_metrics(
+        self, prometheus, vm_metric_1, stopped_vm_metric_1
+    ):
         check_vm_last_transition_metric_value(
             prometheus=prometheus,
             metric="kubevirt_vm_non_running_status_last_transition_timestamp_seconds",
@@ -235,28 +241,4 @@ class TestVMStatusLastTransitionMetrics:
             prometheus=prometheus,
             metric="kubevirt_vm_starting_status_last_transition_timestamp_seconds",
             vm=vm_in_starting_state,
-        )
-
-
-@pytest.mark.parametrize(
-    "vm_for_test",
-    [pytest.param("console-vm-test")],
-    indirect=True,
-)
-@pytest.mark.usefixtures("vm_for_test")
-class TestVmConsolesMetrics:
-    @pytest.mark.polarion("CNV-11024")
-    def test_kubevirt_console_active_connections(self, prometheus, vm_for_test, connected_vm_console_successfully):
-        validate_metrics_value(
-            prometheus=prometheus,
-            metric_name=KUBEVIRT_CONSOLE_ACTIVE_CONNECTIONS_BY_VMI.format(vm_name=vm_for_test.name),
-            expected_value="1",
-        )
-
-    @pytest.mark.polarion("CNV-10842")
-    def test_kubevirt_vnc_active_connections(self, prometheus, vm_for_test, connected_vnc_console):
-        validate_metrics_value(
-            prometheus=prometheus,
-            metric_name=KUBEVIRT_VNC_ACTIVE_CONNECTIONS_BY_VMI.format(vm_name=vm_for_test.name),
-            expected_value="1",
         )

@@ -30,7 +30,9 @@ def virtctl_console_cli_downloads_spec_links(admin_client):
 @pytest.fixture()
 def all_virtctl_urls(virtctl_console_cli_downloads_spec_links):
     """This fixture returns URLs for the various OSs to download virtctl"""
-    return get_all_console_links(console_cli_downloads_spec_links=virtctl_console_cli_downloads_spec_links)
+    return get_all_console_links(
+        console_cli_downloads_spec_links=virtctl_console_cli_downloads_spec_links
+    )
 
 
 @pytest.fixture()
@@ -39,7 +41,9 @@ def internal_fqdn(admin_client, hco_namespace):
     This fixture returns the prefix url for the cluster, which is used to identify if certain links are routed or
     served from within the cluster
     """
-    cluster_route = Route(name=HYPERCONVERGED_CLUSTER_CLI_DOWNLOAD, namespace=hco_namespace.name)
+    cluster_route = Route(
+        name=HYPERCONVERGED_CLUSTER_CLI_DOWNLOAD, namespace=hco_namespace.name
+    )
     assert cluster_route.exists
     return cluster_route.instance.spec.host
 
@@ -52,7 +56,11 @@ def non_internal_fqdns(all_virtctl_urls, internal_fqdn):
     Returns:
         list: list of all non-internal FQDNs
     """
-    return [virtctl_url for virtctl_url in all_virtctl_urls if f"//{internal_fqdn}" not in virtctl_url]
+    return [
+        virtctl_url
+        for virtctl_url in all_virtctl_urls
+        if f"//{internal_fqdn}" not in virtctl_url
+    ]
 
 
 @pytest.fixture()

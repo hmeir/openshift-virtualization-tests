@@ -1,4 +1,5 @@
 import pytest
+from ocp_utilities.infra import cluster_resource
 
 from utilities.constants import CLOUD_INIT_NO_CLOUD
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
@@ -7,7 +8,7 @@ from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 @pytest.fixture()
 def vm_with_cloud_init_disk(namespace):
     name = "vm-with-cloud-init-disk"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
         body=fedora_vm_body(name=name),

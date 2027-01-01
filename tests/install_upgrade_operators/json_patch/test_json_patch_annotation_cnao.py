@@ -38,7 +38,9 @@ def json_patched_cnao(
         resource_list=[NetworkAddonsConfig],
     ):
         yield
-    assert not is_hco_tainted(admin_client=admin_client, hco_namespace=hco_namespace.name)
+    assert not is_hco_tainted(
+        admin_client=admin_client, hco_namespace=hco_namespace.name
+    )
     wait_for_firing_alert_clean_up(prometheus=prometheus, alert_name=ALERT_NAME)
 
 
@@ -63,10 +65,14 @@ class TestCNAOJsonPatch:
             },
         )
         cnao_spec = cnao_resource.instance.spec
-        assert not cnao_spec.get(PATH), f"Unable to replace {PATH} from CNAO via json patch. Current value: {cnao_spec}"
+        assert not cnao_spec.get(
+            PATH
+        ), f"Unable to replace {PATH} from CNAO via json patch. Current value: {cnao_spec}"
 
     @pytest.mark.polarion("CNV-9713")
-    def test_cnao_json_patch_metrics(self, prometheus, kubevirt_all_unsafe_modification_metrics_before_test):
+    def test_cnao_json_patch_metrics(
+        self, prometheus, kubevirt_all_unsafe_modification_metrics_before_test
+    ):
         before_value = filter_metric_by_component(
             metrics=kubevirt_all_unsafe_modification_metrics_before_test,
             component_name=COMPONENT,
@@ -81,4 +87,6 @@ class TestCNAOJsonPatch:
 
     @pytest.mark.polarion("CNV-9712")
     def test_cnao_json_patch_alert(self, prometheus):
-        wait_for_alert(prometheus=prometheus, alert_name=ALERT_NAME, component_name=COMPONENT)
+        wait_for_alert(
+            prometheus=prometheus, alert_name=ALERT_NAME, component_name=COMPONENT
+        )

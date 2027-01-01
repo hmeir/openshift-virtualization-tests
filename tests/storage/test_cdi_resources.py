@@ -15,6 +15,7 @@ from ocp_resources.role_binding import RoleBinding
 from ocp_resources.secret import Secret
 from ocp_resources.service import Service
 from ocp_resources.service_account import ServiceAccount
+from ocp_utilities.infra import cluster_resource
 
 from tests.storage.utils import import_image_to_dv, upload_image_to_dv
 from utilities.constants import (
@@ -61,25 +62,31 @@ def verify_cdi_app_label(cdi_resources, cnv_version):
             continue
         else:
             assert (
-                resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/component"] == "storage"
+                resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/component"]
+                == "storage"
             ), f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/component for {resource.name}"
             assert (
-                resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/part-of"] == "hyperconverged-cluster"
+                resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/part-of"]
+                == "hyperconverged-cluster"
             ), f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/part-of for {resource.name}"
             assert (
-                resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/version"] == cnv_version
+                resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/version"]
+                == cnv_version
             ), f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/version for {resource.name}"
             if resource.name.startswith(CDI_OPERATOR):
                 assert (
-                    resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by"] == "olm"
+                    resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by"]
+                    == "olm"
                 ), f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by for {resource.name}"
             elif resource.kind == "Secret" and resource.name == "cdi-api-signing-key":
                 assert (
-                    resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by"] == CDI_APISERVER
+                    resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by"]
+                    == CDI_APISERVER
                 ), f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by for {resource.name}"
             else:
                 assert (
-                    resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by"] == CDI_OPERATOR
+                    resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by"]
+                    == CDI_OPERATOR
                 ), f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by for {resource.name}"
 
 
@@ -87,7 +94,7 @@ def verify_cdi_app_label(cdi_resources, cnv_version):
 def cdi_resources_scope_module(request, admin_client):
     rcs_object = request.param
     LOGGER.info(f"Get all resources with kind: {rcs_object.kind}")
-    resource_list = list(rcs_object.get(dyn_client=admin_client))
+    resource_list = list(cluster_resource(rcs_object).get(dyn_client=admin_client))
     return [rcs for rcs in resource_list if rcs.name.startswith("cdi-")]
 
 
@@ -185,7 +192,9 @@ def test_importer_pod_cdi_label(skip_upstream, namespace, https_server_certifica
 
 @pytest.mark.sno
 @pytest.mark.polarion("CNV-3474")
-def test_uploader_pod_cdi_label(unprivileged_client, namespace, storage_class_name_scope_module):
+def test_uploader_pod_cdi_label(
+    unprivileged_client, namespace, storage_class_name_scope_module
+):
     """
     Verify "cdi.kubevirt.io" label is included in uploader pod
     """
@@ -229,9 +238,13 @@ def test_cloner_pods_cdi_label(
         source_pvc=data_volume_without_snapshot_capability_scope_function.name,
         storage_class=data_volume_without_snapshot_capability_scope_function.storage_class,
     ) as cdv:
-        cdv.wait_for_status(status=DataVolume.Status.CLONE_IN_PROGRESS, timeout=TIMEOUT_10MIN)
+        cdv.wait_for_status(
+            status=DataVolume.Status.CLONE_IN_PROGRESS, timeout=TIMEOUT_10MIN
+        )
         wait_for_cdi_worker_pod(
-            pod_name=CDI_UPLOAD_TMP_PVC if cdv.pvc.use_populator else f"{CDI_UPLOAD}-dv-target",
+            pod_name=CDI_UPLOAD_TMP_PVC
+            if cdv.pvc.use_populator
+            else f"{CDI_UPLOAD}-dv-target",
             storage_ns_name=cdv.namespace,
         )
         wait_for_cdi_worker_pod(
@@ -306,4 +319,6 @@ def test_verify_cdi_res_app_label(
     cdi_resources_scope_module,
     cnv_current_version,
 ):
-    verify_cdi_app_label(cdi_resources=cdi_resources_scope_module, cnv_version=cnv_current_version)
+    verify_cdi_app_label(
+        cdi_resources=cdi_resources_scope_module, cnv_version=cnv_current_version
+    )

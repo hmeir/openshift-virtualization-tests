@@ -24,7 +24,9 @@ def verify_vmi_was_migrated(initial_node, vm, timeout=TIMEOUT_5MIN):
                 )
                 return True
     except TimeoutExpiredError:
-        LOGGER.error(f"The VMI on {initial_node.name} has not been migrated to a different node.")
+        LOGGER.error(
+            f"The VMI on {initial_node.name} has not been migrated to a different node."
+        )
         raise
 
 
@@ -38,7 +40,9 @@ def assert_migration_result_and_cleanup(
         initial_node=initial_node,
     )
     chaos_worker_background_process.join()
-    assert chaos_worker_background_process.exitcode == 0, "Background process execution failed"
+    assert (
+        chaos_worker_background_process.exitcode == 0
+    ), "Background process execution failed"
 
 
 def taint_node_for_migration(initial_node):

@@ -106,8 +106,13 @@ def deprecated_apis_calls(audit_logs):
 
 
 @pytest.mark.polarion("CNV-6679")
-@pytest.mark.order("last")
 def test_deprecated_apis_in_audit_logs(deprecated_apis_calls):
-    LOGGER.info(f"Test deprecated API calls, max version for deprecation check: {DEPRECATED_API_MAX_VERSION}")
+    LOGGER.info(
+        f"Test deprecated API calls, max version for deprecation check: {DEPRECATED_API_MAX_VERSION}"
+    )
     if deprecated_apis_calls:
-        raise DeprecatedAPIError(message=format_printed_deprecations_dict(deprecated_calls=deprecated_apis_calls))
+        raise DeprecatedAPIError(
+            message=format_printed_deprecations_dict(
+                deprecated_calls=deprecated_apis_calls
+            )
+        )

@@ -14,6 +14,7 @@ from ocp_resources.security_context_constraints import SecurityContextConstraint
 from ocp_resources.service import Service
 from ocp_resources.service_account import ServiceAccount
 from ocp_resources.validating_webhook_config import ValidatingWebhookConfiguration
+from ocp_utilities.infra import cluster_resource
 
 import utilities.network
 from tests.network.constants import EXPECTED_CNAO_COMP_NAMES
@@ -87,7 +88,8 @@ def get_all_network_resources(dyn_client, namespace):
     return [
         resource
         for resource in network_resources
-        if resource.kind != ReplicaSet.kind or resource.instance.get("status", {}).get("replicas", 0) > 0
+        if resource.kind != ReplicaSet.kind
+        or resource.instance.get("status", {}).get("replicas", 0) > 0
     ]
 
 
@@ -103,10 +105,14 @@ def filter_resources(resources, network_addons_config, is_post_cnv_upgrade_clust
         try:
             for key in COMP_LABELS:
                 label_key = f"{resource.ApiGroup.APP_KUBERNETES_IO}/{key}"
-                if network_addons_config.labels[label_key] not in resource.labels[label_key]:
+                if (
+                    network_addons_config.labels[label_key]
+                    not in resource.labels[label_key]
+                ):
                     if MANAGED_BY in key:
                         if (
-                            CLUSTER_NETWORK_ADDONS_OPERATOR in resource_name and resource.labels[label_key] == "olm"
+                            CLUSTER_NETWORK_ADDONS_OPERATOR in resource_name
+                            and resource.labels[label_key] == "olm"
                         ) or resource.labels[label_key] == "cnao-operator":
                             continue
 
@@ -117,8 +123,12 @@ def filter_resources(resources, network_addons_config, is_post_cnv_upgrade_clust
     return bad_rcs
 
 
-def verify_cnao_labels(admin_client, namespace, network_addons_config, is_post_cnv_upgrade_cluster):
-    cnao_resources = get_all_network_resources(dyn_client=admin_client, namespace=namespace)
+def verify_cnao_labels(
+    admin_client, namespace, network_addons_config, is_post_cnv_upgrade_cluster
+):
+    cnao_resources = get_all_network_resources(
+        dyn_client=admin_client, namespace=namespace
+    )
     bad_rcs = filter_resources(
         resources=cnao_resources,
         network_addons_config=network_addons_config,
@@ -170,7 +180,7 @@ def net_add_op_br1test_nad(namespace, net_add_op_bridge_device):
 @pytest.fixture(scope="module")
 def net_add_op_bridge_attached_vm(namespace, net_add_op_br1test_nad):
     name = "oper-test-vm"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace.name,
         interfaces=[net_add_op_br1test_nad.name],
         networks={net_add_op_br1test_nad.name: net_add_op_br1test_nad.name},
@@ -194,7 +204,10 @@ def test_component_installed_by_operator(network_addons_config_scope_session):
     components_missing_list = []
 
     for component_name in component_name_in_cr_list:
-        if component_name not in network_addons_config_scope_session.instance.spec.keys():
+        if (
+            component_name
+            not in network_addons_config_scope_session.instance.spec.keys()
+        ):
             components_missing_list.append(component_name)
     assert not components_missing_list, (
         "One or more components are missing from the network operator CR."

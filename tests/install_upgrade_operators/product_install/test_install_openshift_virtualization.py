@@ -33,7 +33,7 @@ pytestmark = [pytest.mark.install]
 @pytest.mark.order(before=CNV_INSTALLATION_TEST)
 def test_cnv_installation_without_hco_cr_alert(
     prometheus,
-    cnv_version_to_install_info,
+    cnv_version_to_install,
     installed_openshift_virtualization,
     alert_dictionary_hco_not_installed,
 ):
@@ -60,13 +60,17 @@ def test_cnv_installation_without_hco_cr_metrics(
 @pytest.mark.install
 @pytest.mark.polarion("CNV-9311")
 @pytest.mark.dependency(name=CNV_INSTALLATION_TEST)
-def test_cnv_installation(admin_client, cnv_version_to_install_info, created_cnv_namespace, created_hco_cr):
-    wait_for_hco_conditions(admin_client=admin_client, hco_namespace=created_cnv_namespace)
+def test_cnv_installation(
+    admin_client, cnv_version_to_install, created_cnv_namespace, created_hco_cr
+):
+    wait_for_hco_conditions(
+        admin_client=admin_client, hco_namespace=created_cnv_namespace
+    )
     current_hco_version = created_hco_cr.instance.status.versions[0]["version"]
-    version_to_install = cnv_version_to_install_info["version"]
-    assert (
-        version_to_install == current_hco_version
-    ), f"Expected hco version: {version_to_install}. Actual version: {current_hco_version}"
+    assert cnv_version_to_install == current_hco_version, (
+        f"Expected hco version: {cnv_version_to_install}. Actual "
+        f"version: {current_hco_version}"
+    )
     wait_for_pods_running(admin_client=admin_client, namespace=created_cnv_namespace)
 
 
@@ -74,11 +78,15 @@ def test_cnv_installation(admin_client, cnv_version_to_install_info, created_cnv
 @pytest.mark.order(after=CNV_INSTALLATION_TEST)
 @pytest.mark.dependency(name=CNV_ALERT_CLEANUP_TEST)
 def test_cnv_installation_alert_cleanup(prometheus):
-    wait_for_firing_alert_clean_up(prometheus=prometheus, alert_name=HCO_NOT_INSTALLED_ALERT)
+    wait_for_firing_alert_clean_up(
+        prometheus=prometheus, alert_name=HCO_NOT_INSTALLED_ALERT
+    )
 
 
 @pytest.mark.polarion("CNV-10528")
-def test_install_hpp(admin_client, schedulable_nodes, installed_hpp, created_cnv_namespace):
+def test_install_hpp(
+    admin_client, schedulable_nodes, installed_hpp, created_cnv_namespace
+):
     validate_hpp_installation(
         admin_client=admin_client,
         schedulable_nodes=schedulable_nodes,

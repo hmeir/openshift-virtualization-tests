@@ -28,7 +28,9 @@ PAGES_TO_SCAN_MAX_LIMIT = 1000
 
 def get_ksm_data_from_node(utility_pods, node, file_name):
     return int(
-        ExecCommandOnPod(utility_pods=utility_pods, node=node).exec(command=f"cat /sys/kernel/mm/ksm/{file_name}")
+        ExecCommandOnPod(utility_pods=utility_pods, node=node).exec(
+            command=f"cat /sys/kernel/mm/ksm/{file_name}"
+        )
     )
 
 
@@ -47,21 +49,27 @@ def wait_for_ksm_state_on_node(utility_pods, node, expected_state):
             if sample == expected_state:
                 return
     except TimeoutExpiredError:
-        LOGGER.error(f"KSM state not correct, the value in {RUN_FILE} file: {sample}, expected: {expected_state}")
+        LOGGER.error(
+            f"KSM state not correct, the value in {RUN_FILE} file: {sample}, expected: {expected_state}"
+        )
         raise
 
 
 def assert_label_on_node(node_metadata, expected_value):
     LOGGER.info("Checking labels on the node")
     assert (
-        node_metadata.labels.get(f"{Resource.ApiGroup.KUBEVIRT_IO}/{KSM_ENABLED}") == expected_value
+        node_metadata.labels.get(f"{Resource.ApiGroup.KUBEVIRT_IO}/{KSM_ENABLED}")
+        == expected_value
     ), f"Label {KSM_ENABLED} was not updated, expected: {expected_value}"
 
 
 def assert_annotation_on_node(node_metadata, expected_value):
     LOGGER.info("Checking annotations on the node")
     assert (
-        node_metadata.annotations.get(f"{Resource.ApiGroup.KUBEVIRT_IO}/{KSM_HANDLER_MANAGED}") == expected_value
+        node_metadata.annotations.get(
+            f"{Resource.ApiGroup.KUBEVIRT_IO}/{KSM_HANDLER_MANAGED}"
+        )
+        == expected_value
     ), f"Annotation {KSM_HANDLER_MANAGED} was not updated, expected: {expected_value}"
 
 
@@ -83,7 +91,9 @@ def wait_for_pages_to_scan_value_to_grow(utility_pods, node, initial_value):
                 LOGGER.warning(f"{PAGES_TO_SCAN_FILE} file reached the limit: {sample}")
                 return
     except TimeoutExpiredError:
-        LOGGER.error(f"The value in {PAGES_TO_SCAN_FILE} file does not grow, current value: {sample}")
+        LOGGER.error(
+            f"The value in {PAGES_TO_SCAN_FILE} file does not grow, current value: {sample}"
+        )
         raise
 
 
@@ -92,7 +102,13 @@ def ksm_enabled_in_hco(hyperconverged_resource_scope_class):
     with ResourceEditorValidateHCOReconcile(
         patches={
             hyperconverged_resource_scope_class: {
-                "spec": {"ksmConfiguration": {"nodeLabelSelector": {"matchLabels": KERNEL_SAMEPAGE_MERGING_TEST_LABEL}}}
+                "spec": {
+                    "ksmConfiguration": {
+                        "nodeLabelSelector": {
+                            "matchLabels": KERNEL_SAMEPAGE_MERGING_TEST_LABEL
+                        }
+                    }
+                }
             }
         },
         list_resource_reconcile=[KubeVirt],
@@ -103,18 +119,26 @@ def ksm_enabled_in_hco(hyperconverged_resource_scope_class):
 
 @pytest.fixture(scope="class")
 def ksm_label_added_to_worker1(worker_node1):
-    yield from label_nodes(nodes=[worker_node1], labels=KERNEL_SAMEPAGE_MERGING_TEST_LABEL)
+    yield from label_nodes(
+        nodes=[worker_node1], labels=KERNEL_SAMEPAGE_MERGING_TEST_LABEL
+    )
 
 
 @pytest.fixture()
 def ksm_label_added_to_worker2(worker_node2):
     # Add label to the second worker for successful migration
-    yield from label_nodes(nodes=[worker_node2], labels=KERNEL_SAMEPAGE_MERGING_TEST_LABEL)
+    yield from label_nodes(
+        nodes=[worker_node2], labels=KERNEL_SAMEPAGE_MERGING_TEST_LABEL
+    )
 
 
 @pytest.fixture()
 def ksm_label_removed_from_worker1(worker_node1):
-    with ResourceEditor(patches={worker_node1: {"metadata": {"labels": {KERNEL_SAMEPAGE_MERGING_TEST: None}}}}):
+    with ResourceEditor(
+        patches={
+            worker_node1: {"metadata": {"labels": {KERNEL_SAMEPAGE_MERGING_TEST: None}}}
+        }
+    ):
         yield
 
 
@@ -124,7 +148,11 @@ def ksm_override_annotation_added_to_worker1(worker_node1):
     with ResourceEditor(
         patches={
             worker_node1: {
-                "metadata": {"annotations": {f"{worker_node1.ApiGroup.KUBEVIRT_IO}/ksm-free-percent-override": "1.0"}}
+                "metadata": {
+                    "annotations": {
+                        f"{worker_node1.ApiGroup.KUBEVIRT_IO}/ksm-free-percent-override": "1.0"
+                    }
+                }
             }
         }
     ):
@@ -134,13 +162,17 @@ def ksm_override_annotation_added_to_worker1(worker_node1):
 @pytest.fixture()
 def ksm_activated_on_node(worker_node1, workers_utility_pods):
     LOGGER.info("Wait when KSM activated on the node")
-    wait_for_ksm_state_on_node(node=worker_node1, utility_pods=workers_utility_pods, expected_state=1)
+    wait_for_ksm_state_on_node(
+        node=worker_node1, utility_pods=workers_utility_pods, expected_state=1
+    )
 
 
 @pytest.fixture()
 def ksm_deactivated_on_node(worker_node1, workers_utility_pods):
     LOGGER.info("Wait when KSM deactivated on the node")
-    wait_for_ksm_state_on_node(node=worker_node1, utility_pods=workers_utility_pods, expected_state=0)
+    wait_for_ksm_state_on_node(
+        node=worker_node1, utility_pods=workers_utility_pods, expected_state=0
+    )
 
 
 @pytest.fixture(scope="class")
@@ -177,14 +209,18 @@ def pages_to_scan_initial_value(worker_node1, workers_utility_pods):
 class TestKernelSamepageMerging:
     @pytest.mark.polarion("CNV-10522")
     @pytest.mark.dependency(name="test_ksm_activated_when_node_under_pressure")
-    def test_ksm_activated_when_node_under_pressure(self, worker_node1, ksm_activated_on_node):
+    def test_ksm_activated_when_node_under_pressure(
+        self, worker_node1, ksm_activated_on_node
+    ):
         node_metadata = worker_node1.instance.metadata
         assert_label_on_node(node_metadata=node_metadata, expected_value="true")
         assert_annotation_on_node(node_metadata=node_metadata, expected_value="true")
 
     @pytest.mark.polarion("CNV-10732")
     @pytest.mark.dependency(depends=["test_ksm_activated_when_node_under_pressure"])
-    def test_pages_to_scan_grows_when_ksm_active(self, worker_node1, workers_utility_pods, pages_to_scan_initial_value):
+    def test_pages_to_scan_grows_when_ksm_active(
+        self, worker_node1, workers_utility_pods, pages_to_scan_initial_value
+    ):
         wait_for_pages_to_scan_value_to_grow(
             node=worker_node1,
             utility_pods=workers_utility_pods,
@@ -197,7 +233,7 @@ class TestKernelSamepageMerging:
         self,
         skip_when_one_node,
         skip_if_no_common_cpu,
-        skip_access_mode_rwo_scope_function,
+        skip_rwo_default_access_mode,
         ksm_label_added_to_worker2,
         vms_for_ksm_test,
     ):

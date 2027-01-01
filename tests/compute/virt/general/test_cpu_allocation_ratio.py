@@ -1,6 +1,7 @@
 import pytest
 from ocp_resources.kubevirt import KubeVirt
 from ocp_resources.limit_range import LimitRange
+from ocp_utilities.infra import cluster_resource
 
 from utilities.hco import ResourceEditorValidateHCOReconcile
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
@@ -14,14 +15,20 @@ VMI_CPU_ALLOCATION_RATIO = 20
 def assert_pod_cpu_request_value(vmi_cpu_allocation_from_kubevirt, vm):
     cpu = vm.vmi.instance.spec.domain.cpu
     number_of_vcpus = cpu.cores * cpu.sockets * cpu.threads
-    actual_pod_cpu_request = vm.vmi.virt_launcher_pod.instance.spec.containers[0].resources.requests.cpu
-    expected_pod_cpu_request = int(number_of_vcpus * 1000 / vmi_cpu_allocation_from_kubevirt)
+    actual_pod_cpu_request = vm.vmi.virt_launcher_pod.instance.spec.containers[
+        0
+    ].resources.requests.cpu
+    expected_pod_cpu_request = int(
+        number_of_vcpus * 1000 / vmi_cpu_allocation_from_kubevirt
+    )
     assert (
         actual_pod_cpu_request == f"{expected_pod_cpu_request}m"
     ), f"expected_pod_cpu_request:{expected_pod_cpu_request} != actual_pod_cpu_request:{actual_pod_cpu_request}"
 
 
-def assert_vmi_cpu_allocation_ratio(vmi_cpu_allocation_from_kubevirt, cpu_allocation_ratio_from_hco):
+def assert_vmi_cpu_allocation_ratio(
+    vmi_cpu_allocation_from_kubevirt, cpu_allocation_ratio_from_hco
+):
     assert (
         VMI_CPU_ALLOCATION_RATIO == cpu_allocation_ratio_from_hco
     ), f"cpuAllocationRatio:{VMI_CPU_ALLOCATION_RATIO}!=cpuAllocationSetInHco{cpu_allocation_ratio_from_hco}"
@@ -39,9 +46,9 @@ def vmi_cpu_allocation_from_kubevirt(kubevirt_config):
 def vmi_cpu_allocation_ratio_from_hco_post_update(
     hyperconverged_resource_scope_function,
 ):
-    return hyperconverged_resource_scope_function.instance.to_dict()["spec"]["resourceRequirements"][
-        "vmiCPUAllocationRatio"
-    ]
+    return hyperconverged_resource_scope_function.instance.to_dict()["spec"][
+        "resourceRequirements"
+    ]["vmiCPUAllocationRatio"]
 
 
 @pytest.fixture()
@@ -51,7 +58,11 @@ def hco_cr_with_vmi_cpu_allocation_ratio(
     with ResourceEditorValidateHCOReconcile(
         patches={
             hyperconverged_resource_scope_function: {
-                "spec": {"resourceRequirements": {"vmiCPUAllocationRatio": VMI_CPU_ALLOCATION_RATIO}}
+                "spec": {
+                    "resourceRequirements": {
+                        "vmiCPUAllocationRatio": VMI_CPU_ALLOCATION_RATIO
+                    }
+                }
             }
         },
         list_resource_reconcile=[KubeVirt],
@@ -65,7 +76,7 @@ def vm_for_test_cpu_allocation_ratio(
     namespace,
 ):
     name = "vm-for-cpu-allocation-ratio-test"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
         cpu_cores=CPU_CORES,
@@ -79,7 +90,7 @@ def vm_for_test_cpu_allocation_ratio(
 
 @pytest.fixture()
 def limit_range_for_cpu_allocation_test(namespace):
-    with LimitRange(
+    with cluster_resource(LimitRange)(
         name="limit-range-for-cpu-allocation-test",
         namespace=namespace.name,
         limits=[

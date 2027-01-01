@@ -26,10 +26,6 @@ class MissingEnvironmentVariableError(Exception):
     pass
 
 
-class JiraServiceAccountError(Exception):
-    pass
-
-
 # code from https://stackoverflow.com/questions/19924104/python-multiprocessing-handling-child-errors-in-parent
 class ProcessWithException(Process):
     def __init__(self, *args, **kwargs):
@@ -50,26 +46,6 @@ class ProcessWithException(Process):
         if self._pconn.poll():
             self._exception = self._pconn.recv()
         return self._exception
-
-
-class ClusterSanityError(Exception):
-    def __init__(self, err_str):
-        self.err_str = err_str
-
-    def __str__(self):
-        return self.err_str
-
-
-class OsDictNotFoundError(Exception):
-    pass
-
-
-class StorageSanityError(Exception):
-    def __init__(self, err_str):
-        self.err_str = err_str
-
-    def __str__(self):
-        return self.err_str
 
 
 class UrlNotFoundError(Exception):

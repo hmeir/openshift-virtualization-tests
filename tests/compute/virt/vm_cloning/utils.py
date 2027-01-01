@@ -28,7 +28,11 @@ def check_if_files_present_after_cloning(vm):
 
 def assert_target_vm_has_new_pvc_disks(source_vm, target_vm):
     def _get_data_volumes_list(vm):
-        return [volume["dataVolume"]["name"] for volume in vm.vmi.instance.spec.volumes if "dataVolume" in dict(volume)]
+        return [
+            volume["dataVolume"]["name"]
+            for volume in vm.vmi.instance.spec.volumes
+            if "dataVolume" in dict(volume)
+        ]
 
     LOGGER.info("Checking that the target VM created new DataVolumes")
     source_vm_volumes_list = _get_data_volumes_list(vm=source_vm)

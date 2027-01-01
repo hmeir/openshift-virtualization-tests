@@ -9,7 +9,7 @@ from tests.compute.ssp.high_performance_vm.utils import (
     get_vm_cpu_list,
 )
 from utilities.constants import SRIOV
-from utilities.infra import ExecCommandOnPod
+from utilities.infra import ExecCommandOnPod, cluster_resource
 from utilities.network import sriov_network_dict
 from utilities.virt import VirtualMachineForTests, fedora_vm_body
 
@@ -47,7 +47,7 @@ def check_numa_config_on_node(cmd, schedulable_nodes, utility_pods):
 
 @pytest.fixture(scope="module")
 def sriov_net(sriov_node_policy, namespace):
-    with SriovNetwork(
+    with cluster_resource(SriovNetwork)(
         name="numa-sriov-test-net",
         namespace=sriov_node_policy.namespace,
         resource_name=sriov_node_policy.resource_name,
@@ -59,7 +59,7 @@ def sriov_net(sriov_node_policy, namespace):
 @pytest.fixture()
 def vm_numa(namespace, unprivileged_client):
     name = "vm-numa"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
         cpu_cores=8,
@@ -77,7 +77,7 @@ def vm_numa(namespace, unprivileged_client):
 def vm_numa_sriov(namespace, unprivileged_client, sriov_net):
     name = "vm-numa-sriov"
     networks = sriov_network_dict(namespace=namespace, network=sriov_net)
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
         cpu_cores=8,
@@ -118,4 +118,6 @@ def test_numa_with_sriov(
     vm_numa_sriov,
     workers_utility_pods,
 ):
-    assert_cpus_and_sriov_on_same_node(vm=vm_numa_sriov, utility_pods=workers_utility_pods)
+    assert_cpus_and_sriov_on_same_node(
+        vm=vm_numa_sriov, utility_pods=workers_utility_pods
+    )

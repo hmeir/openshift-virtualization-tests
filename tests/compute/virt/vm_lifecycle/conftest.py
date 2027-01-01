@@ -2,6 +2,7 @@ from contextlib import contextmanager
 
 import pytest
 from ocp_resources.virtual_machine import VirtualMachine
+from ocp_utilities.infra import cluster_resource
 
 from utilities.constants import Images
 from utilities.storage import data_volume_template_with_source_ref_dict
@@ -14,7 +15,7 @@ default_run_strategy = VirtualMachine.RunStrategy.MANUAL
 def container_disk_vm(namespace, unprivileged_client, data_source=None):
     """lifecycle_vm is used to call this fixture and data_volume_vm; data_source is not needed in this use cases"""
     name = "fedora-vm-lifecycle"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
         client=unprivileged_client,
@@ -26,13 +27,15 @@ def container_disk_vm(namespace, unprivileged_client, data_source=None):
 
 @contextmanager
 def data_volume_vm(unprivileged_client, namespace, data_source):
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name="rhel-vm-lifecycle",
         namespace=namespace.name,
         client=unprivileged_client,
         memory_requests=Images.Rhel.DEFAULT_MEMORY_SIZE,
         run_strategy=default_run_strategy,
-        data_volume_template=data_volume_template_with_source_ref_dict(data_source=data_source),
+        data_volume_template=data_volume_template_with_source_ref_dict(
+            data_source=data_source
+        ),
     ) as vm:
         yield vm
 

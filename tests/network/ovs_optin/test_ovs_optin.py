@@ -30,7 +30,11 @@ def hyperconverged_ovs_annotations_disabled(
     hyperconverged_ovs_annotations_enabled_scope_session,
 ):
     with ResourceEditorValidateHCOReconcile(
-        patches={hyperconverged_resource_scope_function: {"metadata": {"annotations": {DEPLOY_OVS: "false"}}}},
+        patches={
+            hyperconverged_resource_scope_function: {
+                "metadata": {"annotations": {DEPLOY_OVS: "false"}}
+            }
+        },
         list_resource_reconcile=[NetworkAddonsConfig],
     ):
         yield
@@ -42,7 +46,11 @@ def hyperconverged_ovs_annotations_removed(
     hyperconverged_ovs_annotations_enabled_scope_session,
 ):
     with ResourceEditorValidateHCOReconcile(
-        patches={hyperconverged_resource_scope_function: {"metadata": {"annotations": {DEPLOY_OVS: None}}}},
+        patches={
+            hyperconverged_resource_scope_function: {
+                "metadata": {"annotations": {DEPLOY_OVS: None}}
+            }
+        },
         list_resource_reconcile=[NetworkAddonsConfig],
     ):
         yield

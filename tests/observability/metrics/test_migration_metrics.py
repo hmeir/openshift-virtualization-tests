@@ -4,6 +4,7 @@ from ocp_resources.virtual_machine_instance import VirtualMachineInstance
 from ocp_resources.virtual_machine_instance_migration import (
     VirtualMachineInstanceMigration,
 )
+from ocp_utilities.infra import cluster_resource
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from utilities.constants import MIGRATION_POLICY_VM_LABEL, TIMEOUT_2MIN, TIMEOUT_3MIN
@@ -16,7 +17,10 @@ def get_metric_value(prometheus, metric):
     metrics = prometheus.query(query=metric)
     metrics_result = metrics["data"].get("result", [])
     if metrics_result:
-        return sum(int(metric_metrics_result["value"][1]) for metric_metrics_result in metrics_result)
+        return sum(
+            int(metric_metrics_result["value"][1])
+            for metric_metrics_result in metrics_result
+        )
     return 0
 
 
@@ -38,7 +42,9 @@ def metric_value_sampler(prometheus, metric, expected_value):
             current_check = 0
 
 
-def assert_metrics_values(prometheus, migration_metrics_dict, initial_values, metric_to_check):
+def assert_metrics_values(
+    prometheus, migration_metrics_dict, initial_values, metric_to_check
+):
     """
     Check all migration metrics do not change from initial values,
     except for specified metric which must increase by 1.
@@ -54,10 +60,14 @@ def assert_metrics_values(prometheus, migration_metrics_dict, initial_values, me
     failed_metrics = {}
     migration_metrics = []
     for metric in migration_metrics_dict.values():
-        migration_metrics.append(metric) if metric != metric_to_check else migration_metrics.insert(0, metric)
+        migration_metrics.append(
+            metric
+        ) if metric != metric_to_check else migration_metrics.insert(0, metric)
     for metric in migration_metrics:
         initial_value = initial_values[metric]
-        expected_value = initial_value + 1 if metric == metric_to_check else initial_value
+        expected_value = (
+            initial_value + 1 if metric == metric_to_check else initial_value
+        )
         try:
             metric_value_sampler(
                 prometheus=prometheus,
@@ -69,7 +79,9 @@ def assert_metrics_values(prometheus, migration_metrics_dict, initial_values, me
                 "actual": get_metric_value(prometheus=prometheus, metric=metric),
                 "expected": expected_value,
             }
-    assert not failed_metrics, f"Metrices that failed to match expected value {failed_metrics}"
+    assert (
+        not failed_metrics
+    ), f"Metrices that failed to match expected value {failed_metrics}"
 
 
 @pytest.fixture(scope="class")
@@ -95,7 +107,7 @@ def initial_migration_metrics_values(prometheus, migration_metrics_dict):
 @pytest.fixture(scope="class")
 def vm_for_migration_metrics_test(namespace):
     name = "vm-for-migration-metrics-test"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
         body=fedora_vm_body(name=name),
@@ -107,7 +119,7 @@ def vm_for_migration_metrics_test(namespace):
 
 @pytest.fixture()
 def vm_migration_metrics_vmim(vm_for_migration_metrics_test):
-    with VirtualMachineInstanceMigration(
+    with cluster_resource(VirtualMachineInstanceMigration)(
         name="vm-migration-metrics-vmim",
         namespace=vm_for_migration_metrics_test.namespace,
         vmi=vm_for_migration_metrics_test.vmi,
@@ -118,7 +130,9 @@ def vm_migration_metrics_vmim(vm_for_migration_metrics_test):
 
 @pytest.fixture()
 def migration_succeeded(vm_migration_metrics_vmim):
-    vm_migration_metrics_vmim.wait_for_status(status=vm_migration_metrics_vmim.Status.SUCCEEDED, timeout=TIMEOUT_3MIN)
+    vm_migration_metrics_vmim.wait_for_status(
+        status=vm_migration_metrics_vmim.Status.SUCCEEDED, timeout=TIMEOUT_3MIN
+    )
 
 
 class TestMigrationMetrics:

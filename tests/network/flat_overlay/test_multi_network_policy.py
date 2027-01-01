@@ -1,6 +1,9 @@
 import pytest
 
-from tests.network.flat_overlay.constants import CONNECTION_REQUESTS, HTTP_SUCCESS_RESPONSE_STR
+from tests.network.flat_overlay.constants import (
+    CONNECTION_REQUESTS,
+    HTTP_SUCCESS_RESPONSE_STR,
+)
 from tests.network.flat_overlay.utils import get_vm_connection_reply
 from tests.network.utils import assert_no_ping
 from utilities.network import assert_ping_successful
@@ -49,6 +52,10 @@ def test_multi_network_policy_is_effective_post_migration(
     migrated_vmc_flat_overlay,
 ):
     assert (
-        get_vm_connection_reply(source_vm=vmd_flat_overlay, dst_ip=vmc_flat_overlay_ip_address, port=flat_l2_port)
+        get_vm_connection_reply(
+            source_vm=vmd_flat_overlay,
+            dst_ip=vmc_flat_overlay_ip_address,
+            port=flat_l2_port,
+        )
         == f"{HTTP_SUCCESS_RESPONSE_STR}-{CONNECTION_REQUESTS}"
     )

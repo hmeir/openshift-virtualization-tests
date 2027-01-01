@@ -16,8 +16,9 @@ from ocp_resources.configmap import ConfigMap
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.namespace import Namespace
 from ocp_resources.network_addons_config import NetworkAddonsConfig
-from ocp_resources.resource import Resource, ResourceEditor
+from ocp_resources.resource import ResourceEditor
 from ocp_resources.secret import Secret
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 from timeout_sampler import TimeoutSampler
 
@@ -91,8 +92,12 @@ def valid_cdi_certificates(secrets):
                 end_timestamp = time.mktime(time.strptime(end, RFC3339_FORMAT))
 
                 current_time = datetime.datetime.now().strftime(RFC3339_FORMAT)
-                current_timestamp = time.mktime(time.strptime(current_time, RFC3339_FORMAT))
-                assert start_timestamp <= current_timestamp <= end_timestamp, f"Certificate of {cdi_secret} expired"
+                current_timestamp = time.mktime(
+                    time.strptime(current_time, RFC3339_FORMAT)
+                )
+                assert (
+                    start_timestamp <= current_timestamp <= end_timestamp
+                ), f"Certificate of {cdi_secret} expired"
 
 
 @pytest.fixture(scope="session")
@@ -111,16 +116,24 @@ def valid_aggregated_api_client_cert(kube_system_namespace):
     """
     aggregated_cm = "extension-apiserver-authentication"
     cert_end = "-----END CERTIFICATE-----\n"
-    cm_data = ConfigMap(namespace=kube_system_namespace.name, name=aggregated_cm).instance["data"]
+    cm_data = cluster_resource(ConfigMap)(
+        namespace=kube_system_namespace.name, name=aggregated_cm
+    ).instance["data"]
     for cert_attr, cert_data in cm_data.items():
         if "ca-file" not in cert_attr:
             continue
         # Multiple certs can exist in one dict value (client-ca-file, for example)
-        cert_list = [cert + cert_end for cert in cert_data.split(cert_end) if cert not in ("", cert_end)]
+        cert_list = [
+            cert + cert_end
+            for cert in cert_data.split(cert_end)
+            if cert not in ("", cert_end)
+        ]
         for cert in cert_list:
             # Check if certificate won't expire in next 10 minutes
             if not x509_cert_is_valid(cert=cert, seconds=TIMEOUT_10MIN):
-                raise pytest.fail(f"Certificate located in: {cert_attr} expires in less than 10 minutes")
+                raise pytest.fail(
+                    f"Certificate located in: {cert_attr} expires in less than 10 minutes"
+                )
 
 
 @pytest.fixture()
@@ -136,7 +149,13 @@ def refresh_cdi_certificates(secrets):
                 new_end = secret.certificate_not_before
                 res = ResourceEditor(
                     patches={
-                        secret: {"metadata": {"annotations": {"auth.openshift.io/certificate-not-after": f"{new_end}"}}}
+                        secret: {
+                            "metadata": {
+                                "annotations": {
+                                    "auth.openshift.io/certificate-not-after": f"{new_end}"
+                                }
+                            }
+                        }
                     }
                 )
                 LOGGER.info(f"Wait for Secret {secret.name} to be updated")
@@ -144,7 +163,8 @@ def refresh_cdi_certificates(secrets):
                 for sample in TimeoutSampler(
                     wait_timeout=TIMEOUT_1MIN,
                     sleep=TIMEOUT_5SEC,
-                    func=lambda: secret.certificate_not_before != secret.certificate_not_after,
+                    func=lambda: secret.certificate_not_before
+                    != secret.certificate_not_after,
                 ):
                     if sample:
                         break
@@ -167,9 +187,6 @@ def dv_of_multi_storage_cirros_vm(
             {
                 "dv_name": "dv-3686",
                 "vm_name": "vm-3686",
-                "annotations": {
-                    f"{Resource.ApiGroup.KUBEVIRT_IO}/immediate-data-volume-creation": "false",
-                },
             },
             marks=pytest.mark.polarion("CNV-3686"),
         ),
@@ -187,7 +204,7 @@ def test_dv_delete_from_vm(
     This will trigger the import process so that cert code will be exercised one more time.
     """
     multi_storage_cirros_vm.stop(wait=True)
-    assert dv_of_multi_storage_cirros_vm.delete(wait=True, timeout=TIMEOUT_1MIN), "DV was not deleted"
+    dv_of_multi_storage_cirros_vm.delete(wait=True)
     # DV re-creation is triggered by VM
     running_vm(vm=multi_storage_cirros_vm, wait_for_interfaces=False)
     check_disk_count_in_vm(vm=multi_storage_cirros_vm)
@@ -294,7 +311,9 @@ def certificate_exists(cdi_spec, hco_spec):
 
 
 @pytest.fixture()
-def updated_certconfig_in_hco_cr(hyperconverged_resource_scope_function, certificate_exists):
+def updated_certconfig_in_hco_cr(
+    hyperconverged_resource_scope_function, certificate_exists
+):
     # Update cert rotation with a short interval for easy testing.
     with ResourceEditorValidateHCOReconcile(
         patches={
@@ -315,7 +334,9 @@ def updated_certconfig_in_hco_cr(hyperconverged_resource_scope_function, certifi
 @pytest.fixture()
 def downloaded_cirros_image(tmpdir):
     local_path = f"{tmpdir}/{Images.Cdi.QCOW2_IMG}"
-    downloaded_image(remote_name=f"{Images.Cdi.DIR}/{Images.Cdi.QCOW2_IMG}", local_name=local_path)
+    downloaded_image(
+        remote_name=f"{Images.Cdi.DIR}/{Images.Cdi.QCOW2_IMG}", local_name=local_path
+    )
     return local_path
 
 

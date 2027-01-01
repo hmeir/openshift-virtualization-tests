@@ -41,7 +41,9 @@ LOGGER = logging.getLogger(__name__)
 
 
 def get_common_template_updated_dict(common_template, updated_dict, delete_spec=True):
-    copy_common_template = benedict(copy.deepcopy(common_template), keypath_separator=KEY_PATH_SEPARATOR)
+    copy_common_template = benedict(
+        copy.deepcopy(common_template), keypath_separator=KEY_PATH_SEPARATOR
+    )
     del copy_common_template["status"]
     if delete_spec:
         del copy_common_template["spec"]
@@ -98,11 +100,15 @@ def updated_common_template(
                 delete_spec=request.param.get("delete_spec", False),
             )
         )
-    LOGGER.info(f"Common templates {updated_templates}, updating to: {updated_common_template}")
+    LOGGER.info(
+        f"Common templates {updated_templates}, updating to: {updated_common_template}"
+    )
     with ResourceEditorValidateHCOReconcile(
         patches={
             hyperconverged_resource_scope_function: {
-                "spec": {SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME: updated_common_template_dict_list}
+                "spec": {
+                    SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME: updated_common_template_dict_list
+                }
             }
         },
         list_resource_reconcile=[CDI, SSP],
@@ -110,8 +116,12 @@ def updated_common_template(
     ):
         yield updated_templates
 
-    modified_common_templates = get_modifed_common_template_names(hyperconverged=hyperconverged_resource_scope_function)
-    assert not modified_common_templates, f"Following templates were not reverted back: {modified_common_templates}"
+    modified_common_templates = get_modifed_common_template_names(
+        hyperconverged=hyperconverged_resource_scope_function
+    )
+    assert (
+        not modified_common_templates
+    ), f"Following templates were not reverted back: {modified_common_templates}"
 
 
 class TestModifyCommonTemplateSpec:
@@ -128,13 +138,17 @@ class TestModifyCommonTemplateSpec:
         ],
         indirect=["updated_common_template"],
     )
-    def test_modified_common_template(self, updated_common_template, hyperconverged_status_templates_scope_function):
+    def test_modified_common_template(
+        self, updated_common_template, hyperconverged_status_templates_scope_function
+    ):
         template_name = updated_common_template[0]["metadata"]["name"]
         hco_template = get_template_dict_by_name(
             template_name=template_name,
             templates=hyperconverged_status_templates_scope_function,
         )
-        assert hco_template["status"].get(
+        assert hco_template[
+            "status"
+        ].get(
             "modified"
         ), f"Common template {template_name}, did not get marked as modified: {hco_template}"
 
@@ -186,7 +200,9 @@ class TestModifyCommonTemplateSpec:
                 expected_dict=expected_value,
             )
             if hco_error:
-                errors.append(f"Mismatch for template in hco.status: {template_name}: {''.join(hco_error)}.\n")
+                errors.append(
+                    f"Mismatch for template in hco.status: {template_name}: {''.join(hco_error)}.\n"
+                )
             ssp_error = validate_template_change(
                 template_dict=benedict(
                     get_template_dict_by_name(
@@ -198,7 +214,9 @@ class TestModifyCommonTemplateSpec:
                 expected_dict=expected_value,
             )
             if ssp_error:
-                errors.append(f"Mismatch for template in ssp.spec: {template_name}: {''.join(ssp_error)}.\n")
+                errors.append(
+                    f"Mismatch for template in ssp.spec: {template_name}: {''.join(ssp_error)}.\n"
+                )
 
             data_import_cron_error = validate_template_change(
                 template_dict=benedict(
@@ -225,7 +243,9 @@ class TestCommonTemplatesEnableDisable:
                 {"num_templates": 1, "update_dict": COMMON_TEMPLATE_DISABLE},
                 marks=(
                     pytest.mark.polarion("CNV-8735"),
-                    pytest.mark.dependency(name="test_one_common_template_config_disable"),
+                    pytest.mark.dependency(
+                        name="test_one_common_template_config_disable"
+                    ),
                 ),
             ),
             pytest.param(
@@ -236,14 +256,18 @@ class TestCommonTemplatesEnableDisable:
                 },
                 marks=(
                     pytest.mark.polarion("CNV-8732"),
-                    pytest.mark.dependency(name="test_one_common_template_config_disable_no_spec"),
+                    pytest.mark.dependency(
+                        name="test_one_common_template_config_disable_no_spec"
+                    ),
                 ),
             ),
             pytest.param(
                 {"num_templates": 3, "update_dict": COMMON_TEMPLATE_DISABLE},
                 marks=(
                     pytest.mark.polarion("CNV-8710"),
-                    pytest.mark.dependency(name="test_multiple_common_templates_config_disable"),
+                    pytest.mark.dependency(
+                        name="test_multiple_common_templates_config_disable"
+                    ),
                 ),
             ),
         ],
@@ -280,7 +304,10 @@ class TestCommonTemplatesEnableDisable:
                 )
 
             with pytest.raises(ResourceNotFoundError):
-                get_data_import_cron_by_name(cron_name=template_name, namespace=golden_images_namespace.name)
-        assert (
-            not errors
-        ), f"Enabling/Disabling common templates via HCO failed with following reasons: {' '.join(errors)}"
+                get_data_import_cron_by_name(
+                    cron_name=template_name, namespace=golden_images_namespace.name
+                )
+        assert not errors, (
+            "Enabling/Disabling common templates via HCO failed with following "
+            f"reasons: {' '.join(errors)}"
+        )

@@ -100,10 +100,16 @@ class TestL2LinuxBridge:
         Test custom type field in ethernet header.
         """
         num_of_packets = 10
-        dst_ip = get_vmi_ip_v4_by_name(vm=l2_bridge_running_vm_b, name=custom_eth_type_llpd_nad.name)
+        dst_ip = get_vmi_ip_v4_by_name(
+            vm=l2_bridge_running_vm_b, name=custom_eth_type_llpd_nad.name
+        )
         out = run_ssh_commands(
             host=configured_l2_bridge_vm_a.ssh_exec,
-            commands=[shlex.split(f"nping -e eth2 --ether-type {CUSTOM_ETH_PROTOCOL} {dst_ip} -c {num_of_packets} &")],
+            commands=[
+                shlex.split(
+                    f"nping -e eth2 --ether-type {CUSTOM_ETH_PROTOCOL} {dst_ip} -c {num_of_packets} &"
+                )
+            ],
         )[0]
         assert f"Successful connections: {num_of_packets}" in out
 

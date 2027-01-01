@@ -11,7 +11,9 @@ def assert_linux_label_was_added_in_nodes(nodes):
         ]
         if not node_os_label:
             no_os_labels_nodes.append(node.name)
-    assert not no_os_labels_nodes, f"Following Nodes {no_os_labels_nodes} does not have Linux label."
+    assert (
+        not no_os_labels_nodes
+    ), f"Following Nodes {no_os_labels_nodes} does not have Linux label."
 
 
 @pytest.mark.gating

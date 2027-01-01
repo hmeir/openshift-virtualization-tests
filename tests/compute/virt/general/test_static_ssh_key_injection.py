@@ -7,10 +7,15 @@ import os
 import pytest
 from ocp_resources.resource import ResourceEditor
 from ocp_resources.secret import Secret
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 
 from tests.os_params import RHEL_LATEST, RHEL_LATEST_OS
-from utilities.constants import CLOUD_INIT_NO_CLOUD, CNV_VM_SSH_KEY_PATH, OS_FLAVOR_RHEL
+from utilities.constants import (
+    CLOUND_INIT_CONFIG_DRIVE,
+    CNV_VM_SSH_KEY_PATH,
+    OS_FLAVOR_RHEL,
+)
 from utilities.infra import authorized_key, base64_encode_str
 from utilities.virt import VirtualMachineForTests, running_vm
 
@@ -19,11 +24,13 @@ NAME = "static-access-creds-injection"
 
 @pytest.fixture(scope="class")
 def ssh_secret(namespace):
-    with Secret(
+    with cluster_resource(Secret)(
         name=f"{NAME}-secret",
         namespace=namespace.name,
         data_dict={
-            "id_rsa.pub": base64_encode_str(text=authorized_key(private_key_path=os.environ[CNV_VM_SSH_KEY_PATH]))
+            "id_rsa.pub": base64_encode_str(
+                text=authorized_key(private_key_path=os.environ[CNV_VM_SSH_KEY_PATH])
+            )
         },
     ) as secret:
         yield secret
@@ -37,7 +44,7 @@ def vm_with_ssh_secret(
     data_volume_scope_class,
 ):
     """VM with Static Access Credentials Injection"""
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=NAME,
         namespace=namespace.name,
         client=unprivileged_client,
@@ -47,7 +54,7 @@ def vm_with_ssh_secret(
         cloud_init_data={
             "userData": "",
         },
-        cloud_init_type=CLOUD_INIT_NO_CLOUD,
+        cloud_init_type=CLOUND_INIT_CONFIG_DRIVE,
         ssh_secret=ssh_secret,
     ) as vm:
         yield vm
@@ -78,10 +85,18 @@ class TestVMWithStaticKeyInjection:
         running_vm(vm=vm_with_ssh_secret)
 
     @pytest.mark.polarion("CNV-6061")
-    def test_ssh_access_is_successful_with_updated_secret(self, ssh_secret, vm_with_ssh_secret):
+    def test_ssh_access_is_successful_with_updated_secret(
+        self, ssh_secret, vm_with_ssh_secret
+    ):
         with ResourceEditor(
             patches={
-                ssh_secret: {"data": {"id_rsa.pub": base64_encode_str(text="ssh-rsa junk-pub-key root@exec1.rdocloud")}}
+                ssh_secret: {
+                    "data": {
+                        "id_rsa.pub": base64_encode_str(
+                            text="ssh-rsa junk-pub-key root@exec1.rdocloud"
+                        )
+                    }
+                }
             }
         ):
             vm_with_ssh_secret.ssh_exec.executor().is_connective()

@@ -73,11 +73,17 @@ class TestCreateHCOWithNodePlacement:
         propagated to SSP CR and then cascade to deployment 'virt-template-validator'.
         """
 
-        assert ssp_cr_spec[TEMPLATE_VALIDATOR]["placement"] == NODE_PLACEMENT_INFRA["nodePlacement"]
+        assert (
+            ssp_cr_spec[TEMPLATE_VALIDATOR]["placement"]
+            == NODE_PLACEMENT_INFRA["nodePlacement"]
+        )
 
         # Verify that node placement configuration has been correctly
         # propagated to 'virt-template-validator' deployment
-        assert virt_template_validator_spec_nodeselector == NODE_PLACEMENT_INFRA["nodePlacement"]["nodeSelector"]
+        assert (
+            virt_template_validator_spec_nodeselector
+            == NODE_PLACEMENT_INFRA["nodePlacement"]["nodeSelector"]
+        )
 
     @pytest.mark.polarion("CNV-5382")
     @pytest.mark.dependency(depends=["test_hco_cr_with_node_placement"])
@@ -94,32 +100,42 @@ class TestCreateHCOWithNodePlacement:
         # Verify NetworkAddonsConfig component spec for Infra and Workloads.
         LOGGER.info(f"Network daemonsets placement: {network_daemonsets_placement}")
         LOGGER.info(f"Network deployment placement: {network_deployment_placement}")
-        assert network_addon_config_spec_placement.get("infra") == NODE_PLACEMENT_INFRA["nodePlacement"]
-        assert network_addon_config_spec_placement.get("workloads") == NODE_PLACEMENT_WORKLOADS["nodePlacement"]
+        assert (
+            network_addon_config_spec_placement.get("infra")
+            == NODE_PLACEMENT_INFRA["nodePlacement"]
+        )
+        assert (
+            network_addon_config_spec_placement.get("workloads")
+            == NODE_PLACEMENT_WORKLOADS["nodePlacement"]
+        )
 
         # Verify that node placement configuration has been correctly
         # propagated to network related daemonsets
         daemonsets_mismatch = {
             daemonset: node_placement_value
             for daemonset, node_placement_value in network_daemonsets_placement.items()
-            if node_placement_value != NODE_PLACEMENT_WORKLOADS["nodePlacement"]["nodeSelector"]["work-comp"]
+            if node_placement_value
+            != NODE_PLACEMENT_WORKLOADS["nodePlacement"]["nodeSelector"]["work-comp"]
         }
 
-        assert (
-            not daemonsets_mismatch
-        ), f"For following daemonsets workload change did not get propagated: {daemonsets_mismatch}"
+        assert not daemonsets_mismatch, (
+            "For following daemonsets workload change "
+            f"did not get propagated: {daemonsets_mismatch}"
+        )
 
         # Verify that node placement configuration has been correctly
         # propagated to network related deployments
         deployment_mismatch = {
             deployment: node_placement_value
             for deployment, node_placement_value in network_deployment_placement.items()
-            if node_placement_value != NODE_PLACEMENT_INFRA["nodePlacement"]["nodeSelector"]["infra-comp"]
+            if node_placement_value
+            != NODE_PLACEMENT_INFRA["nodePlacement"]["nodeSelector"]["infra-comp"]
         }
 
-        assert (
-            not deployment_mismatch
-        ), f"For following deployment workload change did not get propagated: {daemonsets_mismatch}"
+        assert not deployment_mismatch, (
+            "For following deployment workload change did "
+            f"not get propagated: {daemonsets_mismatch}"
+        )
 
     @pytest.mark.polarion("CNV-5383")
     @pytest.mark.dependency(depends=["test_hco_cr_with_node_placement"])
@@ -135,25 +151,31 @@ class TestCreateHCOWithNodePlacement:
         """
         # Verify KubeVirt component spec for Infra and Workloads.
         assert (
-            kubevirt_hyperconverged_spec_scope_function.get("infra").get("nodePlacement")
+            kubevirt_hyperconverged_spec_scope_function.get("infra").get(
+                "nodePlacement"
+            )
             == NODE_PLACEMENT_INFRA["nodePlacement"]
         )
         assert (
-            kubevirt_hyperconverged_spec_scope_function.get("workloads").get("nodePlacement")
+            kubevirt_hyperconverged_spec_scope_function.get("workloads").get(
+                "nodePlacement"
+            )
             == NODE_PLACEMENT_WORKLOADS["nodePlacement"]
         )
 
         # Verify that node placement configuration has been correctly
         # propagated to virt related daemonsets
         assert (
-            virt_daemonset_nodeselector_comp == NODE_PLACEMENT_WORKLOADS["nodePlacement"]["nodeSelector"]["work-comp"]
+            virt_daemonset_nodeselector_comp
+            == NODE_PLACEMENT_WORKLOADS["nodePlacement"]["nodeSelector"]["work-comp"]
         )
 
         # Verify that node placement configuration has been correctly
         # propagated to virt related deployments
         for virt_deployment_nodeselector_comp in virt_deployment_nodeselector_comp_list:
             assert (
-                virt_deployment_nodeselector_comp == NODE_PLACEMENT_INFRA["nodePlacement"]["nodeSelector"]["infra-comp"]
+                virt_deployment_nodeselector_comp
+                == NODE_PLACEMENT_INFRA["nodePlacement"]["nodeSelector"]["infra-comp"]
             )
 
     @pytest.mark.polarion("CNV-5384")
@@ -174,4 +196,7 @@ class TestCreateHCOWithNodePlacement:
         # Verify that node placement configuration has been correctly
         # propagated to CDI related deployments
         for cdi_deployment_nodeselector in cdi_deployment_nodeselector_list:
-            assert cdi_deployment_nodeselector == NODE_PLACEMENT_INFRA["nodePlacement"]["nodeSelector"]
+            assert (
+                cdi_deployment_nodeselector
+                == NODE_PLACEMENT_INFRA["nodePlacement"]["nodeSelector"]
+            )

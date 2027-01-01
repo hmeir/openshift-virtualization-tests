@@ -3,11 +3,12 @@ from subprocess import check_output
 import pexpect
 import pytest
 from ocp_resources.pod import Pod
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 
 from tests.storage.utils import create_cirros_dv
 from utilities.constants import TIMEOUT_1MIN, UNPRIVILEGED_PASSWORD, UNPRIVILEGED_USER
-from utilities.infra import login_with_user_password
+from utilities.infra import login_to_account
 
 pytestmark = pytest.mark.post_upgrade
 
@@ -17,7 +18,11 @@ def virtctl_libguestfs_by_user(
     dv_created_by_specific_user,
     unprivileged_client,
 ):
-    fs_group_flag = "" if dv_created_by_specific_user.client == unprivileged_client else "--fsGroup 2000"
+    fs_group_flag = (
+        ""
+        if dv_created_by_specific_user.client == unprivileged_client
+        else "--fsGroup 2000"
+    )
     guestfs_proc = pexpect.spawn(
         f"virtctl guestfs {dv_created_by_specific_user.name} -n {dv_created_by_specific_user.namespace} \
         {fs_group_flag}"
@@ -29,7 +34,7 @@ def virtctl_libguestfs_by_user(
     guestfs_proc.send("exit\n")
     guestfs_proc.expect(pexpect.EOF, timeout=TIMEOUT_1MIN)
     guestfs_proc.close()
-    Pod(
+    cluster_resource(Pod)(
         name=f"libguestfs-tools-{dv_created_by_specific_user.name}",
         namespace=dv_created_by_specific_user.namespace,
     ).wait_deleted()
@@ -55,13 +60,13 @@ def client_for_test(request, admin_client, unprivileged_client):
     if request.param.get("admin_client"):
         yield admin_client
     else:
-        login_with_user_password(
+        login_to_account(
             api_address=admin_client.configuration.host,
             user=UNPRIVILEGED_USER,
             password=UNPRIVILEGED_PASSWORD,
         )
         yield unprivileged_client
-        login_with_user_password(
+        login_to_account(
             api_address=admin_client.configuration.host,
             user=current_user.strip(),
         )
@@ -91,4 +96,6 @@ def test_virtctl_libguestfs_with_specific_user(
     virtctl_libguestfs_by_user,
 ):
     virtctl_libguestfs_by_user.sendline("libguestfs-test-tool")
-    virtctl_libguestfs_by_user.expect("===== TEST FINISHED OK =====", timeout=TIMEOUT_1MIN)
+    virtctl_libguestfs_by_user.expect(
+        "===== TEST FINISHED OK =====", timeout=TIMEOUT_1MIN
+    )

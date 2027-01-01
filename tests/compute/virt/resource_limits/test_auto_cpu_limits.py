@@ -1,5 +1,6 @@
 import pytest
 from ocp_resources.kubevirt import KubeVirt
+from ocp_utilities.infra import cluster_resource
 
 from utilities.constants import RESOURCE_REQUIREMENTS_KEY_HCO_CR
 from utilities.hco import ResourceEditorValidateHCOReconcile
@@ -23,7 +24,7 @@ CPU_LIMIT_LABEL = {"autocpulimit": "true"}
 
 @pytest.fixture()
 def vm_auto_cpu_limits(request, namespace, unprivileged_client):
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=request.param["name"],
         namespace=namespace.name,
         cpu_cores=request.param.get("cpu_cores"),
@@ -45,7 +46,9 @@ def auto_cpu_limit_enabled_on_hco(admin_client, hyperconverged_resource_scope_cl
             hyperconverged_resource_scope_class: {
                 "spec": {
                     RESOURCE_REQUIREMENTS_KEY_HCO_CR: {
-                        AUTO_CPU_LIMIT_NAMESPACE_LABEL_SELECTOR: {"matchLabels:": CPU_LIMIT_LABEL}
+                        AUTO_CPU_LIMIT_NAMESPACE_LABEL_SELECTOR: {
+                            "matchLabels:": CPU_LIMIT_LABEL
+                        }
                     }
                 }
             }
@@ -116,7 +119,11 @@ class TestAutoCpuLimits:
         vm_auto_cpu_limits,
         expected_cpu_values,
     ):
-        vm_resources = vm_auto_cpu_limits.vmi.virt_launcher_pod.instance.spec.containers[0].resources
+        vm_resources = (
+            vm_auto_cpu_limits.vmi.virt_launcher_pod.instance.spec.containers[
+                0
+            ].resources
+        )
         assert vm_resources.requests.cpu == expected_cpu_values[REQUESTS], (
             f"Cpu requests on the pod is not correct, expected {expected_cpu_values[REQUESTS]}, "
             f"actual {vm_resources.requests.cpu}"

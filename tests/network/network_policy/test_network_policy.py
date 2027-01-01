@@ -6,6 +6,7 @@ import shlex
 
 import pytest
 from ocp_resources.network_policy import NetworkPolicy
+from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.exceptions import CommandExecFailed
 from pyhelper_utils.shell import run_ssh_commands
 
@@ -54,13 +55,15 @@ def namespace_2(unprivileged_client):
 
 @pytest.fixture()
 def deny_all_http_ports(namespace_1):
-    with ApplyNetworkPolicy(name="deny-all-http-ports", namespace=namespace_1.name) as np:
+    with cluster_resource(ApplyNetworkPolicy)(
+        name="deny-all-http-ports", namespace=namespace_1.name
+    ) as np:
         yield np
 
 
 @pytest.fixture()
 def allow_all_http_ports(namespace_1):
-    with ApplyNetworkPolicy(
+    with cluster_resource(ApplyNetworkPolicy)(
         name="allow-all-http-ports",
         namespace=namespace_1.name,
         ports=[PORT_80, PORT_81],
@@ -70,14 +73,16 @@ def allow_all_http_ports(namespace_1):
 
 @pytest.fixture()
 def allow_http80_port(namespace_1):
-    with ApplyNetworkPolicy(name="allow-http80-port", namespace=namespace_1.name, ports=[PORT_80]) as np:
+    with cluster_resource(ApplyNetworkPolicy)(
+        name="allow-http80-port", namespace=namespace_1.name, ports=[PORT_80]
+    ) as np:
         yield np
 
 
 @pytest.fixture(scope="module")
 def network_policy_vma(namespace_1, worker_node1, unprivileged_client):
     name = "vma"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace_1.name,
         name=name,
         body=fedora_vm_body(name=name),
@@ -91,7 +96,7 @@ def network_policy_vma(namespace_1, worker_node1, unprivileged_client):
 @pytest.fixture(scope="module")
 def network_policy_vmb(namespace_2, worker_node1, unprivileged_client):
     name = "vmb"
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         namespace=namespace_2.name,
         name=name,
         node_selector=worker_node1.hostname,
@@ -126,7 +131,9 @@ def test_network_policy_deny_all_http(
         run_ssh_commands(
             host=network_policy_vmb.ssh_exec,
             commands=[
-                shlex.split(f"curl --head {dst_ip}:{port} --connect-timeout {CURL_TIMEOUT}")
+                shlex.split(
+                    f"curl --head {dst_ip}:{port} --connect-timeout {CURL_TIMEOUT}"
+                )
                 for port in [PORT_80, PORT_81]
             ],
         )
@@ -144,13 +151,21 @@ def test_network_policy_allow_http80(
     dst_ip = network_policy_vma.vmi.virt_launcher_pod.instance.status.podIP
     run_ssh_commands(
         host=network_policy_vmb.ssh_exec,
-        commands=[shlex.split(f"curl --head {dst_ip}:{PORT_80} --connect-timeout {CURL_TIMEOUT}")],
+        commands=[
+            shlex.split(
+                f"curl --head {dst_ip}:{PORT_80} --connect-timeout {CURL_TIMEOUT}"
+            )
+        ],
     )
 
     with pytest.raises(CommandExecFailed):
         run_ssh_commands(
             host=network_policy_vmb.ssh_exec,
-            commands=[shlex.split(f"curl --head {dst_ip}:{PORT_81} --connect-timeout {CURL_TIMEOUT}")],
+            commands=[
+                shlex.split(
+                    f"curl --head {dst_ip}:{PORT_81} --connect-timeout {CURL_TIMEOUT}"
+                )
+            ],
         )
 
 
@@ -166,6 +181,7 @@ def test_network_policy_allow_all_http(
     run_ssh_commands(
         host=network_policy_vmb.ssh_exec,
         commands=[
-            shlex.split(f"curl --head {dst_ip}:{port} --connect-timeout {CURL_TIMEOUT}") for port in [PORT_80, PORT_81]
+            shlex.split(f"curl --head {dst_ip}:{port} --connect-timeout {CURL_TIMEOUT}")
+            for port in [PORT_80, PORT_81]
         ],
     )

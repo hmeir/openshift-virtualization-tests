@@ -2,6 +2,7 @@ import logging
 
 import pytest
 from ocp_resources.resource import Resource
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 
 from tests.observability.metrics.utils import (
@@ -32,7 +33,7 @@ def fedora_vm_without_name_in_label(
         del vm_label[KUBEVIRT_VM_TAG]
 
     # Create VM, after removal of label 'kubevirt.io/vm' from virt-launcher pod
-    with VirtualMachineForTests(
+    with cluster_resource(VirtualMachineForTests)(
         name=vm_name,
         namespace=namespace.name,
         body=vm_body,
@@ -65,7 +66,9 @@ def fedora_vm_without_name_in_label(
 )
 class TestVmiNodeCpuAffinity:
     @pytest.mark.polarion("CNV-7295")
-    def test_kubevirt_vmi_node_cpu_affinity(self, prometheus, schedulable_nodes, vm_from_template_scope_class):
+    def test_kubevirt_vmi_node_cpu_affinity(
+        self, prometheus, schedulable_nodes, vm_from_template_scope_class
+    ):
         validate_vmi_node_cpu_affinity_with_prometheus(
             vm=vm_from_template_scope_class,
             prometheus=prometheus,
@@ -82,9 +85,14 @@ class TestVmNameInLabel:
         VM name in the label populated automatically
         """
         # Get the label of virt-launcher pod
-        virt_launcher_pod_labels = fedora_vm_without_name_in_label.vmi.virt_launcher_pod.labels
+        virt_launcher_pod_labels = (
+            fedora_vm_without_name_in_label.vmi.virt_launcher_pod.labels
+        )
         vm_name = fedora_vm_without_name_in_label.name
-        assert virt_launcher_pod_labels.get(f"{Resource.ApiGroup.VM_KUBEVIRT_IO}/name") == vm_name, (
+        assert (
+            virt_launcher_pod_labels.get(f"{Resource.ApiGroup.VM_KUBEVIRT_IO}/name")
+            == vm_name
+        ), (
             f"VM name {vm_name} is missing in the virt-launcher pod label"
             f"Content of virt-launcher pod label: {virt_launcher_pod_labels}"
         )

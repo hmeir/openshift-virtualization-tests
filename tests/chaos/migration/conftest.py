@@ -4,6 +4,7 @@ import random
 import pytest
 from ocp_resources.migration_policy import MigrationPolicy
 from ocp_resources.resource import ResourceEditor
+from ocp_utilities.infra import cluster_resource
 
 from tests.chaos.constants import HOST_LABEL
 from tests.chaos.migration.utils import taint_node_for_migration
@@ -25,12 +26,14 @@ def tainted_node_for_vm_nginx_migration(vm_with_nginx_service):
 
 @pytest.fixture()
 def tainted_node_for_vm_chaos_rhel9_with_dv_migration(chaos_vm_rhel9_with_dv_started):
-    yield from taint_node_for_migration(initial_node=chaos_vm_rhel9_with_dv_started.vmi.node)
+    yield from taint_node_for_migration(
+        initial_node=chaos_vm_rhel9_with_dv_started.vmi.node
+    )
 
 
 @pytest.fixture()
 def chaos_migration_policy():
-    with MigrationPolicy(
+    with cluster_resource(MigrationPolicy)(
         name="chaos-migration-policy",
         bandwidth_per_migration="6Mi",
         vmi_selector=MIGRATION_POLICY_VM_LABEL,
@@ -52,14 +55,20 @@ def rebooted_source_node(source_node, workers_utility_pods):
 
 @pytest.fixture()
 def rebooted_target_node(labeled_migration_target_node, workers_utility_pods):
-    yield from rebooting_node(node=labeled_migration_target_node, utility_pods=workers_utility_pods)
+    yield from rebooting_node(
+        node=labeled_migration_target_node, utility_pods=workers_utility_pods
+    )
 
 
 @pytest.fixture()
 def labeled_migration_target_node(workers, vm_with_nginx_service_and_node_selector):
-    target_node = random.choice([
-        node for node in workers if node.name != vm_with_nginx_service_and_node_selector.vmi.node.name
-    ])
+    target_node = random.choice(
+        [
+            node
+            for node in workers
+            if node.name != vm_with_nginx_service_and_node_selector.vmi.node.name
+        ]
+    )
     LOGGER.info(f"Specify target node for migration: {target_node.name}")
     with ResourceEditor(patches={target_node: {"metadata": {"labels": HOST_LABEL}}}):
         yield target_node
@@ -69,7 +78,9 @@ def labeled_migration_target_node(workers, vm_with_nginx_service_and_node_select
 def tainted_node_for_vm_nginx_with_node_selector_migration(
     vm_with_nginx_service_and_node_selector,
 ):
-    yield from taint_node_for_migration(initial_node=vm_with_nginx_service_and_node_selector.vmi.node)
+    yield from taint_node_for_migration(
+        initial_node=vm_with_nginx_service_and_node_selector.vmi.node
+    )
 
 
 @pytest.fixture()

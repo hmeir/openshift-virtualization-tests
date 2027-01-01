@@ -17,4 +17,6 @@ def test_csv_infrastructure_features_disconnected(csv_annotation):
         if infra_feature.lower() == "disconnected":
             return True
     else:
-        pytest.fail(f"Disconnected Infrastructure feature is not found {csv_annotations}")
+        pytest.fail(
+            f"Disconnected Infrastructure feature is not found {csv_annotations}"
+        )

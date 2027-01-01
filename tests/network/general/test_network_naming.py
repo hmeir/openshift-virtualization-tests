@@ -1,5 +1,6 @@
 import pytest
 from kubernetes.dynamic.exceptions import UnprocessibleEntityError
+from ocp_utilities.infra import cluster_resource
 
 from utilities.virt import VirtualMachineForTests, fedora_vm_body
 
@@ -12,14 +13,16 @@ def invalid_network_names():
 
 
 @pytest.mark.polarion("CNV-8304")
-def test_vm_with_illegal_network_name(namespace, unprivileged_client, invalid_network_names):
+def test_vm_with_illegal_network_name(
+    namespace, unprivileged_client, invalid_network_names
+):
     vm_name = "unsupported-network-name-vm"
 
     with pytest.raises(
         UnprocessibleEntityError,
         match="r.*Network interface name can only contain alphabetical characters*",
     ):
-        with VirtualMachineForTests(
+        with cluster_resource(VirtualMachineForTests)(
             namespace=namespace.name,
             name=vm_name,
             body=fedora_vm_body(name=vm_name),
