@@ -11,7 +11,6 @@ from ocp_resources.template import Template
 from pyhelper_utils.shell import run_ssh_commands
 from timeout_sampler import TimeoutSampler
 
-from libs.net.ip import random_ipv4_address
 from utilities.constants import (
     CNV_SUPPLEMENTAL_TEMPLATES_URL,
     MTU_9000,
@@ -21,7 +20,9 @@ from utilities.constants import (
 )
 from utilities.infra import get_node_selector_dict
 from utilities.network import (
+    SriovIfaceNotFound,
     cloud_init_network_data,
+    create_sriov_node_policy,
     network_nad,
     sriov_network_dict,
 )
@@ -30,6 +31,7 @@ from utilities.virt import (
     VirtualMachineForTests,
     VirtualMachineForTestsFromTemplate,
     fedora_vm_body,
+    restart_vm_wait_for_running_vm,
     running_vm,
     wait_for_vm_interfaces,
 )
@@ -80,9 +82,30 @@ def sriov_vm(
     if worker:
         vm_kwargs["node_selector"] = get_node_selector_dict(node_selector=worker.name)
     with VirtualMachineForTests(**vm_kwargs) as vm:
-        vm.start(wait=True)
-        vm.wait_for_agent_connected()
+        running_vm(vm=vm, wait_for_cloud_init=True)
         yield vm
+
+
+@pytest.fixture(scope="session")
+def sriov_iface_with_vlan(sriov_unused_ifaces, vlan_base_iface):
+    for interface in sriov_unused_ifaces:
+        if interface["name"] == vlan_base_iface:
+            return interface
+    raise SriovIfaceNotFound(
+        f"No sriov interface with vlan found. vlan base iface is {vlan_base_iface}, "
+        f"sriov ifaces is {sriov_unused_ifaces}"
+    )
+
+
+@pytest.fixture(scope="session")
+def sriov_with_vlan_node_policy(sriov_nodes_states, sriov_iface_with_vlan, sriov_namespace):
+    yield from create_sriov_node_policy(
+        nncp_name="test-sriov-on-vlan-policy",
+        namespace=sriov_namespace.name,
+        sriov_iface=sriov_iface_with_vlan,
+        sriov_nodes_states=sriov_nodes_states,
+        sriov_resource_name="sriov_net_with_vlan",
+    )
 
 
 @pytest.fixture(scope="module")
@@ -101,14 +124,14 @@ def sriov_network(sriov_node_policy, namespace, sriov_namespace):
 
 
 @pytest.fixture(scope="class")
-def sriov_network_vlan(sriov_node_policy, namespace, sriov_namespace, vlan_index_number):
+def sriov_network_vlan(sriov_with_vlan_node_policy, namespace, sriov_namespace, vlan_index_number):
     """
     Create a SR-IOV VLAN network linked to SR-IOV policy.
     """
     with network_nad(
         nad_type=SRIOV,
         nad_name="sriov-test-network-vlan",
-        sriov_resource_name=sriov_node_policy.resource_name,
+        sriov_resource_name=sriov_with_vlan_node_policy.resource_name,
         namespace=sriov_namespace,
         sriov_network_namespace=namespace.name,
         vlan=next(vlan_index_number),
@@ -124,9 +147,14 @@ def sriov_vm1(index_number, sriov_workers_node1, namespace, unprivileged_client,
         name="sriov-vm1",
         namespace=namespace,
         worker=sriov_workers_node1,
-        ip_config=f"{random_ipv4_address(net_seed=0, host_address=1)}/24",
+        ip_config="10.200.1.1/24",
         sriov_network=sriov_network,
     )
+
+
+@pytest.fixture(scope="class")
+def running_sriov_vm1(sriov_vm1):
+    return running_vm(vm=sriov_vm1)
 
 
 @pytest.fixture(scope="class")
@@ -137,9 +165,14 @@ def sriov_vm2(index_number, unprivileged_client, sriov_workers_node2, namespace,
         name="sriov-vm2",
         namespace=namespace,
         worker=sriov_workers_node2,
-        ip_config=f"{random_ipv4_address(net_seed=0, host_address=2)}/24",
+        ip_config="10.200.1.2/24",
         sriov_network=sriov_network,
     )
+
+
+@pytest.fixture(scope="class")
+def running_sriov_vm2(sriov_vm2):
+    return running_vm(vm=sriov_vm2)
 
 
 @pytest.fixture(scope="class")
@@ -156,9 +189,14 @@ def sriov_vm3(
         name="sriov-vm3",
         namespace=namespace,
         worker=sriov_workers_node1,
-        ip_config=f"{random_ipv4_address(net_seed=1, host_address=1)}/24",
+        ip_config="10.200.3.1/24",
         sriov_network=sriov_network_vlan,
     )
+
+
+@pytest.fixture(scope="class")
+def running_sriov_vm3(sriov_vm3):
+    return running_vm(vm=sriov_vm3)
 
 
 @pytest.fixture(scope="class")
@@ -175,29 +213,31 @@ def sriov_vm4(
         name="sriov-vm4",
         namespace=namespace,
         worker=sriov_workers_node2,
-        ip_config=f"{random_ipv4_address(net_seed=1, host_address=2)}/24",
+        ip_config="10.200.3.2/24",
         sriov_network=sriov_network_vlan,
     )
 
 
 @pytest.fixture(scope="class")
-def vm4_interfaces(sriov_vm4):
-    sampler = TimeoutSampler(wait_timeout=60, sleep=10, func=lambda: sriov_vm4.vmi.interfaces)
+def running_sriov_vm4(sriov_vm4):
+    return running_vm(vm=sriov_vm4)
+
+
+@pytest.fixture(scope="class")
+def vm4_interfaces(running_sriov_vm4):
+    sampler = TimeoutSampler(wait_timeout=60, sleep=10, func=lambda: running_sriov_vm4.vmi.interfaces)
     for sample in sampler:
         if len(sample) == 2:
             # 2 is used to make sure that number of interfaces before reboot are 2 then proceed.
             # Later this will be compared with number of interfaces after reboot.
             return sample
-        wait_for_vm_interfaces(vmi=sriov_vm4.vmi)
+        wait_for_vm_interfaces(vmi=running_sriov_vm4.vmi)
 
 
 @pytest.fixture(params=list(range(1, 6)))
-def restarted_sriov_vm4(request, sriov_vm4):
+def restarted_sriov_vm4(request, running_sriov_vm4):
     LOGGER.info(f"Reboot number {request.param}")
-    sriov_vm4.restart(wait=True)
-    sriov_vm4.wait_for_agent_connected()
-    wait_for_vm_interfaces(vmi=sriov_vm4.vmi)
-    return sriov_vm4
+    return restart_vm_wait_for_running_vm(vm=running_sriov_vm4)
 
 
 def get_vm_sriov_network_mtu(vm):
@@ -221,11 +261,11 @@ def set_vm_sriov_network_mtu(vm, mtu):
 
 
 @pytest.fixture()
-def sriov_network_mtu_9000(sriov_vm1, sriov_vm2):
-    vms = (sriov_vm1, sriov_vm2)
+def sriov_network_mtu_9000(sriov_vm1, sriov_vm2, running_sriov_vm1, running_sriov_vm2):
+    vms = (running_sriov_vm1, running_sriov_vm2)
     default_mtu = (
-        get_vm_sriov_network_mtu(vm=sriov_vm1),
-        get_vm_sriov_network_mtu(vm=sriov_vm2),
+        get_vm_sriov_network_mtu(vm=running_sriov_vm1),
+        get_vm_sriov_network_mtu(vm=running_sriov_vm2),
     )
     for vm in vms:
         set_vm_sriov_network_mtu(vm=vm, mtu=MTU_9000)
@@ -241,9 +281,14 @@ def sriov_vm_migrate(index_number, unprivileged_client, namespace, sriov_network
         unprivileged_client=unprivileged_client,
         name="sriov-vm-migrate",
         namespace=namespace,
-        ip_config=f"{random_ipv4_address(net_seed=0, host_address=3)}/24",
+        ip_config="10.200.1.3/24",
         sriov_network=sriov_network,
     )
+
+
+@pytest.fixture(scope="class")
+def running_sriov_vm_migrate(sriov_vm_migrate):
+    return running_vm(vm=sriov_vm_migrate)
 
 
 @pytest.fixture(scope="class")
@@ -339,3 +384,11 @@ def sriov_worker_with_allocatable_1gi_huge_pages(sriov_workers):
     for node in sriov_workers:
         if node.instance.to_dict()["status"]["allocatable"].get(NODE_HUGE_PAGES_1GI_KEY, "").endswith("Gi"):
             return node
+
+
+@pytest.fixture(scope="session")
+def skip_if_no_allocatable_1gi_huge_pages_in_sriov_workers(
+    sriov_worker_with_allocatable_1gi_huge_pages,
+):
+    if not sriov_worker_with_allocatable_1gi_huge_pages:
+        pytest.skip(f"Worker nodes are not configured with {NODE_HUGE_PAGES_1GI_KEY}.")

@@ -20,11 +20,12 @@ from tests.install_upgrade_operators.constants import (
 from tests.install_upgrade_operators.utils import (
     get_network_addon_config,
     get_resource_by_name,
-    get_resource_from_related_object,
+    get_resource_from_module_name,
 )
-from utilities.constants import HPP_POOL
+from utilities.constants import HOSTPATH_PROVISIONER_CSI, HPP_POOL
 from utilities.hco import ResourceEditorValidateHCOReconcile, get_hco_version
 from utilities.infra import (
+    exit_pytest_execution,
     get_daemonset_by_name,
     get_deployment_by_name,
     get_pod_by_name_prefix,
@@ -34,7 +35,6 @@ from utilities.operator import (
     disable_default_sources_in_operatorhub,
     get_machine_config_pools_conditions,
 )
-from utilities.pytest_utils import exit_pytest_execution
 from utilities.storage import get_hyperconverged_cdi
 from utilities.virt import get_hyperconverged_kubevirt
 
@@ -42,7 +42,7 @@ LOGGER = logging.getLogger(__name__)
 
 
 @pytest.fixture(scope="session")
-def iib_build_info(cnv_source, cnv_image_url, admin_client):
+def iib_build_info(cnv_source, cnv_image_url):
     """Queries Version Explorer for IIB build info.
 
     Returns:
@@ -59,22 +59,15 @@ def iib_build_info(cnv_source, cnv_image_url, admin_client):
         ):
             return build_info
         exit_pytest_execution(
-            admin_client=admin_client,
-            log_message=f"Version Explorer returned empty response for IIB {iib_number}.",
+            message=f"Version Explorer returned empty response for IIB {iib_number}.",
         )
     return {}
 
 
 @pytest.fixture()
-def cnv_deployment_by_name_no_hpp(
-    admin_client,
-    hco_namespace,
-    cnv_deployment_no_hpp_matrix__function__,
-):
-    return get_deployment_by_name(
-        namespace_name=hco_namespace.name,
-        deployment_name=cnv_deployment_no_hpp_matrix__function__,
-    )
+def skip_on_hpp_pool(cnv_deployment_matrix__function__):
+    if cnv_deployment_matrix__function__ == HPP_POOL:
+        pytest.skip(f"Priority class test is not valid for {HPP_POOL} deployment")
 
 
 @pytest.fixture()
@@ -92,7 +85,7 @@ def cnv_deployment_by_name(
             )
         )
         if not hpp_pool_deployments:
-            pytest.fail("HPP pool deployment not found on this cluster")
+            pytest.skip("HPP pool deployment not found on this cluster")
         return hpp_pool_deployments[0]
 
     return get_deployment_by_name(
@@ -106,7 +99,11 @@ def cnv_daemonset_by_name(
     admin_client,
     hco_namespace,
     cnv_daemonset_matrix__function__,
+    sno_cluster,
 ):
+    if sno_cluster and cnv_daemonset_matrix__function__ == HOSTPATH_PROVISIONER_CSI:
+        pytest.skip(f"{cnv_daemonset_matrix__function__} test won't be run against SNO cluster")
+
     return get_daemonset_by_name(
         admin_client=admin_client,
         namespace_name=hco_namespace.name,
@@ -216,6 +213,20 @@ def cnv_image_url(pytestconfig):
     return pytestconfig.option.cnv_image
 
 
+@pytest.fixture(scope="session")
+def active_machine_config_pools(machine_config_pools):
+    return [
+        machine_config_pool
+        for machine_config_pool in machine_config_pools
+        if machine_config_pool.instance.status.machineCount > 0
+    ]
+
+
+@pytest.fixture()
+def machine_config_pools_conditions(active_machine_config_pools):
+    return get_machine_config_pools_conditions(machine_config_pools=active_machine_config_pools)
+
+
 @pytest.fixture(scope="module")
 def machine_config_pools_conditions_scope_module(machine_config_pools):
     return get_machine_config_pools_conditions(machine_config_pools=machine_config_pools)
@@ -223,7 +234,7 @@ def machine_config_pools_conditions_scope_module(machine_config_pools):
 
 @pytest.fixture()
 def ocp_resource_by_name(admin_client, ocp_resources_submodule_list, related_object_from_hco_status):
-    return get_resource_from_related_object(
+    return get_resource_from_module_name(
         related_obj=related_object_from_hco_status,
         ocp_resources_submodule_list=ocp_resources_submodule_list,
         admin_client=admin_client,
@@ -233,7 +244,8 @@ def ocp_resource_by_name(admin_client, ocp_resources_submodule_list, related_obj
 @pytest.fixture()
 def related_object_from_hco_status(hco_status_related_objects, cnv_related_object_matrix__function__):
     LOGGER.info(cnv_related_object_matrix__function__)
-    related_object_name, kind_name = next(iter(cnv_related_object_matrix__function__.items()))
+    kind_name = list(cnv_related_object_matrix__function__.values())[0]
+    related_object_name = list(cnv_related_object_matrix__function__.keys())[0]
     LOGGER.info(f"Looking for related object {related_object_name}, kind {kind_name}")
     for obj in hco_status_related_objects:
         if obj.name == related_object_name and obj.kind == kind_name:

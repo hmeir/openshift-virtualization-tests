@@ -49,7 +49,7 @@ def update_cpu_spec(vm, network_multiqueue=True, cores=1, sockets=1, threads=1):
 
 def validate_vm_cpu_spec(vm, cores=1, sockets=1, threads=1):
     cpu_spec = vm.instance.spec.template.spec.domain.cpu
-    cpu_topology_xml = vm.privileged_vmi.xml_dict["domain"]["cpu"]["topology"]
+    cpu_topology_xml = vm.vmi.xml_dict["domain"]["cpu"]["topology"]
     assert int(cpu_topology_xml["@cores"]) == cpu_spec.cores == cores
     assert int(cpu_topology_xml["@sockets"]) == cpu_spec.sockets == sockets
     assert int(cpu_topology_xml["@threads"]) == cpu_spec.threads == threads
@@ -183,8 +183,6 @@ class TestLatestRHEL:
     indirect=True,
 )
 @pytest.mark.usefixtures("golden_image_data_volume_scope_class")
-@pytest.mark.special_infra
-@pytest.mark.high_resource_vm
 class TestLatestWindows:
     """
     Test networkInterfaceMultiqueue on latest Windows with different cpu core/socket/thread combinations.

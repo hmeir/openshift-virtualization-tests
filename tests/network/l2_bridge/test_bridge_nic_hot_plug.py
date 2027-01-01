@@ -1,10 +1,8 @@
 import time
 
 import pytest
-from ocp_resources.virtual_machine_instance import VirtualMachineInstance
 
-from libs.net import netattachdef
-from libs.net.ip import random_ipv4_address
+from tests.network.constants import IPV4_ADDRESS_SUBNET_PREFIX
 from tests.network.l2_bridge.utils import (
     check_mac_released,
     create_bridge_interface_for_hot_plug,
@@ -16,26 +14,23 @@ from tests.network.l2_bridge.utils import (
     hot_plug_interface,
     hot_plug_interface_and_set_address,
     hot_unplug_interface,
-    resolve_hotplugged_iface,
     search_hot_plugged_interface_in_vmi,
     set_secondary_static_ip_address,
     wait_for_interface_hot_plug_completion,
 )
-from utilities.constants import FLAT_OVERLAY_STR, QUARANTINED, SRIOV
+from utilities.constants import FLAT_OVERLAY_STR, LINUX_BRIDGE, SRIOV
 from utilities.network import (
     IfaceNotFound,
     assert_ping_successful,
     get_vmi_ip_v4_by_name,
     network_nad,
 )
-from utilities.virt import migrate_vm_and_verify
+from utilities.virt import migrate_vm_and_verify, running_vm
 
-pytestmark = [
-    pytest.mark.special_infra,
-    pytest.mark.usefixtures(
-        "label_schedulable_nodes",
-    ),
-]
+pytestmark = pytest.mark.usefixtures(
+    "skip_if_no_multinic_nodes",
+    "label_schedulable_nodes",
+)
 
 HOT_PLUG_STR = "hot-plug"
 TEST_BASIC_HOT_PLUGGED_INTERFACE_CONNECTIVITY = "test_basic_connectivity_of_hot_plugged_interface"
@@ -66,11 +61,11 @@ def network_attachment_definition_for_hot_plug(
     namespace,
     bridge_interface_for_hot_plug,
 ):
-    bridge_name = bridge_interface_for_hot_plug.bridge_name
-    with netattachdef.NetworkAttachmentDefinition(
-        namespace=namespace.name,
-        name=f"{bridge_name}-nad",
-        config=netattachdef.NetConfig(bridge_name, [netattachdef.CNIPluginBridgeConfig(bridge=bridge_name)]),
+    with network_nad(
+        namespace=namespace,
+        nad_type=LINUX_BRIDGE,
+        nad_name=f"{bridge_interface_for_hot_plug.bridge_name}-nad",
+        interface_name=bridge_interface_for_hot_plug.bridge_name,
     ) as nad:
         yield nad
 
@@ -120,22 +115,17 @@ def running_utility_vm_for_connectivity_check(
         client=unprivileged_client,
         bridge_nad=network_attachment_definition_for_hot_plug,
         vm_name=f"utility-{HOT_PLUG_STR}-vm",
+        ipv4_address_subnet_prefix=IPV4_ADDRESS_SUBNET_PREFIX,
         ipv4_address_suffix=next(index_number),
     )
 
 
 @pytest.fixture()
-def hot_plugged_interface_with_address(
-    index_number,
-    running_vm_for_nic_hot_plug,
-    hot_plugged_interface_name,
-    migrated_vm_with_hot_plugged_interface_attached,
-):
-    iface = resolve_hotplugged_iface(vm=running_vm_for_nic_hot_plug, spec_interface_name=hot_plugged_interface_name)
+def hot_plugged_interface_with_address(running_vm_for_nic_hot_plug, index_number, hot_plugged_interface_name):
     set_secondary_static_ip_address(
         vm=running_vm_for_nic_hot_plug,
-        ipv4_address=random_ipv4_address(net_seed=0, host_address=next(index_number)),
-        vmi_interface=iface,
+        ipv4_address=f"{IPV4_ADDRESS_SUBNET_PREFIX}.{next(index_number)}",
+        vmi_interface=hot_plugged_interface_name,
     )
 
 
@@ -151,6 +141,7 @@ def running_vm_with_secondary_and_hot_plugged_interfaces(
         client=unprivileged_client,
         bridge_nad=network_attachment_definition_for_hot_plug,
         vm_name=f"vm-with-sec-and-{HOT_PLUG_STR}-interfaces",
+        ipv4_address_subnet_prefix=IPV4_ADDRESS_SUBNET_PREFIX,
         ipv4_address_suffix=next(index_number),
     )
 
@@ -173,20 +164,16 @@ def hot_plugged_interface_name_on_vm_created_with_secondary_interface(
     return hot_plugged_interface_name
 
 
-@pytest.fixture(scope="class")
+@pytest.fixture()
 def hot_plugged_second_interface_with_address(
-    index_number,
     running_vm_with_secondary_and_hot_plugged_interfaces,
+    index_number,
     hot_plugged_interface_name_on_vm_created_with_secondary_interface,
 ):
-    iface = resolve_hotplugged_iface(
-        vm=running_vm_with_secondary_and_hot_plugged_interfaces,
-        spec_interface_name=hot_plugged_interface_name_on_vm_created_with_secondary_interface,
-    )
     set_secondary_static_ip_address(
         vm=running_vm_with_secondary_and_hot_plugged_interfaces,
-        ipv4_address=random_ipv4_address(net_seed=0, host_address=next(index_number)),
-        vmi_interface=iface,
+        ipv4_address=f"{IPV4_ADDRESS_SUBNET_PREFIX}.{next(index_number)}",
+        vmi_interface=hot_plugged_interface_name_on_vm_created_with_secondary_interface,
     )
 
 
@@ -225,19 +212,12 @@ def network_attachment_definition_for_jumbo_hot_plug(
     bridge_jumbo_interface_for_hot_plug,
     cluster_hardware_mtu,
 ):
-    bridge_name = bridge_jumbo_interface_for_hot_plug.bridge_name
-    with netattachdef.NetworkAttachmentDefinition(
-        namespace=namespace.name,
-        name=f"{bridge_name}-nad",
-        config=netattachdef.NetConfig(
-            bridge_name,
-            [
-                netattachdef.CNIPluginBridgeConfig(
-                    bridge=bridge_name,
-                    mtu=cluster_hardware_mtu,
-                )
-            ],
-        ),
+    with network_nad(
+        namespace=namespace,
+        nad_type=LINUX_BRIDGE,
+        nad_name=f"{bridge_jumbo_interface_for_hot_plug.bridge_name}-nad",
+        interface_name=bridge_jumbo_interface_for_hot_plug.bridge_name,
+        mtu=cluster_hardware_mtu,
     ) as nad:
         yield nad
 
@@ -253,7 +233,7 @@ def hot_plugged_jumbo_interface_with_address(
         vm=running_vm_for_jumbo_nic_hot_plug,
         hot_plugged_interface_name=hot_plugged_interface_name,
         net_attach_def_name=network_attachment_definition_for_jumbo_hot_plug.name,
-        ipv4_address=random_ipv4_address(net_seed=0, host_address=next(index_number)),
+        ipv4_address=f"{IPV4_ADDRESS_SUBNET_PREFIX}.{next(index_number)}",
     )
 
     return hot_plugged_interface_name
@@ -271,7 +251,7 @@ def hot_plugged_jumbo_interface_in_utility_vm(
         vm=running_utility_vm_for_connectivity_check,
         hot_plugged_interface_name=hot_plugged_interface_name,
         net_attach_def_name=network_attachment_definition_for_jumbo_hot_plug.name,
-        ipv4_address=random_ipv4_address(net_seed=0, host_address=next(index_number)),
+        ipv4_address=f"{IPV4_ADDRESS_SUBNET_PREFIX}.{next(index_number)}",
     )
 
     yield hot_plugged_interface_name
@@ -412,11 +392,8 @@ def mac_addresses_before_restart(running_vm_for_nic_hot_plug, hot_plugged_interf
 
 @pytest.fixture()
 def mac_addresses_after_restart(running_vm_for_nic_hot_plug, hot_plugged_interface_name):
-    running_vm_for_nic_hot_plug.restart(wait=True)
-    running_vm_for_nic_hot_plug.vmi.wait_for_condition(
-        condition=VirtualMachineInstance.Condition.Type.AGENT_CONNECTED,
-        status=VirtualMachineInstance.Condition.Status.TRUE,
-    )
+    running_vm_for_nic_hot_plug.restart()
+    running_vm(vm=running_vm_for_nic_hot_plug)
 
     return get_primary_and_hot_plugged_mac_addresses(
         vm=running_vm_for_nic_hot_plug,
@@ -448,7 +425,7 @@ def vm1_with_hot_plugged_sriov_interface(
         namespace_name=namespace.name,
         vm_name=f"{SRIOV}-{HOT_PLUG_STR}-vm1",
         sriov_network_for_hot_plug=sriov_network_for_hot_plug,
-        ipv4_address=random_ipv4_address(net_seed=0, host_address=next(index_number)),
+        ipv4_address=f"{IPV4_ADDRESS_SUBNET_PREFIX}.{next(index_number)}",
         client=unprivileged_client,
     )
 
@@ -464,7 +441,7 @@ def vm2_with_hot_plugged_sriov_interface(
         namespace_name=namespace.name,
         vm_name=f"{SRIOV}-{HOT_PLUG_STR}-vm2",
         sriov_network_for_hot_plug=sriov_network_for_hot_plug,
-        ipv4_address=random_ipv4_address(net_seed=0, host_address=next(index_number)),
+        ipv4_address=f"{IPV4_ADDRESS_SUBNET_PREFIX}.{next(index_number)}",
         client=unprivileged_client,
     )
 
@@ -501,10 +478,6 @@ class TestHotPlugInterfaceToVmWithOnlyPrimaryInterface:
     @pytest.mark.dependency(
         name="test_multiple_interfaces_hot_plugged",
         depends=["test_vmi_spec_updated_with_hot_plugged_interface"],
-    )
-    @pytest.mark.xfail(
-        reason=(f"{QUARANTINED}: Failing due to hot plugging too many interfaces to the VM. Tracked in CNV-76670"),
-        run=False,
     )
     def test_multiple_interfaces_hot_plugged(
         self,
@@ -594,6 +567,7 @@ class TestHotPlugInterfaceToVmWithOnlyPrimaryInterface:
     @pytest.mark.polarion("CNV-10135")
     def test_connectivity_of_hot_plugged_jumbo_interface(
         self,
+        skip_when_no_jumbo_frame_support,
         running_vm_for_jumbo_nic_hot_plug,
         network_attachment_definition_for_jumbo_hot_plug,
         hot_plugged_jumbo_interface_with_address,
@@ -636,12 +610,11 @@ class TestHotPlugInterfaceToVmWithOnlyPrimaryInterface:
             f"of hot-plugged interface was not released upon VM deletion."
         )
 
-    @pytest.mark.special_infra
     @pytest.mark.ipv4
-    @pytest.mark.sriov
     @pytest.mark.polarion("CNV-10647")
     def test_connectivity_of_hot_plugged_sriov_interface(
         self,
+        skip_when_no_sriov,
         vm1_with_hot_plugged_sriov_interface,
         vm2_with_hot_plugged_sriov_interface,
         sriov_network_for_hot_plug,

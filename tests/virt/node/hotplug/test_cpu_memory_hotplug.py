@@ -10,7 +10,7 @@ from tests.utils import (
     assert_guest_os_cpu_count,
     assert_guest_os_memory_amount,
     assert_restart_required_codition,
-    hotplug_spec_vm,
+    hotplug_resource,
 )
 from utilities.constants import (
     FIVE_GI_MEMORY,
@@ -27,10 +27,9 @@ from utilities.virt import (
     restart_vm_wait_for_running_vm,
 )
 
-pytestmark = [
-    pytest.mark.usefixtures("skip_if_no_common_modern_cpu", "skip_access_mode_rwo_scope_module"),
-    pytest.mark.data_collector_scope(scope="module"),
-]
+pytestmark = pytest.mark.usefixtures(
+    "skip_when_one_node", "skip_if_no_common_modern_cpu", "skip_access_mode_rwo_scope_module"
+)
 
 
 LOGGER = logging.getLogger(__name__)
@@ -38,9 +37,9 @@ TESTS_CLASS_NAME = "TestCPUHotPlug"
 
 
 @pytest.fixture()
-def xfail_windows_memory_hotunplug(hotplugged_vm):
+def skip_windows_memory_hotunplug_test(hotplugged_vm):
     if "windows" in hotplugged_vm.name:
-        pytest.xfail(reason="Windows OS doesn't officially support memory hot unplug!")
+        pytest.skip("Windows OS doesn't officially support memory hot unplug!")
 
 
 @pytest.fixture(scope="class")
@@ -82,7 +81,6 @@ def hotplug_vm_snapshot(hotplugged_vm):
                 "vm_name": "windows-latest-cpu-hotplug-vm",
             },
             id="WIN-VM",
-            marks=[pytest.mark.special_infra, pytest.mark.high_resource_vm],
         ),
     ],
     indirect=True,
@@ -122,7 +120,7 @@ class TestCPUHotPlug:
     @pytest.mark.polarion("CNV-10699")
     def test_hotplug_cpu_above_max_value(self, hotplugged_vm):
         with pytest.raises(UnprocessibleEntityError):
-            hotplug_spec_vm(vm=hotplugged_vm, sockets=TEN_CPU_SOCKETS)
+            hotplug_resource(vm=hotplugged_vm, sockets=TEN_CPU_SOCKETS)
             pytest.fail("Socket value set higher then max value!")
 
 
@@ -154,7 +152,6 @@ class TestCPUHotPlug:
                 "vm_name": "windows-latest-cpu-hotplug-vm",
             },
             id="WIN-VM",
-            marks=[pytest.mark.special_infra, pytest.mark.high_resource_vm],
         ),
     ],
     indirect=True,
@@ -179,7 +176,7 @@ class TestMemoryHotPlug:
     @pytest.mark.dependency(depends=[f"{TESTS_CLASS_NAME}::hotplug_memory"])
     @pytest.mark.polarion("CNV-10679")
     def test_decrease_memory_value(
-        self, xfail_windows_memory_hotunplug, hotplugged_sockets_memory_guest, hotplugged_vm
+        self, skip_windows_memory_hotunplug_test, hotplugged_sockets_memory_guest, hotplugged_vm
     ):
         assert_guest_os_memory_amount(vm=hotplugged_vm, spec_memory_amount=FIVE_GI_MEMORY)
 
@@ -192,7 +189,7 @@ class TestMemoryHotPlug:
     @pytest.mark.polarion("CNV-10681")
     def test_hotplug_memory_above_max_value(self, hotplugged_vm):
         with pytest.raises(UnprocessibleEntityError):
-            hotplug_spec_vm(vm=hotplugged_vm, memory_guest=TWELVE_GI_MEMORY)
+            hotplug_resource(vm=hotplugged_vm, memory_guest=TWELVE_GI_MEMORY)
             pytest.fail("Memory value set higher then max value!")
 
     @pytest.mark.parametrize(

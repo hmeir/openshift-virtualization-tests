@@ -15,15 +15,10 @@ from utilities.constants import DEPENDENCY_SCOPE_SESSION
 
 LOGGER = logging.getLogger(__name__)
 
-pytestmark = [
-    pytest.mark.upgrade,
-    pytest.mark.upgrade_custom,
-    pytest.mark.cnv_upgrade,
-    pytest.mark.ocp_upgrade,
-    pytest.mark.sno,
-]
 
-
+@pytest.mark.upgrade_custom
+@pytest.mark.sno
+@pytest.mark.upgrade
 class TestUpgradeIUO:
     """Post-upgrade tests"""
 
@@ -37,11 +32,10 @@ class TestUpgradeIUO:
         self,
         fired_alerts_during_upgrade,
     ):
-        assert not fired_alerts_during_upgrade, (
-            f"Following alerts were fired during upgrade: {list(fired_alerts_during_upgrade.keys())}"
-        )
+        assert (
+            not fired_alerts_during_upgrade
+        ), f"Following alerts were fired during upgrade: {list(fired_alerts_during_upgrade.keys())}"
 
-    @pytest.mark.eus_upgrade
     @pytest.mark.polarion("CNV-6866")
     @pytest.mark.order(before=IMAGE_UPDATE_AFTER_UPGRADE_NODE_ID, after=IUO_CNV_ALERT_ORDERING_NODE_ID)
     @pytest.mark.dependency(
@@ -52,7 +46,6 @@ class TestUpgradeIUO:
         LOGGER.info("Verify nodes taints after upgrade.")
         verify_nodes_taints_after_upgrade(nodes=nodes, nodes_taints_before_upgrade=nodes_taints_before_upgrade)
 
-    @pytest.mark.eus_upgrade
     @pytest.mark.polarion("CNV-6924")
     @pytest.mark.order(before=IMAGE_UPDATE_AFTER_UPGRADE_NODE_ID, after=IUO_CNV_ALERT_ORDERING_NODE_ID)
     @pytest.mark.dependency(

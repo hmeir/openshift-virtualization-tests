@@ -1,5 +1,4 @@
 from copy import deepcopy
-from typing import Any
 
 from ocp_resources.cdi import CDI
 from ocp_resources.kubevirt import KubeVirt
@@ -69,7 +68,7 @@ TLS_INTERMEDIATE_CIPHERS_IANA_OPENSSL_SYNTAX = {
 }
 
 # For Kubevirt need to convert from OPENSSL to IANA syntax and keep ciphers order same as in TLS_CUSTOM_PROFILE
-TLS_CUSTOM_PROFILE_KUBEVIRT: dict[str, Any] = deepcopy(TLS_CUSTOM_PROFILE)
+TLS_CUSTOM_PROFILE_KUBEVIRT = deepcopy(TLS_CUSTOM_PROFILE)
 TLS_CUSTOM_PROFILE_KUBEVIRT[TLS_CUSTOM_POLICY]["ciphers"] = [
     key
     for cipher in TLS_CUSTOM_CIPHERS

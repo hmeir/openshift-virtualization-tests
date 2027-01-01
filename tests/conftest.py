@@ -17,33 +17,38 @@ from signal import SIGINT, SIGTERM, getsignal, signal
 from subprocess import check_output
 
 import bcrypt
+import packaging.version
 import paramiko
 import pytest
 import requests
 import yaml
 from bs4 import BeautifulSoup
-from kubernetes.dynamic.exceptions import ResourceNotFoundError
+from kubernetes.dynamic.exceptions import NotFoundError, ResourceNotFoundError
 from ocp_resources.catalog_source import CatalogSource
 from ocp_resources.cdi import CDI
 from ocp_resources.cdi_config import CDIConfig
 from ocp_resources.cluster_role import ClusterRole
 from ocp_resources.cluster_service_version import ClusterServiceVersion
 from ocp_resources.config_map import ConfigMap
+from ocp_resources.custom_resource_definition import CustomResourceDefinition
 from ocp_resources.daemonset import DaemonSet
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.deployment import Deployment
 from ocp_resources.hostpath_provisioner import HostPathProvisioner
 from ocp_resources.infrastructure import Infrastructure
+from ocp_resources.installplan import InstallPlan
 from ocp_resources.machine import Machine
 from ocp_resources.migration_policy import MigrationPolicy
 from ocp_resources.mutating_webhook_config import MutatingWebhookConfiguration
 from ocp_resources.namespace import Namespace
+from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.network_config_openshift_io import Network
 from ocp_resources.node import Node
 from ocp_resources.node_network_state import NodeNetworkState
 from ocp_resources.oauth import OAuth
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.pod import Pod
+from ocp_resources.prometheus_rule import PrometheusRule
 from ocp_resources.resource import Resource, ResourceEditor, get_client
 from ocp_resources.role_binding import RoleBinding
 from ocp_resources.secret import Secret
@@ -62,16 +67,14 @@ from ocp_resources.virtual_machine_instance_migration import (
 from ocp_resources.virtual_machine_instancetype import VirtualMachineInstancetype
 from ocp_resources.virtual_machine_preference import VirtualMachinePreference
 from ocp_utilities.monitoring import Prometheus
-from packaging.version import parse
 from pytest_testconfig import config as py_config
 from timeout_sampler import TimeoutSampler
 
 import utilities.hco
-from tests.utils import download_and_extract_tar, update_cluster_cpu_model
+from tests.utils import download_and_extract_tar, update_cluster_cpu_model, update_hco_with_persistent_storage_config
 from utilities.bitwarden import get_cnv_tests_secret_by_name
 from utilities.constants import (
     AMD,
-    ARM_64,
     AUDIT_LOGS_PATH,
     CDI_KUBEVIRT_HYPERCONVERGED,
     CLUSTER,
@@ -92,8 +95,8 @@ from utilities.constants import (
     KUBEMACPOOL_MAC_CONTROLLER_MANAGER,
     KUBEMACPOOL_MAC_RANGE_CONFIG,
     LINUX_BRIDGE,
+    MASTER_NODE_LABEL_KEY,
     MIGRATION_POLICY_VM_LABEL,
-    NODE_ROLE_KUBERNETES_IO,
     NODE_TYPE_WORKER_LABEL,
     OC_ADM_LOGS_COMMAND,
     OS_FLAVOR_RHEL,
@@ -136,6 +139,7 @@ from utilities.infra import (
     get_artifactory_header,
     get_clusterversion,
     get_common_cpu_from_nodes,
+    get_daemonset_by_name,
     get_daemonset_yaml_file_with_image_hash,
     get_deployment_by_name,
     get_host_model_cpu,
@@ -145,6 +149,8 @@ from utilities.infra import (
     get_node_selector_dict,
     get_nodes_cpu_model,
     get_nodes_with_label,
+    get_pods,
+    get_schedulable_nodes_ips,
     get_subscription,
     get_utility_pods_from_nodes,
     label_nodes,
@@ -152,6 +158,8 @@ from utilities.infra import (
     name_prefix,
     run_virtctl_command,
     scale_deployment_replicas,
+    verify_image_info,
+    wait_for_pods_deletion,
 )
 from utilities.network import (
     EthernetNetworkConfigurationPolicy,
@@ -159,14 +167,17 @@ from utilities.network import (
     SriovIfaceNotFound,
     cloud_init,
     create_sriov_node_policy,
+    enable_hyperconverged_ovs_annotations,
     get_cluster_cni_type,
     network_device,
     network_nad,
     wait_for_node_marked_by_bridge,
+    wait_for_ovs_daemonset_resource,
+    wait_for_ovs_status,
 )
 from utilities.operator import (
+    cluster_with_icsp,
     disable_default_sources_in_operatorhub,
-    get_hco_csv_name_by_version,
     get_machine_config_pool_by_name,
 )
 from utilities.ssp import get_data_import_crons, get_ssp_resource
@@ -177,10 +188,10 @@ from utilities.storage import (
     get_storage_class_with_specified_volume_mode,
     get_test_artifact_server_url,
     is_snapshot_supported_by_sc,
+    re_import_boot_sources,
     remove_default_storage_classes,
     sc_is_hpp_with_immediate_volume_binding,
     update_default_sc,
-    verify_boot_sources_reimported,
 )
 from utilities.virt import (
     VirtualMachineForCloning,
@@ -189,6 +200,7 @@ from utilities.virt import (
     fedora_vm_body,
     get_base_templates_list,
     get_hyperconverged_kubevirt,
+    get_hyperconverged_ovs_annotations,
     get_kubevirt_hyperconverged_spec,
     kubernetes_taint_exists,
     running_vm,
@@ -211,7 +223,7 @@ ACCESS_TOKEN = {
     "accessTokenInactivityTimeout": None,
 }
 CNV_NOT_INSTALLED = "CNV not yet installed."
-EUS_ERROR_CODE = 98
+
 RWX_FS_STORAGE_CLASS_NAMES_LIST = [
     StorageClassNames.CEPHFS,
     StorageClassNames.TRIDENT_CSI_FSX,
@@ -337,24 +349,21 @@ def identity_provider_with_htpasswd(skip_unprivileged_client, admin_client, iden
     if skip_unprivileged_client:
         yield
     else:
-        existing_identity_providers = [
-            provider
-            for provider in identity_provider_config.instance.to_dict()["spec"].get("identityProviders") or []
-            if provider.get("name") != HTPASSWD_PROVIDER_DICT["name"]
-        ]
-        with ResourceEditor(
+        identity_provider_config_editor = ResourceEditor(
             patches={
                 identity_provider_config: {
                     "metadata": {"name": identity_provider_config.name},
                     "spec": {
-                        "identityProviders": [*existing_identity_providers, HTPASSWD_PROVIDER_DICT],
+                        "identityProviders": [HTPASSWD_PROVIDER_DICT],
                         "tokenConfig": ACCESS_TOKEN,
                     },
                 }
             }
-        ):
-            _wait_for_oauth_openshift_deployment()
-            yield
+        )
+        identity_provider_config_editor.update(backup_resources=True)
+        _wait_for_oauth_openshift_deployment()
+        yield
+        identity_provider_config_editor.restore()
 
 
 @pytest.fixture(scope="session")
@@ -399,6 +408,20 @@ def unprivileged_client(
 
 
 @pytest.fixture(scope="session")
+def schedulable_node_ips(schedulable_nodes):
+    """
+    Store all kubevirt.io/schedulable=true IPs
+    """
+    return get_schedulable_nodes_ips(nodes=schedulable_nodes)
+
+
+@pytest.fixture(scope="session")
+def skip_when_one_node(schedulable_nodes):
+    if len(schedulable_nodes) < 2:
+        pytest.skip("Test requires at least 2 nodes")
+
+
+@pytest.fixture(scope="session")
 def nodes(admin_client):
     yield list(Node.get(dyn_client=admin_client))
 
@@ -424,8 +447,8 @@ def workers(nodes):
 
 
 @pytest.fixture(scope="session")
-def control_plane_nodes(nodes):
-    return get_nodes_with_label(nodes=nodes, label=f"{NODE_ROLE_KUBERNETES_IO}/control-plane")
+def masters(nodes):
+    return get_nodes_with_label(nodes=nodes, label=MASTER_NODE_LABEL_KEY)
 
 
 @pytest.fixture(scope="session")
@@ -511,16 +534,16 @@ def workers_utility_pods(admin_client, workers, utility_daemonset, installing_cn
 
 
 @pytest.fixture(scope="session")
-def control_plane_utility_pods(admin_client, installing_cnv, control_plane_nodes, utility_daemonset):
+def masters_utility_pods(admin_client, installing_cnv, masters, utility_daemonset):
     """
-    Get utility pods from control plane nodes.
-    When the tests start we deploy a pod on every control plane node in the cluster using a daemonset.
+    Get utility pods from master nodes.
+    When the tests start we deploy a pod on every master node in the cluster using a daemonset.
     These pods have a label of cnv-test=utility and they are privileged pods with hostnetwork=true
     """
     if installing_cnv:
         return
     return get_utility_pods_from_nodes(
-        nodes=control_plane_nodes,
+        nodes=masters,
         admin_client=admin_client,
         label_selector="cnv-test=utility",
     )
@@ -538,6 +561,17 @@ def node_physical_nics(workers_utility_pods):
 
     LOGGER.info(f"Nodes physical NICs: {interfaces}")
     return interfaces
+
+
+@pytest.fixture(scope="session")
+def ovn_kubernetes_cluster(admin_client):
+    return get_cluster_cni_type(admin_client=admin_client) == "OVNKubernetes"
+
+
+@pytest.fixture(scope="session")
+def skip_if_ovn_cluster(ovn_kubernetes_cluster):
+    if ovn_kubernetes_cluster:
+        pytest.skip("Test cannot run on cluster with OVN network type")
 
 
 @pytest.fixture(scope="session")
@@ -614,6 +648,25 @@ def nodes_active_nics(
 @pytest.fixture(scope="session")
 def nodes_available_nics(nodes_active_nics):
     return {node: nodes_active_nics[node]["available"] for node in nodes_active_nics.keys()}
+
+
+@pytest.fixture(scope="session")
+def nodes_occupied_nics(nodes_active_nics):
+    return {node: nodes_active_nics[node]["occupied"] for node in nodes_active_nics.keys()}
+
+
+@pytest.fixture(scope="session")
+def multi_nics_nodes(hosts_common_available_ports):
+    """
+    Check if nodes has any available NICs
+    """
+    return len(hosts_common_available_ports) > 1
+
+
+@pytest.fixture(scope="session")
+def skip_if_no_multinic_nodes(multi_nics_nodes):
+    if not multi_nics_nodes:
+        pytest.skip("Only run on multi NICs node")
 
 
 @pytest.fixture(scope="module")
@@ -970,6 +1023,20 @@ def started_windows_vm(
     )
 
 
+def is_openshift(client):
+    namespaces = [ns.name for ns in Namespace.get(dyn_client=client)]
+    return "openshift-operators" in namespaces
+
+
+@pytest.fixture(scope="session")
+def skip_not_openshift(admin_client):
+    """
+    Skip test if tests run on kubernetes (and not openshift)
+    """
+    if not is_openshift(admin_client):
+        pytest.skip("Skipping test requiring OpenShift")
+
+
 @pytest.fixture(scope="session")
 def worker_nodes_ipv4_false_secondary_nics(nodes_available_nics, schedulable_nodes):
     """
@@ -1031,7 +1098,7 @@ def sriov_namespace():
 
 
 @pytest.fixture(scope="session")
-def sriov_nodes_states(admin_client, sriov_namespace, sriov_workers):
+def sriov_nodes_states(skip_when_no_sriov, admin_client, sriov_namespace, sriov_workers):
     sriov_nns_list = [
         SriovNetworkNodeState(client=admin_client, namespace=sriov_namespace.name, name=worker.name)
         for worker in sriov_workers
@@ -1043,6 +1110,13 @@ def sriov_nodes_states(admin_client, sriov_namespace, sriov_workers):
 def sriov_workers(schedulable_nodes):
     sriov_worker_label = "feature.node.kubernetes.io/network-sriov.capable"
     yield [node for node in schedulable_nodes if node.labels.get(sriov_worker_label) == "true"]
+
+
+@pytest.fixture(scope="session")
+def vlan_base_iface(skip_if_no_multinic_nodes, worker_node1, nodes_available_nics):
+    # Select the last NIC from the list as a way to ensure that the selected NIC
+    # is not already used (e.g. as a bond's port).
+    return nodes_available_nics[worker_node1.name][-1]
 
 
 @pytest.fixture(scope="session")
@@ -1138,48 +1212,38 @@ def cluster_common_modern_node_cpu(cluster_node_cpus):
 
 
 @pytest.fixture(scope="session")
-def host_cpu_model(schedulable_nodes, nodes_cpu_architecture):
+def host_cpu_model(schedulable_nodes):
     # get the host-model-cpu labels from the nodes
-    return None if nodes_cpu_architecture == ARM_64 else get_host_model_cpu(nodes=schedulable_nodes)
+    return get_host_model_cpu(nodes=schedulable_nodes)
 
 
 @pytest.fixture(scope="session")
-def cpu_for_migration(cluster_common_node_cpu, host_cpu_model, nodes_cpu_architecture):
+def cpu_for_migration(cluster_common_node_cpu, host_cpu_model):
     """
     Get a CPU model that is common for all nodes
     """
-    return (
-        None
-        if nodes_cpu_architecture == ARM_64
-        else find_common_cpu_model_for_live_migration(
-            cluster_cpu=cluster_common_node_cpu, host_cpu_model=host_cpu_model
-        )
-    )
+    return find_common_cpu_model_for_live_migration(cluster_cpu=cluster_common_node_cpu, host_cpu_model=host_cpu_model)
 
 
 @pytest.fixture(scope="session")
-def modern_cpu_for_migration(cluster_common_modern_node_cpu, host_cpu_model, nodes_cpu_architecture):
+def modern_cpu_for_migration(cluster_common_modern_node_cpu, host_cpu_model):
     """
     Get a modern CPU model that is common for all nodes
     """
-    return (
-        None
-        if nodes_cpu_architecture == ARM_64
-        else find_common_cpu_model_for_live_migration(
-            cluster_cpu=cluster_common_modern_node_cpu, host_cpu_model=host_cpu_model
-        )
+    return find_common_cpu_model_for_live_migration(
+        cluster_cpu=cluster_common_modern_node_cpu, host_cpu_model=host_cpu_model
     )
 
 
 @pytest.fixture(scope="module")
-def skip_if_no_common_cpu(cluster_common_node_cpu, nodes_cpu_architecture):
-    if not cluster_common_node_cpu and nodes_cpu_architecture != ARM_64:
+def skip_if_no_common_cpu(cluster_common_node_cpu):
+    if not cluster_common_node_cpu:
         pytest.skip("This is a heterogeneous cluster")
 
 
 @pytest.fixture(scope="module")
 def skip_if_no_common_modern_cpu(cluster_common_modern_node_cpu):
-    if not cluster_common_modern_node_cpu and nodes_cpu_architecture != ARM_64:
+    if not cluster_common_modern_node_cpu:
         pytest.skip("This is a heterogeneous cluster")
 
 
@@ -1311,6 +1375,36 @@ def kubevirt_feature_gates_scope_module(kubevirt_config_scope_module):
 
 
 @pytest.fixture(scope="session")
+def skip_when_no_sriov(admin_client):
+    try:
+        list(
+            CustomResourceDefinition.get(
+                dyn_client=admin_client,
+                name="sriovnetworknodestates.sriovnetwork.openshift.io",
+            )
+        )
+    except NotFoundError:
+        pytest.skip("Cluster without SR-IOV support")
+
+
+@pytest.fixture(scope="class")
+def ovs_daemonset(admin_client, hco_namespace):
+    return wait_for_ovs_daemonset_resource(admin_client=admin_client, hco_namespace=hco_namespace)
+
+
+@pytest.fixture()
+def hyperconverged_ovs_annotations_fetched(hyperconverged_resource_scope_function):
+    return get_hyperconverged_ovs_annotations(hyperconverged=hyperconverged_resource_scope_function)
+
+
+@pytest.fixture(scope="session")
+def network_addons_config_scope_session(admin_client):
+    nac = list(NetworkAddonsConfig.get(dyn_client=admin_client))
+    assert nac, "There should be one NetworkAddonsConfig CR."
+    return nac[0]
+
+
+@pytest.fixture(scope="session")
 def ocs_storage_class(cluster_storage_classes):
     """
     Get the OCS storage class if configured
@@ -1351,6 +1445,31 @@ def skip_test_if_no_csi_basic_sc(cluster_storage_classes_names):
             f"Skipping test, {HOSTPATH_CSI_BASIC} basic storage class is not deployed,"
             f"deployed storage classes: {cluster_storage_classes_names}"
         )
+
+
+@pytest.fixture(scope="session")
+def hyperconverged_ovs_annotations_enabled_scope_session(
+    admin_client,
+    hco_namespace,
+    hyperconverged_resource_scope_session,
+    network_addons_config_scope_session,
+):
+    yield from enable_hyperconverged_ovs_annotations(
+        admin_client=admin_client,
+        hco_namespace=hco_namespace,
+        hyperconverged_resource=hyperconverged_resource_scope_session,
+        network_addons_config=network_addons_config_scope_session,
+    )
+
+    # Make sure all ovs pods are deleted:
+    wait_for_ovs_status(network_addons_config=network_addons_config_scope_session, status=False)
+    wait_for_pods_deletion(
+        pods=get_pods(
+            dyn_client=admin_client,
+            namespace=hco_namespace,
+            label="app=ovs-cni",
+        )
+    )
 
 
 @pytest.fixture(scope="session")
@@ -1516,6 +1635,21 @@ def hco_spec(hyperconverged_resource_scope_function):
     return hyperconverged_resource_scope_function.instance.to_dict()["spec"]
 
 
+@pytest.fixture(scope="module")
+def is_post_cnv_upgrade_cluster(admin_client, hco_namespace):
+    return (
+        len(
+            list(
+                InstallPlan.get(
+                    dyn_client=admin_client,
+                    namespace=hco_namespace.name,
+                )
+            )
+        )
+        > 1
+    )
+
+
 @pytest.fixture(scope="session")
 def cluster_info(
     admin_client,
@@ -1570,7 +1704,7 @@ def openshift_current_version(admin_client):
 
 @pytest.fixture(scope="session")
 def ocp_current_version(openshift_current_version):
-    return parse(version=openshift_current_version.split("-")[0])
+    return packaging.version.parse(version=openshift_current_version.split("-")[0])
 
 
 @pytest.fixture(scope="session")
@@ -1665,6 +1799,7 @@ def term_handler_scope_session():
 
 @pytest.fixture(scope="session")
 def upgrade_bridge_on_all_nodes(
+    skip_if_no_multinic_nodes,
     label_schedulable_nodes,
     hosts_common_available_ports,
 ):
@@ -1757,7 +1892,7 @@ def upgrade_br1test_nad(upgrade_namespace_scope_session, upgrade_bridge_on_all_n
 
 
 @pytest.fixture(scope="session")
-def cnv_upgrade_stream(admin_client, pytestconfig, cnv_current_version, cnv_target_version):
+def cnv_upgrade_stream(admin_client, pytestconfig, cnv_current_version):
     """
     Verify if the upgrade can be performed by comparing the current and target versions.
 
@@ -1765,8 +1900,9 @@ def cnv_upgrade_stream(admin_client, pytestconfig, cnv_current_version, cnv_targ
         admin_client: The admin client instance.
         pytestconfig: The pytest configuration object.
         cnv_current_version: The current CNV version.
-        cnv_target_version: The target CNV version.
     """
+    cnv_target_version = pytestconfig.option.cnv_version
+
     upgrade_stream = determine_upgrade_stream(
         current_version=cnv_current_version,
         target_version=cnv_target_version,
@@ -1782,8 +1918,8 @@ def cnv_upgrade_stream(admin_client, pytestconfig, cnv_current_version, cnv_targ
 
 
 def determine_upgrade_stream(current_version, target_version):
-    current_cnv_version = parse(version=current_version.split("-")[0])
-    target_cnv_version = parse(version=target_version.split("-")[0])
+    current_cnv_version = packaging.version.parse(version=current_version.split("-")[0])
+    target_cnv_version = packaging.version.parse(version=target_version.split("-")[0])
 
     if current_cnv_version.major < target_cnv_version.major:
         return UpgradeStreams.X_STREAM
@@ -1842,18 +1978,13 @@ def rhel_latest_os_params():
 
 
 @pytest.fixture(scope="session")
-def hco_target_csv_name(cnv_target_version):
-    return get_hco_csv_name_by_version(cnv_target_version=cnv_target_version) if cnv_target_version else None
+def hco_target_version(cnv_target_version):
+    return f"kubevirt-hyperconverged-operator.v{cnv_target_version}"
 
 
 @pytest.fixture(scope="session")
 def cnv_target_version(pytestconfig):
     return pytestconfig.option.cnv_version
-
-
-@pytest.fixture(scope="session")
-def cnv_channel(pytestconfig):
-    return pytestconfig.option.cnv_channel
 
 
 @pytest.fixture()
@@ -1929,14 +2060,15 @@ def golden_images_data_import_crons_scope_class(admin_client, golden_images_name
 
 
 @pytest.fixture(scope="session")
-def compact_cluster(nodes, workers, control_plane_nodes):
-    return len(nodes) == len(workers) == len(control_plane_nodes) == 3
+def skip_if_not_sno_cluster(sno_cluster):
+    if not sno_cluster:
+        pytest.skip("Skip test on non-SNO cluster")
 
 
 @pytest.fixture(scope="session")
-def skip_if_compact_cluster(compact_cluster):
-    if compact_cluster:
-        pytest.skip("Test cannot run on compact cluster")
+def skip_if_sno_cluster(sno_cluster):
+    if sno_cluster:
+        pytest.skip("Skip test on SNO cluster")
 
 
 @pytest.fixture(scope="session")
@@ -1976,11 +2108,8 @@ def bin_directory_to_os_path(os_path_environment, bin_directory, virtctl_binary,
 
 
 @pytest.fixture(scope="session")
-def artifactory_setup(pytestconfig):
+def artifactory_setup():
     LOGGER.info("Checking for artifactory credentials:")
-    if pytestconfig.option.skip_artifactory_check:
-        LOGGER.warning("Explicitly skipping artifactory setup check due to use of --skip-artifactory-check")
-        return
     if not (os.environ.get("ARTIFACTORY_TOKEN") and os.environ.get("ARTIFACTORY_USER")):
         raise MissingEnvironmentVariableError("Please set ARTIFACTORY_USER and ARTIFACTORY_TOKEN environment variables")
 
@@ -2023,6 +2152,12 @@ def generated_ssh_key_for_vm_access(ssh_key_tmpdir_scope_session):
 
 
 @pytest.fixture(scope="session")
+def skip_on_ocp_upgrade(pytestconfig):
+    if pytestconfig.option.upgrade == "ocp":
+        pytest.skip("This test is not supported for OCP upgrade")
+
+
+@pytest.fixture(scope="session")
 def rhel9_http_image_url():
     return get_http_image_url(image_directory=Images.Rhel.DIR, image_name=Images.Rhel.RHEL9_4_IMG)
 
@@ -2054,9 +2189,7 @@ def skip_if_no_storage_class_for_snapshot(storage_class_for_snapshot):
 @pytest.fixture()
 def audit_logs():
     """Get audit logs names"""
-    output = subprocess.getoutput(
-        f"{OC_ADM_LOGS_COMMAND} --role=control-plane {AUDIT_LOGS_PATH} | grep audit"
-    ).splitlines()
+    output = subprocess.getoutput(f"{OC_ADM_LOGS_COMMAND} --role=master {AUDIT_LOGS_PATH} | grep audit").splitlines()
     nodes_logs = defaultdict(list)
     for line in output:
         try:
@@ -2186,6 +2319,20 @@ def common_vm_preference_param_dict(request):
     return common_preference_dict
 
 
+@pytest.fixture(scope="session")
+def ocp_qe_art_image_url(ocp_current_version, nodes_cpu_architecture, generated_pulled_secret):
+    ocp_qe_image = (
+        "quay.io/openshift-qe-optional-operators/aosqe-index:v"
+        f"{ocp_current_version.major}.{ocp_current_version.minor}"
+    )
+    verify_image_info(
+        image_url=ocp_qe_image,
+        generated_pulled_secret=generated_pulled_secret,
+        nodes_cpu_architecture=nodes_cpu_architecture,
+    )
+    return ocp_qe_image
+
+
 @pytest.fixture(scope="module")
 def disabled_default_sources_in_operatorhub_scope_module(admin_client, installing_cnv):
     if installing_cnv:
@@ -2198,6 +2345,19 @@ def disabled_default_sources_in_operatorhub_scope_module(admin_client, installin
 @pytest.fixture(scope="module")
 def kmp_deployment(hco_namespace):
     return Deployment(namespace=hco_namespace.name, name=KUBEMACPOOL_MAC_CONTROLLER_MANAGER)
+
+
+@pytest.fixture(scope="class")
+def running_metric_vm(namespace, unprivileged_client):
+    name = "running-metrics-vm"
+    with VirtualMachineForTests(
+        name=name,
+        namespace=namespace.name,
+        body=fedora_vm_body(name=name),
+        client=unprivileged_client,
+    ) as vm:
+        running_vm(vm=vm, wait_for_cloud_init=True)
+        yield vm
 
 
 @pytest.fixture()
@@ -2215,6 +2375,15 @@ def vm_from_template_with_existing_dv(
         existing_data_volume=data_volume_scope_function,
     ) as vm:
         yield vm
+
+
+@pytest.fixture(scope="module")
+def virt_handler_daemonset_scope_module(hco_namespace, admin_client):
+    return get_daemonset_by_name(
+        admin_client=admin_client,
+        daemonset_name="virt-handler",
+        namespace_name=hco_namespace.name,
+    )
 
 
 @pytest.fixture()
@@ -2286,19 +2455,30 @@ def migration_policy_with_bandwidth():
         yield mp
 
 
-@pytest.fixture(scope="class")
-def migration_policy_with_bandwidth_scope_class():
-    with MigrationPolicy(
-        name="migration-policy",
-        bandwidth_per_migration="128Ki",
-        vmi_selector=MIGRATION_POLICY_VM_LABEL,
-    ) as mp:
-        yield mp
-
-
 @pytest.fixture(scope="session")
 def gpu_nodes(nodes):
     return get_nodes_with_label(nodes=nodes, label="nvidia.com/gpu.present")
+
+
+@pytest.fixture(scope="session")
+def skip_if_no_gpu_node(gpu_nodes):
+    if not gpu_nodes:
+        pytest.skip("Only run on a Cluster with at-least one GPU Worker node")
+
+
+@pytest.fixture(scope="session")
+def cnv_version(cnv_current_version):
+    return packaging.version.parse(version=cnv_current_version)
+
+
+@pytest.fixture()
+def cnv_prometheus_rule_by_name(cnv_prometheus_rules_matrix__function__):
+    prometheus_rule = PrometheusRule(
+        namespace=py_config["hco_namespace"],
+        name=cnv_prometheus_rules_matrix__function__,
+    )
+    assert prometheus_rule.exists
+    return prometheus_rule
 
 
 @pytest.fixture(scope="session")
@@ -2310,6 +2490,11 @@ def worker_machine1(worker_node1):
     if machine.exists:
         return machine
     raise ResourceNotFoundError(f"Machine object for {worker_node1.name} doesn't exists")
+
+
+@pytest.fixture(scope="session")
+def is_idms_cluster():
+    return not cluster_with_icsp()
 
 
 @pytest.fixture(scope="session")
@@ -2367,7 +2552,7 @@ def rhel_vm_with_instancetype_and_preference_for_cloning(namespace, unprivileged
 
 
 @pytest.fixture(scope="class")
-def migrated_vm_multiple_times(request, vm_for_migration_test):
+def migrated_vm_multiple_times(request, skip_when_one_node, vm_for_migration_test):
     vmim = []
     for migration_index in range(request.param):
         migration_obj = VirtualMachineInstanceMigration(
@@ -2386,11 +2571,9 @@ def migrated_vm_multiple_times(request, vm_for_migration_test):
 
 
 @pytest.fixture()
-def removed_default_storage_classes(admin_client, golden_images_namespace, cluster_storage_classes):
+def removed_default_storage_classes(cluster_storage_classes):
     with remove_default_storage_classes(cluster_storage_classes=cluster_storage_classes):
         yield
-    if not verify_boot_sources_reimported(admin_client=admin_client, namespace=golden_images_namespace.name):
-        pytest.fail("Failed to reimport all boot sources at teardown")
 
 
 @pytest.fixture(scope="session")
@@ -2490,22 +2673,22 @@ def updated_default_storage_class_ocs_virt(
         )
         != "true"
     ):
-        boot_source_imported_successfully = False
+        failed_update_boot_sources = False
         with remove_default_storage_classes(cluster_storage_classes=cluster_storage_classes):
             with update_default_sc(default=True, storage_class=ocs_storage_class):
-                boot_source_imported_successfully = verify_boot_sources_reimported(
+                failed_update_boot_sources = re_import_boot_sources(
                     admin_client=admin_client,
                     namespace=golden_images_namespace.name,
                 )
-                if boot_source_imported_successfully:
+                if not failed_update_boot_sources:
                     yield
 
-        # on teardown, wait for the original sources to re-create
-        verify_boot_sources_reimported(
+        # on teardown, delete the boot sources and wait for the original sources to re-create
+        re_import_boot_sources(
             admin_client=admin_client,
             namespace=golden_images_namespace.name,
         )
-        if not boot_source_imported_successfully:
+        if failed_update_boot_sources:
             exit_pytest_execution(message=f"Failed to set {ocs_storage_class.name} as default storage class")
     else:
         yield
@@ -2537,6 +2720,7 @@ def dvs_for_upgrade(
             size=rhel_latest_os_params["rhel_dv_size"],
             bind_immediate_annotation=True,
             hostpath_node=worker_node1.name if sc_is_hpp_with_immediate_volume_binding(sc=storage_class) else None,
+            privileged_client=admin_client,
             api_name="storage",
         )
         dv.create()
@@ -2609,9 +2793,25 @@ def is_aws_cluster():
 
 
 @pytest.fixture(scope="session")
+def is_rosa_cluster(is_aws_cluster):
+    if not is_aws_cluster:
+        return False
+    for tag in get_infrastructure().instance.status.platformStatus.aws.get("resourceTags", []):
+        if tag.get("key") == "red-hat-clustertype" and tag.get("value") == "rosa":
+            return True
+    return False
+
+
+@pytest.fixture(scope="session")
 def skip_on_aws_cluster(is_aws_cluster):
     if is_aws_cluster:
         pytest.skip("This test is skipped on an AWS cluster")
+
+
+@pytest.fixture(scope="session")
+def skip_on_rosa_cluster(is_rosa_cluster):
+    if is_rosa_cluster:
+        pytest.skip("This test is skipped on ROSA cluster")
 
 
 @pytest.fixture()
@@ -2734,9 +2934,32 @@ def rwx_fs_available_storage_classes_names(cluster_storage_classes_names):
     ]
 
 
-@pytest.fixture()
-def storage_class_name_scope_function(storage_class_matrix__function__):
-    return [*storage_class_matrix__function__][0]
+@pytest.fixture(scope="session")
+def rwx_fs_default_storage(default_sc):
+    return default_sc if default_sc.name in RWX_FS_STORAGE_CLASS_NAMES_LIST else None
+
+
+@pytest.fixture(scope="module")
+def persistent_storage_hco_config(
+    rwx_fs_default_storage, hyperconverged_resource_scope_module, rwx_fs_available_storage_classes_names
+):
+    if rwx_fs_default_storage:
+        LOGGER.info(
+            f"Default storage class {rwx_fs_default_storage.name} supports accessMode RWX + volumeMode Filesystem"
+        )
+        yield
+    elif rwx_fs_available_storage_classes_names:
+        with update_hco_with_persistent_storage_config(
+            hco_cr=hyperconverged_resource_scope_module,
+            storage_class=rwx_fs_available_storage_classes_names[0],
+        ):
+            LOGGER.info(
+                f"{rwx_fs_available_storage_classes_names[0]} is set as storage class for persistent state PVCs"
+            )
+            yield
+    else:
+        LOGGER.warning("No accessMode RWX + volumeMode Filesystem supported storage present on cluster!")
+        yield
 
 
 @pytest.fixture(scope="session")
@@ -2770,8 +2993,3 @@ def nmstate_namespace(admin_client):
     nmstate_ns = Namespace(name="openshift-nmstate")
     assert nmstate_ns.exists, "Namespace openshift-nmstate doesn't exist"
     return nmstate_ns
-
-
-@pytest.fixture()
-def ipv6_single_stack_cluster(ipv4_supported_cluster, ipv6_supported_cluster):
-    return ipv6_supported_cluster and not ipv4_supported_cluster

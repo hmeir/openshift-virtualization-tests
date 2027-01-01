@@ -60,27 +60,27 @@ def verify_cdi_app_label(cdi_resources, cnv_version):
         elif resource.kind == "ConfigMap" and resource.name not in CDI_CONFIGMAPS:
             continue
         else:
-            assert resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/component"] == "storage", (
-                f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/component for {resource.name}"
-            )
-            assert resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/part-of"] == "hyperconverged-cluster", (
-                f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/part-of for {resource.name}"
-            )
-            assert resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/version"] == cnv_version, (
-                f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/version for {resource.name}"
-            )
+            assert (
+                resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/component"] == "storage"
+            ), f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/component for {resource.name}"
+            assert (
+                resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/part-of"] == "hyperconverged-cluster"
+            ), f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/part-of for {resource.name}"
+            assert (
+                resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/version"] == cnv_version
+            ), f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/version for {resource.name}"
             if resource.name.startswith(CDI_OPERATOR):
-                assert resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by"] == "olm", (
-                    f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by for {resource.name}"
-                )
+                assert (
+                    resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by"] == "olm"
+                ), f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by for {resource.name}"
             elif resource.kind == "Secret" and resource.name == "cdi-api-signing-key":
-                assert resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by"] == CDI_APISERVER, (
-                    f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by for {resource.name}"
-                )
+                assert (
+                    resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by"] == CDI_APISERVER
+                ), f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by for {resource.name}"
             else:
-                assert resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by"] == CDI_OPERATOR, (
-                    f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by for {resource.name}"
-                )
+                assert (
+                    resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by"] == CDI_OPERATOR
+                ), f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by for {resource.name}"
 
 
 @pytest.fixture(scope="module")

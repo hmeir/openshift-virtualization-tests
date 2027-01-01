@@ -21,9 +21,9 @@ from timeout_sampler import TimeoutSampler
 
 import tests.storage.utils as storage_utils
 import utilities.storage
-from tests.os_params import RHEL_LATEST
 from utilities.constants import (
     CDI_UPLOADPROXY,
+    HTTP_OK,
     TIMEOUT_1MIN,
     TIMEOUT_3MIN,
     TIMEOUT_5MIN,
@@ -34,7 +34,6 @@ from utilities.storage import check_disk_count_in_vm, get_downloaded_artifact
 
 LOGGER = logging.getLogger(__name__)
 HTTP_UNAUTHORIZED = 401
-HTTP_OK = 200
 
 
 def wait_for_upload_response_code(token, data, response_code, asynchronous=False):
@@ -54,7 +53,7 @@ def wait_for_upload_response_code(token, data, response_code, asynchronous=False
 
 
 @pytest.mark.polarion("CNV-2318")
-def test_cdi_uploadproxy_route_owner_references(hco_namespace):
+def test_cdi_uploadproxy_route_owner_references(skip_not_openshift, hco_namespace):
     route = Route(name=CDI_UPLOADPROXY, namespace=hco_namespace.name)
     assert route.instance
     assert route.instance["metadata"]["ownerReferences"][0]["name"] == "cdi-deployment"
@@ -196,6 +195,7 @@ def test_successful_upload_with_supported_formats(
     indirect=True,
 )
 @pytest.mark.sno
+@pytest.mark.gating
 @pytest.mark.polarion("CNV-2018")
 def test_successful_upload_token_validity(
     namespace,
@@ -218,7 +218,16 @@ def test_successful_upload_token_validity(
     ) as utr:
         token = utr.create().status.token
         wait_for_upload_response_code(token=token, data=upload_file_path, response_code=HTTP_OK)
-        dv.wait_for_dv_success()
+        dv.wait_for_condition(
+            condition=DataVolume.Condition.Type.RUNNING,
+            status=DataVolume.Condition.Status.TRUE,
+            timeout=TIMEOUT_5MIN,
+        )
+        dv.wait_for_condition(
+            condition=DataVolume.Condition.Type.READY,
+            status=DataVolume.Condition.Status.TRUE,
+            timeout=TIMEOUT_5MIN,
+        )
 
 
 @pytest.mark.parametrize(
@@ -319,7 +328,7 @@ def test_successful_upload_missing_file_in_transit(namespace, storage_class_matr
     dv_name = "cnv-2017"
     storage_class = [*storage_class_matrix__class__][0]
     get_downloaded_artifact(
-        remote_name=RHEL_LATEST["image_path"],
+        remote_name=f"{Images.Rhel.DIR}/{Images.Rhel.RHEL8_0_IMG}",
         local_name=upload_file_path,
     )
     upload_process = multiprocessing.Process(

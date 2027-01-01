@@ -21,22 +21,22 @@ def get_mismatched_fields_list(
     mismatch_list = []
     if vm_instancetype_dict["name"] != instancetype_object_dict["metadata"]["name"]:
         mismatch_list.append(
-            f"expected vm instancetype name to be: {instancetype_object_dict['metadata']['name']} "
-            f"got {vm_instancetype_dict['name']}"
+            f'expected vm instancetype name to be: {instancetype_object_dict["metadata"]["name"]} '
+            f'got {vm_instancetype_dict["name"]}'
         )
     if vm_instancetype_dict["kind"] != instancetype_object_dict["kind"]:
         mismatch_list.append(
-            f"expected vm instancetype kind to be: {vm_instancetype_dict['kind']} "
-            f"got {instancetype_object_dict['kind']}"
+            f'expected vm instancetype kind to be: {vm_instancetype_dict["kind"]} '
+            f'got {instancetype_object_dict["kind"]}'
         )
     if vm_reference_dict["name"] != preference_object_dict["metadata"]["name"]:
         mismatch_list.append(
-            f"expected vm preference name to be: {instancetype_object_dict['metadata']['name']} "
-            f"got {vm_instancetype_dict['name']}"
+            f'expected vm preference name to be: {instancetype_object_dict["metadata"]["name"]} '
+            f'got {vm_instancetype_dict["name"]}'
         )
     if vm_reference_dict["kind"] != preference_object_dict["kind"]:
         mismatch_list.append(
-            f"expected vm preference kind to be: {vm_instancetype_dict['kind']} got {instancetype_object_dict['kind']}"
+            f'expected vm preference kind to be: {vm_instancetype_dict["kind"]} got {instancetype_object_dict["kind"]}'
         )
     return mismatch_list
 

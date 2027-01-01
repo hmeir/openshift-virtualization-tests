@@ -15,8 +15,7 @@ from utilities.constants import OS_FLAVOR_WINDOWS, TIMEOUT_3MIN, VIRTIO_WIN
 from utilities.storage import data_volume_template_with_source_ref_dict
 from utilities.virt import VirtualMachineForTests, migrate_vm_and_verify, running_vm
 
-pytestmark = [pytest.mark.special_infra, pytest.mark.high_resource_vm]
-
+pytestmark = pytest.mark.usefixtures("skip_on_psi_cluster")
 
 LOGGER = logging.getLogger(__name__)
 TESTS_CLASS_NAME = "TestWindowsGuestTools"
@@ -53,7 +52,7 @@ class WindowsVMWithGuestTools(VirtualMachineForTests):
 
 
 def verify_cdrom_in_xml(vm):
-    vmi_devices = vm.privileged_vmi.xml_dict["domain"]["devices"]
+    vmi_devices = vm.vmi.xml_dict["domain"]["devices"]
     for device_dict in vmi_devices["disk"]:
         for entry in device_dict.items():
             if entry == ("@device", "cdrom"):
@@ -91,8 +90,7 @@ def vm_with_guest_tools(
         vm_instance_type=VirtualMachineClusterInstancetype(name="u1.large"),
         vm_preference=VirtualMachineClusterPreference(name="windows.10"),
         data_volume_template=data_volume_template_with_source_ref_dict(
-            data_source=golden_image_data_source_scope_class,
-            storage_class=py_config["default_storage_class"],
+            data_source=golden_image_data_source_scope_class
         ),
         termination_grace_period=TIMEOUT_3MIN,
         os_flavor=OS_FLAVOR_WINDOWS,
@@ -112,9 +110,9 @@ def migrated_vm_with_guest_tools(
 
 @pytest.mark.polarion("CNV-9794")
 def test_win_virtio_image(virtio_win_image, hco_csv_win_virtio_image):
-    assert virtio_win_image == hco_csv_win_virtio_image, (
-        f"Mismatch between virtio images. CM image: {virtio_win_image}; CSV image: {hco_csv_win_virtio_image}"
-    )
+    assert (
+        virtio_win_image == hco_csv_win_virtio_image
+    ), f"Mismatch between virtio images. CM image: {virtio_win_image}; CSV image: {hco_csv_win_virtio_image}"
 
 
 @pytest.mark.parametrize(
@@ -145,6 +143,7 @@ class TestWindowsGuestTools:
     @pytest.mark.dependency(depends=[f"{TESTS_CLASS_NAME}::vm_with_guest_tools"])
     def test_migrate_vm_with_windows_guest_tools(
         self,
+        skip_when_one_node,
         skip_if_no_common_modern_cpu,
         skip_access_mode_rwo_scope_class,
         vm_with_guest_tools,

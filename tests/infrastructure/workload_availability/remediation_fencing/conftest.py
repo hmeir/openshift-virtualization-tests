@@ -19,6 +19,12 @@ from utilities.virt import (
 )
 
 
+@pytest.fixture(scope="session")
+def skip_if_compact_cluster(nodes, workers, masters):
+    if len(nodes) == len(workers) == len(masters) == 3:
+        pytest.skip("Test cannot run on compact cluster")
+
+
 @pytest.fixture(scope="module")
 def checkup_nodehealthcheck_operator_deployment(admin_client):
     wait_for_csv_successful_state(

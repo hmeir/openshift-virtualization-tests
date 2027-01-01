@@ -62,7 +62,7 @@ def windows_vm_for_snapshot(
 @pytest.fixture()
 def snapshot_windows_directory(windows_vm_for_snapshot):
     cmd = shlex.split(
-        f'powershell -command "New-Item -Path {WINDOWS_DIRECTORY_PATH} -ItemType Directory"',
+        f'powershell -command "New-Item -Path {WINDOWS_DIRECTORY_PATH} -ItemType Directory -Force"',
     )
     run_ssh_commands(host=windows_vm_for_snapshot.ssh_exec, commands=cmd, wait_timeout=TIMEOUT_2MIN, sleep=TIMEOUT_5SEC)
     assert_directory_existence(

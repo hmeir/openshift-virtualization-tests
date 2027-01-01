@@ -39,9 +39,9 @@ def test_verify_ssp_cr_conditions(ssp_resource_scope_function):
         for condition in ssp_resource_scope_function.instance.status.conditions
         if condition.type in DEFAULT_RESOURCE_CONDITIONS.keys()
     }
-    assert resource_conditions == DEFAULT_RESOURCE_CONDITIONS, (
-        f"SSP CR conditions failed. Actual: {resource_conditions}, expected: {DEFAULT_RESOURCE_CONDITIONS}."
-    )
+    assert (
+        resource_conditions == DEFAULT_RESOURCE_CONDITIONS
+    ), f"SSP CR conditions failed. Actual: {resource_conditions}, expected: {DEFAULT_RESOURCE_CONDITIONS}."
 
 
 @pytest.mark.parametrize(
@@ -101,11 +101,11 @@ def test_podantiaffinity(
     virt_template_validator_without_affinity,
     virt_template_validator_without_podantiaffinity,
 ):
-    assert not virt_template_validator_without_affinity, (
-        f"Affinity is not defined in {virt_template_validator_without_affinity}"
-    )
+    assert (
+        not virt_template_validator_without_affinity
+    ), f"Affinity is not defined in {virt_template_validator_without_affinity}"
 
-    assert not virt_template_validator_without_podantiaffinity, (
-        f"podantiaffinity not defined in {virt_template_validator_without_podantiaffinity}"
-    )
+    assert (
+        not virt_template_validator_without_podantiaffinity
+    ), f"podantiaffinity not defined in {virt_template_validator_without_podantiaffinity}"
     assert not pods_with_same_node, f"pods {pods_with_same_node} are getting scheduled on same nodes"

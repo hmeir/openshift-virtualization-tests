@@ -25,8 +25,12 @@ def vgpu_on_nodes(nodes_with_supported_gpus, supported_gpu_device):
 
 
 @pytest.fixture(scope="session")
-def rhel_data_volume(
+def rhel_vm_for_upgrade_session_scope(
+    unprivileged_client,
     admin_client,
+    upgrade_namespace_scope_session,
+    supported_gpu_device,
+    nodes_with_supported_gpus,
 ):
     with create_dv(
         client=admin_client,
@@ -39,39 +43,20 @@ def rhel_data_volume(
         size=RHEL_LATEST["dv_size"],
     ) as dv:
         dv.wait_for_dv_success(timeout=TIMEOUT_30MIN)
-        yield dv
-
-
-@pytest.fixture(scope="session")
-def rhel_data_source(
-    admin_client,
-    rhel_data_volume,
-):
-    with DataSource(
-        name=rhel_data_volume.name,
-        namespace=rhel_data_volume.namespace,
-        client=admin_client,
-        source=generate_data_source_dict(dv=rhel_data_volume),
-    ) as ds:
-        yield ds
-
-
-@pytest.fixture(scope="session")
-def rhel_vm_for_upgrade_session_scope(
-    unprivileged_client,
-    upgrade_namespace_scope_session,
-    supported_gpu_device,
-    nodes_with_supported_gpus,
-    rhel_data_source,
-):
-    with vm_from_template(
-        vm_name="rhel-vgpu-gpus-spec-vm",
-        client=unprivileged_client,
-        namespace=upgrade_namespace_scope_session.name,
-        template_labels=RHEL_LATEST_LABELS,
-        data_source=rhel_data_source,
-        node_selector=get_node_selector_dict(node_selector=nodes_with_supported_gpus[0].name),
-        gpu_name=supported_gpu_device.get(VGPU_DEVICE_NAME_STR),
-        eviction_strategy=ES_NONE,
-    ) as vm:
-        yield vm
+        with DataSource(
+            name=dv.name,
+            namespace=dv.namespace,
+            client=admin_client,
+            source=generate_data_source_dict(dv=dv),
+        ) as ds:
+            with vm_from_template(
+                vm_name="rhel-vgpu-gpus-spec-vm",
+                client=unprivileged_client,
+                namespace=upgrade_namespace_scope_session.name,
+                template_labels=RHEL_LATEST_LABELS,
+                data_source=ds,
+                node_selector=get_node_selector_dict(node_selector=nodes_with_supported_gpus[0].name),
+                gpu_name=supported_gpu_device.get(VGPU_DEVICE_NAME_STR),
+                eviction_strategy=ES_NONE,
+            ) as vm:
+                yield vm

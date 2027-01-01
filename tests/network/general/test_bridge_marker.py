@@ -8,7 +8,7 @@ from timeout_sampler import TimeoutExpiredError
 from utilities.constants import LINUX_BRIDGE, TIMEOUT_2MIN, TIMEOUT_30SEC
 from utilities.infra import get_node_selector_dict
 from utilities.network import network_device, network_nad
-from utilities.virt import VirtualMachineForTests, fedora_vm_body
+from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 # todo: revisit the hardcoded value and consolidate it with default timeout
 # (perhaps by exposing it via test configuration parameter)
@@ -17,6 +17,8 @@ _VM_NOT_RUNNING_TIMEOUT = TIMEOUT_30SEC
 BRIDGEMARKER1 = "bridgemarker1"
 BRIDGEMARKER2 = "bridgemarker2"
 BRIDGEMARKER3 = "bridgemarker3"
+
+pytestmark = pytest.mark.sno
 
 
 @contextmanager
@@ -79,8 +81,7 @@ def bridge_attached_vmi_for_bridge_marker_device_exists(namespace, bridge_marker
     with create_bridge_attached_vm_for_bridge_marker(
         namespace=namespace, bridge_marker_bridge_network=bridge_marker_bridge_network
     ) as vm:
-        vm.start(wait=True)
-        vm.wait_for_agent_connected()
+        running_vm(vm=vm, wait_for_cloud_init=True)
         yield vm.vmi
 
 
@@ -111,7 +112,7 @@ def bridge_device_on_all_nodes():
 
 
 @pytest.fixture()
-def non_homogenous_bridges(worker_node1, worker_node2):
+def non_homogenous_bridges(skip_when_one_node, worker_node1, worker_node2):
     with network_device(
         interface_type=LINUX_BRIDGE,
         nncp_name="bridge-marker2",
@@ -134,7 +135,6 @@ def _assert_failure_reason_is_bridge_missing(pod, bridge):
     assert f"Insufficient {missing_resource}" in cond.message
 
 
-@pytest.mark.sno
 @pytest.mark.polarion("CNV-2234")
 def test_bridge_marker_no_device(bridge_marker_bridge_network, bridge_attached_vmi_for_bridge_marker_no_device):
     """Check that VMI fails to start when bridge device is missing."""
@@ -148,7 +148,6 @@ def test_bridge_marker_no_device(bridge_marker_bridge_network, bridge_attached_v
 
 # note: the order of fixtures is important because we should first create the
 # device before attaching a VMI to it
-@pytest.mark.sno
 @pytest.mark.gating
 @pytest.mark.polarion("CNV-2235")
 def test_bridge_marker_device_exists(bridge_device_on_all_nodes, bridge_attached_vmi_for_bridge_marker_device_exists):

@@ -1,14 +1,12 @@
 import logging
 
 import pytest
-from ocp_resources.migration_policy import MigrationPolicy
-from ocp_resources.resource import Resource
 from ocp_resources.template import Template
 
 from tests.utils import (
     clean_up_migration_jobs,
+    hotplug_resource,
     hotplug_resource_and_wait_hotplug_migration_finish,
-    hotplug_spec_vm,
 )
 from tests.virt.utils import append_feature_gate_to_hco
 from utilities.constants import (
@@ -34,7 +32,7 @@ def vm_with_memory_load(
     unprivileged_client,
     namespace,
     golden_image_data_source_scope_function,
-    modern_cpu_for_migration,
+    nodes_intel_cpu_model,
     vm_cpu_flags,
 ):
     with vm_instance_from_template(
@@ -42,7 +40,7 @@ def vm_with_memory_load(
         unprivileged_client=unprivileged_client,
         namespace=namespace,
         data_source=golden_image_data_source_scope_function,
-        vm_cpu_model=modern_cpu_for_migration,
+        vm_cpu_model=nodes_intel_cpu_model,
         vm_cpu_flags=vm_cpu_flags,
     ) as vm:
         yield vm
@@ -79,7 +77,7 @@ def hotplugged_vm(
 def hotplugged_sockets_memory_guest(request, hotplugged_vm, unprivileged_client):
     param = request.param
     if param.get("skip_migration"):
-        hotplug_spec_vm(vm=hotplugged_vm, sockets=param.get("sockets"), memory_guest=param.get("memory_guest"))
+        hotplug_resource(vm=hotplugged_vm, sockets=param.get("sockets"), memory_guest=param.get("memory_guest"))
     else:
         hotplug_resource_and_wait_hotplug_migration_finish(
             vm=hotplugged_vm,
@@ -106,15 +104,5 @@ def enabled_featuregate_scope_function(
         resource=hyperconverged_resource_scope_function,
         client=admin_client,
         namespace=hco_namespace,
-    ):
-        yield
-
-
-@pytest.fixture(scope="class")
-def migration_policy_with_allow_auto_converge(namespace):
-    with MigrationPolicy(
-        name="migration-policy-auto-converge",
-        namespace_selector={f"{Resource.ApiGroup.KUBERNETES_IO}/metadata.name": namespace.name},
-        allow_auto_converge=True,
     ):
         yield

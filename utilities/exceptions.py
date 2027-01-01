@@ -64,10 +64,6 @@ class OsDictNotFoundError(Exception):
     pass
 
 
-class StorageCheckupConditionTimeoutExpiredError(Exception):
-    pass
-
-
 class StorageSanityError(Exception):
     def __init__(self, err_str):
         self.err_str = err_str
@@ -99,7 +95,3 @@ class MissingResourceException(Exception):
 
     def __str__(self):
         return f"No resources of type {self.resource} were found. Please check the test environment setup."
-
-
-class UnsupportedGPUDeviceError(Exception):
-    """Exception raised when a GPU device ID is not supported."""

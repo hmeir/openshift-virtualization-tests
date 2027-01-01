@@ -16,7 +16,7 @@ class TestDisableCommonBootImageImport:
         ssp_cr_spec,
     ):
         assert SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME not in ssp_cr_spec[COMMON_TEMPLATES_KEY_NAME], (
-            f"the key exists, not as expected: key={SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME} spec={ssp_cr_spec}"
+            "the key exists, not as expected: " f"key={SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME} spec={ssp_cr_spec}"
         )
 
     @pytest.mark.polarion("CNV-8183")

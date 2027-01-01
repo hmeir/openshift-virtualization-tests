@@ -10,14 +10,14 @@ LOGGER = logging.getLogger(__name__)
 
 
 def run_must_gather(
-    image_url: str = "",
-    target_base_dir: str = "",
-    script_name: str = "",
-    node_name: str = "",
-    flag_names: str = "",
-    timeout: str = f"{TIMEOUT_15MIN}s",
-    since: str | None = None,
-) -> str:
+    image_url="",
+    target_base_dir="",
+    script_name="",
+    node_name="",
+    flag_names="",
+    timeout=f"{TIMEOUT_15MIN}s",
+    since=None,
+):
     """
     Run must gather command with an option to create target directory.
 
@@ -34,7 +34,6 @@ def run_must_gather(
             must-gather. However, flag_names can not be passed without script_name
         since (str, optional): since when the data should be collected. format is: '(+|-)[0-9]+(s|m|h|d)'
         timeout (str, optional): runs the debug pods for specified duration
-
     Returns:
         str: command output
     """
@@ -83,9 +82,9 @@ def collect_must_gather(
     must_gather_tmpdir,
     must_gather_image_url,
     script_name="/usr/bin/gather",
+    node_name="",
     flag_names="",
     timeout="",
-    node_name="",
 ):
     """
     Run must gather command and puts the content in directory.
@@ -94,9 +93,10 @@ def collect_must_gather(
         must_gather_tmpdir (str): tmp dir for must gather data
         must_gather_image_url (str): image url for must gather command
         script_name (str): must-gather script name or path
+        node_name (str, optional): node name to run the debug pods on.
         flag_names (str, optional): comma separated list of must-gather flags
         timeout (str, optional): runs the debug pods for specified duration
-        node_name (str, optional): node name to run the debug pods on.
+
     Returns:
         str: output directory with must gather content
     """

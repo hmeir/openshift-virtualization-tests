@@ -21,9 +21,9 @@ def assert_log_verbosity_level_in_virt_pods(virt_pods_list):
         pod.name for pod in virt_pods_list if f"verbosity to {VIRT_LOG_VERBOSITY_LEVEL_6}" not in pod.log()
     ]
 
-    assert not failed_log_verbosity_level_pods, (
-        f"Not found correct verbosity setting in pods: {failed_log_verbosity_level_pods}"
-    )
+    assert (
+        not failed_log_verbosity_level_pods
+    ), f"Not found correct verbosity setting in pods: {failed_log_verbosity_level_pods}"
 
 
 @pytest.fixture()

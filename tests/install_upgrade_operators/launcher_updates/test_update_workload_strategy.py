@@ -1,6 +1,5 @@
 import pytest
 
-from tests.install_upgrade_operators.constants import WORKLOAD_UPDATE_STRATEGY_KEY_NAME, WORKLOADUPDATEMETHODS
 from tests.install_upgrade_operators.launcher_updates.constants import (
     CUSTOM_BATCH_EVICTION_INTERVAL,
     CUSTOM_BATCH_EVICTION_INTERVAL_INT,
@@ -16,6 +15,7 @@ from tests.install_upgrade_operators.launcher_updates.constants import (
     MOD_DEFAULT_BATCH_EVICTION_SIZE_ZERO,
     MOD_DEFAULT_WORKLOAD_UPDATE_METHOD,
     MOD_DEFAULT_WORKLOAD_UPDATE_METHOD_EMPTY,
+    WORKLOAD_UPDATE_STRATEGY_KEY_NAME,
 )
 from tests.install_upgrade_operators.utils import wait_for_spec_change
 from utilities.hco import get_hco_spec
@@ -30,13 +30,17 @@ class TestLauncherUpdateAll:
         [
             pytest.param(
                 "hyperconverged",
-                CUSTOM_WORKLOAD_UPDATE_STRATEGY,
+                {
+                    WORKLOAD_UPDATE_STRATEGY_KEY_NAME: CUSTOM_WORKLOAD_UPDATE_STRATEGY,
+                },
                 marks=pytest.mark.polarion("CNV-6926"),
                 id="test_hyperconverged_modify_custom_workload_update_strategy_all",
             ),
             pytest.param(
                 "kubevirt",
-                CUSTOM_WORKLOAD_UPDATE_STRATEGY,
+                {
+                    WORKLOAD_UPDATE_STRATEGY_KEY_NAME: CUSTOM_WORKLOAD_UPDATE_STRATEGY,
+                },
                 marks=pytest.mark.polarion("CNV-6927"),
                 id="test_kubevirt_modify_custom_workload_update_strategy",
             ),
@@ -83,7 +87,9 @@ class TestCustomWorkLoadStrategy:
                         }
                     },
                 },
-                MOD_DEFAULT_BATCH_EVICTION_INTERVAL,
+                {
+                    WORKLOAD_UPDATE_STRATEGY_KEY_NAME: MOD_DEFAULT_BATCH_EVICTION_INTERVAL,
+                },
                 marks=pytest.mark.polarion("CNV-6932"),
                 id="test_hyperconverged_modify_custom_workloadUpdateStrategy_batchEvictionInterval",
             ),
@@ -93,7 +99,9 @@ class TestCustomWorkLoadStrategy:
                         "spec": {WORKLOAD_UPDATE_STRATEGY_KEY_NAME: {"batchEvictionSize": CUSTOM_BATCH_EVICTION_SIZE}}
                     },
                 },
-                MOD_DEFAULT_BATCH_EVICTION_SIZE,
+                {
+                    WORKLOAD_UPDATE_STRATEGY_KEY_NAME: MOD_DEFAULT_BATCH_EVICTION_SIZE,
+                },
                 marks=pytest.mark.polarion("CNV-6933"),
                 id="test_hyperconverged_modify_custom_workloadUpdateStrategy_batchEvictionSize",
             ),
@@ -105,7 +113,9 @@ class TestCustomWorkLoadStrategy:
                         }
                     },
                 },
-                MOD_DEFAULT_WORKLOAD_UPDATE_METHOD,
+                {
+                    WORKLOAD_UPDATE_STRATEGY_KEY_NAME: MOD_DEFAULT_WORKLOAD_UPDATE_METHOD,
+                },
                 marks=pytest.mark.polarion("CNV-6934"),
                 id="test_hyperconverged_modify_custom_workloadUpdateStrategy_workloadUpdateMethods",
             ),
@@ -113,7 +123,9 @@ class TestCustomWorkLoadStrategy:
                 {
                     "patch": {"spec": {WORKLOAD_UPDATE_STRATEGY_KEY_NAME: {"workloadUpdateMethods": []}}},
                 },
-                MOD_DEFAULT_WORKLOAD_UPDATE_METHOD_EMPTY,
+                {
+                    WORKLOAD_UPDATE_STRATEGY_KEY_NAME: MOD_DEFAULT_WORKLOAD_UPDATE_METHOD_EMPTY,
+                },
                 marks=pytest.mark.polarion("CNV-6935"),
                 id="test_hyperconverged_modify_workloadUpdateStrategy_workloadUpdateMethods_empty",
             ),
@@ -121,7 +133,9 @@ class TestCustomWorkLoadStrategy:
                 {
                     "patch": {"spec": {WORKLOAD_UPDATE_STRATEGY_KEY_NAME: {"batchEvictionInterval": "0s"}}},
                 },
-                MOD_DEFAULT_BATCH_EVICTION_INTERVAL_ZERO,
+                {
+                    WORKLOAD_UPDATE_STRATEGY_KEY_NAME: MOD_DEFAULT_BATCH_EVICTION_INTERVAL_ZERO,
+                },
                 marks=pytest.mark.polarion("CNV-6936"),
                 id="test_hyperconverged_modify_workloadUpdateStrategy_batchEvictionInterval_zero",
             ),
@@ -135,7 +149,9 @@ class TestCustomWorkLoadStrategy:
                         }
                     },
                 },
-                MOD_DEFAULT_BATCH_EVICTION_INTERVAL_INT,
+                {
+                    WORKLOAD_UPDATE_STRATEGY_KEY_NAME: MOD_DEFAULT_BATCH_EVICTION_INTERVAL_INT,
+                },
                 marks=pytest.mark.polarion("CNV-6937"),
                 id="Test_hyperconverged_modify_workloadUpdateStrategy_batchEvictionInterval_large_value",
             ),
@@ -143,7 +159,9 @@ class TestCustomWorkLoadStrategy:
                 {
                     "patch": {"spec": {WORKLOAD_UPDATE_STRATEGY_KEY_NAME: {"batchEvictionSize": 0}}},
                 },
-                MOD_DEFAULT_BATCH_EVICTION_SIZE_ZERO,
+                {
+                    WORKLOAD_UPDATE_STRATEGY_KEY_NAME: MOD_DEFAULT_BATCH_EVICTION_SIZE_ZERO,
+                },
                 marks=pytest.mark.polarion("CNV-6938"),
                 id="Test_hyperconverged_modify_workloadUpdateStrategy_batchEvictionSize_zero",
             ),
@@ -155,7 +173,9 @@ class TestCustomWorkLoadStrategy:
                         }
                     },
                 },
-                MOD_DEFAULT_BATCH_EVICTION_SIZE_INT,
+                {
+                    WORKLOAD_UPDATE_STRATEGY_KEY_NAME: MOD_DEFAULT_BATCH_EVICTION_SIZE_INT,
+                },
                 marks=pytest.mark.polarion("CNV-6939"),
                 id="test_hyperconverged_modify_workloadUpdateStrategy_batchEvictionSize_large_value",
             ),
@@ -171,8 +191,6 @@ class TestCustomWorkLoadStrategy:
             get_spec_func=lambda: get_hco_spec(admin_client=admin_client, hco_namespace=hco_namespace),
             base_path=[WORKLOAD_UPDATE_STRATEGY_KEY_NAME],
         )
-        if expected == MOD_DEFAULT_WORKLOAD_UPDATE_METHOD_EMPTY:
-            del expected[WORKLOADUPDATEMETHODS]
         wait_for_spec_change(
             expected=expected,
             get_spec_func=lambda: get_hyperconverged_kubevirt(admin_client=admin_client, hco_namespace=hco_namespace)

@@ -7,7 +7,6 @@ import shutil
 import socket
 import sys
 
-import pytest
 from ocp_resources.config_map import ConfigMap
 from ocp_resources.namespace import Namespace
 from ocp_resources.resource import ResourceEditor
@@ -21,12 +20,9 @@ from utilities.constants import (
     POD_SECURITY_NAMESPACE_LABELS,
     TIMEOUT_2MIN,
 )
-from utilities.data_collector import get_data_collector_base_directory, write_to_file
-from utilities.exceptions import MissingEnvironmentVariableError
 from utilities.infra import exit_pytest_execution
 
 LOGGER = logging.getLogger(__name__)
-INI_MARKER_COUNT_KEY: pytest.StashKey[int] = pytest.StashKey()
 
 
 def get_base_matrix_name(matrix_name):
@@ -88,44 +84,6 @@ def get_matrix_params(pytest_config, matrix_name):
     return _matrix_params if isinstance(_matrix_params, list) else [_matrix_params]
 
 
-def _validate_storage_class_options(
-    cmd_default_storage_class: str | None = None,
-    cmdline_storage_class_matrix: list[str] | None = None,
-) -> None:
-    """Validates that storage class CLI options reference existing storage classes.
-    Args:
-        cmd_default_storage_class: Value from --default-storage-class CLI option.
-        cmdline_storage_class_matrix: Parsed values from --storage-class-matrix CLI option.
-    Raises:
-        ValueError: If any storage class name is not found in py_config["system_storage_class_matrix"].
-    """
-    available_sc_names = [sc_name for sc in py_config["system_storage_class_matrix"] for sc_name in sc]
-
-    if cmdline_storage_class_matrix:
-        # Verify storage classes passed via --storage-class-matrix are supported
-        if invalid_sc_names := set(cmdline_storage_class_matrix) - set(available_sc_names):
-            raise ValueError(
-                f"Storage class(es) {sorted(invalid_sc_names)} from --storage-class-matrix not found. "
-                f"Available storage classes: {available_sc_names}"
-            )
-
-        # Verify default storage class passed via --default-storage-class exists in --storage-class-matrix
-        if cmd_default_storage_class and cmd_default_storage_class not in cmdline_storage_class_matrix:
-            raise ValueError(
-                f"Default storage class '{cmd_default_storage_class}' not in --storage-class-matrix. "
-                f"Matrix storage classes: {cmdline_storage_class_matrix}"
-            )
-
-        return
-
-    # Verify default storage class passed via --default-storage-class is supported (when matrix is not passed from cli)
-    if cmd_default_storage_class and cmd_default_storage_class not in available_sc_names:
-        raise ValueError(
-            f"Default storage class '{cmd_default_storage_class}' not found in system storage class matrix. "
-            f"Available storage classes: {available_sc_names}"
-        )
-
-
 def config_default_storage_class(session):
     # Default storage class selection order:
     # 1. --default-storage-class from command line
@@ -137,43 +95,26 @@ def config_default_storage_class(session):
     global_config_default_sc = py_config["default_storage_class"]
     cmd_default_storage_class = session.config.getoption(name="default_storage_class")
     cmdline_storage_class_matrix = session.config.getoption(name="storage_class_matrix")
-    system_storage_class_matrix = py_config["system_storage_class_matrix"]
-
-    parsed_cmdline_matrix = cmdline_storage_class_matrix.split(",") if cmdline_storage_class_matrix else None
-    try:
-        _validate_storage_class_options(
-            cmd_default_storage_class=cmd_default_storage_class,
-            cmdline_storage_class_matrix=parsed_cmdline_matrix,
-        )
-    except ValueError as error:
-        error_message = str(error)
-        target_location = os.path.join(get_data_collector_base_directory(), "utilities", "pytest_exit_errors")
-        write_to_file(
-            file_name="storage_class_validation_error",
-            content=error_message,
-            base_directory=target_location,
-        )
-        pytest.exit(reason=error_message, returncode=4)
-
     updated_default_sc = None
     if cmd_default_storage_class:
         updated_default_sc = cmd_default_storage_class
-    elif parsed_cmdline_matrix:
+    elif cmdline_storage_class_matrix:
+        cmdline_storage_class_matrix = cmdline_storage_class_matrix.split(",")
         updated_default_sc = (
-            global_config_default_sc if global_config_default_sc in parsed_cmdline_matrix else parsed_cmdline_matrix[0]
+            global_config_default_sc
+            if global_config_default_sc in cmdline_storage_class_matrix
+            else cmdline_storage_class_matrix[0]
         )
 
     # Update only if the requested default sc is not the same as set in global_config
     if updated_default_sc and updated_default_sc != global_config_default_sc:
         py_config["default_storage_class"] = updated_default_sc
-        matching_configurations = [
+        default_storage_class_configuration = [
             sc_dict
-            for sc in system_storage_class_matrix
+            for sc in py_config["storage_class_matrix"]
             for sc_name, sc_dict in sc.items()
             if sc_name == updated_default_sc
-        ]
-
-        default_storage_class_configuration = matching_configurations[0]
+        ][0]
 
         py_config["default_volume_mode"] = default_storage_class_configuration["volume_mode"]
         py_config["default_access_mode"] = default_storage_class_configuration["access_mode"]
@@ -211,7 +152,7 @@ def stop_if_run_in_progress():
     run_in_progress = run_in_progress_config_map()
     if run_in_progress.exists:
         exit_pytest_execution(
-            message=f"openshift-virtualization-tests run already in progress: \n{run_in_progress.instance.data}"
+            message=f"cnv-tests run already in progress: \n{run_in_progress.instance.data}"
             f"\nAfter verifying no one else is performing tests against the cluster, run:"
             f"\n'oc delete configmap -n {run_in_progress.namespace} {run_in_progress.name}'",
             return_code=100,
@@ -264,89 +205,18 @@ def skip_if_pytest_flags_exists(pytest_config):
     return pytest_config.getoption("--collect-only") or pytest_config.getoption("--setup-plan")
 
 
-def get_artifactory_server_url(cluster_host_url, session):
+def get_artifactory_server_url(cluster_host_url):
     LOGGER.info(f"Getting artifactory server information using cluster host url: {cluster_host_url}")
     artifactory_server = os.environ.get("ARTIFACTORY_SERVER")
     if artifactory_server:
         LOGGER.warning(f"Using user requested ARTIFACTORY_SERVER environment variable: {artifactory_server}")
         return artifactory_server
     else:
-        if session and session.config.getoption("--disabled-bitwarden"):
-            raise MissingEnvironmentVariableError(
-                "Bitwarden access is disabled (`--disabled-bitwarden`) and `ARTIFACTORY_SERVER` env var is not set. "
-                "Please set `ARTIFACTORY_SERVER` or remove `--disabled-bitwarden`."
-            )
-
-        servers = get_cnv_tests_secret_by_name(secret_name="artifactory_servers", session=session)
+        servers = get_cnv_tests_secret_by_name(secret_name="artifactory_servers")
         matching_server = [servers[domain_key] for domain_key in servers if domain_key in cluster_host_url]
         if matching_server:
             artifactory_server = matching_server[0]
         else:
-            default_server_data = get_cnv_tests_secret_by_name(
-                secret_name="default_artifactory_server", session=session
-            )
-            if not default_server_data or "server" not in default_server_data:
-                raise MissingEnvironmentVariableError(
-                    "Could not retrieve default artifactory server from Bitwarden. "
-                    "Please set ARTIFACTORY_SERVER environment variable."
-                )
-            artifactory_server = default_server_data["server"]
+            artifactory_server = get_cnv_tests_secret_by_name(secret_name="default_artifactory_server")["server"]
     LOGGER.info(f"Using artifactory server: {artifactory_server}")
     return artifactory_server
-
-
-def get_cnv_version_explorer_url(pytest_config):
-    if (
-        pytest_config.getoption("install")
-        or pytest_config.getoption("upgrade") in ("eus", "cnv")
-        or pytest_config.getoption("upgrade_custom") in ("eus", "cnv")
-    ):
-        LOGGER.info("Checking for cnv version explorer url:")
-        version_explorer_url = os.environ.get("CNV_VERSION_EXPLORER_URL")
-        if not version_explorer_url:
-            raise MissingEnvironmentVariableError("Please set CNV_VERSION_EXPLORER_URL environment variable")
-        return version_explorer_url
-
-
-def attach_datadog_junit_markers(
-    config: pytest.Config,
-    items: list[pytest.Item],
-) -> None:
-    """Attach test markers as Datadog JUnit XML properties when --junitxml is enabled.
-
-    Excludes pytest built-in/plugin markers (registered after pytest_configure) and repo plumbing,
-    ordering, and value-bearing ID markers, emitting sorted, deduplicated, idempotent
-    dd_tags[test.marker.<name>]="true" entries on item.user_properties.
-
-    Args:
-        config: Pytest configuration object.
-        items: Collected pytest items to annotate.
-    """
-    if not getattr(config.option, "xmlpath", None):
-        return
-
-    excluded_repo_markers = frozenset({
-        "data_collector_scope",
-        "early",
-        "first",
-        "incremental",
-        "jira",
-        "last",
-        "order",
-        "polarion",
-        "skip_must_gather_collection",
-    })
-    ini_marker_count = config.stash[INI_MARKER_COUNT_KEY]
-    plugin_markers = {
-        line.partition(":")[0].partition("(")[0].strip() for line in config.getini(name="markers")[ini_marker_count:]
-    }
-    excluded_markers = excluded_repo_markers | plugin_markers
-
-    for item in items:
-        existing_property_names = {prop_name for prop_name, _prop_value in item.user_properties}
-        for marker_name in sorted({marker.name for marker in item.iter_markers()} - excluded_markers):
-            property_name = f"dd_tags[test.marker.{marker_name}]"
-            if property_name not in existing_property_names:
-                item.user_properties.append((property_name, "true"))
-
-    LOGGER.info(f"Recorded Datadog JUnit XML marker properties for {len(items)} collected tests")

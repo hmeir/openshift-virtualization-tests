@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+
 """
 Pytest conftest file for CNV tests
 """
@@ -9,48 +10,34 @@ import os
 import os.path
 import pathlib
 import re
-import shlex
 import shutil
 import traceback
-from typing import Any
 
 import pytest
 import shortuuid
-from _pytest.config import Config
-from _pytest.nodes import Collector, Node
-from _pytest.reports import CollectReport, TestReport
-from _pytest.runner import CallInfo
 from kubernetes.dynamic.exceptions import ConflictError
 from ocp_resources.resource import get_client
-from packaging.version import Version
-from pyhelper_utils.shell import run_command
-from pytest import Item
+from ocp_resources.storage_class import StorageClass
 from pytest_testconfig import config as py_config
 
 import utilities.infra
 from utilities.bitwarden import get_cnv_tests_secret_by_name
-from utilities.constants import QUARANTINED, SETUP_ERROR, TIMEOUT_5MIN, NamespacesNames
+from utilities.constants import QUARANTINED, TIMEOUT_1MIN, TIMEOUT_5MIN, StorageClassNames
 from utilities.data_collector import (
     collect_default_cnv_must_gather_with_vm_gather,
     get_data_collector_dir,
-    get_scope_identifier,
     set_data_collector_directory,
     set_data_collector_values,
 )
 from utilities.database import Database
 from utilities.exceptions import MissingEnvironmentVariableError, StorageSanityError
-from utilities.infra import _inject_failure_junit
-from utilities.junit_ai_utils import enrich_junit_xml, setup_ai_analysis
 from utilities.logger import setup_logging
 from utilities.pytest_utils import (
-    INI_MARKER_COUNT_KEY,
-    attach_datadog_junit_markers,
     config_default_storage_class,
     deploy_run_in_progress_config_map,
     deploy_run_in_progress_namespace,
     get_artifactory_server_url,
     get_base_matrix_name,
-    get_cnv_version_explorer_url,
     get_matrix_params,
     reorder_early_fixtures,
     run_in_progress_config_map,
@@ -58,6 +45,7 @@ from utilities.pytest_utils import (
     skip_if_pytest_flags_exists,
     stop_if_run_in_progress,
 )
+from utilities.storage import HppCsiStorageClass
 
 LOGGER = logging.getLogger(__name__)
 BASIC_LOGGER = logging.getLogger("basic")
@@ -73,8 +61,6 @@ EXCLUDE_MARKER_FROM_TIER2_MARKER = [
     "longevity",
     "ovs_brcnv",
     "node_remediation",
-    "swap",
-    "numa",
 ]
 
 TEAM_MARKERS = {
@@ -87,17 +73,8 @@ TEAM_MARKERS = {
     "infrastructure": ["infrastructure", "deprecated_api"],
     "data_protection": ["data_protection", "deprecated_api"],
 }
-NAMESPACE_COLLECTION = {
-    "storage": [NamespacesNames.OPENSHIFT_STORAGE],
-    "network": ["openshift-nmstate"],
-    "virt": [],
-}
-MUST_GATHER_IGNORE_EXCEPTION_LIST = [
-    MissingEnvironmentVariableError,
-    StorageSanityError,
-    ConflictError,
-]
-INSPECT_BASE_COMMAND = "oc adm inspect"
+
+MUST_GATHER_IGNORE_EXCEPTION_LIST = [MissingEnvironmentVariableError, StorageSanityError, ConflictError]
 
 
 def pytest_addoption(parser):
@@ -111,19 +88,10 @@ def pytest_addoption(parser):
     leftovers_collector = parser.getgroup(name="LeftoversCollector")
     scale_group = parser.getgroup(name="Scale")
     session_group = parser.getgroup(name="Session")
-    ci_group = parser.getgroup(name="CI")
-    ai_insights_group = parser.getgroup(name="ai-job-insight")
-
     # Upgrade addoption
+    install_upgrade_group.addoption("--upgrade", choices=["cnv", "ocp"], help="Run OCP or CNV upgrade tests")
     install_upgrade_group.addoption(
-        "--upgrade",
-        choices=["cnv", "ocp", "eus"],
-        help="Run OCP or CNV or EUS upgrade tests",
-    )
-    install_upgrade_group.addoption(
-        "--upgrade_custom",
-        choices=["cnv", "ocp"],
-        help="Run OCP or CNV upgrade tests with custom lanes",
+        "--upgrade_custom", choices=["cnv", "ocp"], help="Run OCP or CNV upgrade tests with custom lanes"
     )
 
     # CNV upgrade options
@@ -148,11 +116,6 @@ def pytest_addoption(parser):
         help="OCP image to upgrade to. Images can be found under "
         "https://openshift-release.apps.ci.l2s4.p1.openshiftapps.com/",
     )
-    # EUS Upgrade options
-    install_upgrade_group.addoption(
-        "--eus-ocp-images",
-        help="Comma-separated OCP images to use for EUS-to-EUS upgrade.",
-    )
     install_upgrade_group.addoption(
         "--upgrade-skip-default-sc-setup",
         help="Skip the fixture that changes the default sc in upgrade lane",
@@ -166,6 +129,7 @@ def pytest_addoption(parser):
     )
     # Matrix addoption
     matrix_group.addoption("--storage-class-matrix", help="Storage class matrix to use")
+    matrix_group.addoption("--bridge-device-matrix", help="Bridge device matrix to use")
     matrix_group.addoption("--rhel-os-matrix", help="RHEL OS matrix to use")
     matrix_group.addoption("--windows-os-matrix", help="Windows OS matrix to use")
     matrix_group.addoption("--fedora-os-matrix", help="Fedora OS matrix to use")
@@ -222,11 +186,6 @@ def pytest_addoption(parser):
         help="Skip cluster_sanity check",
         action="store_true",
     )
-    cluster_sanity_group.addoption(
-        "--cluster-sanity-skip-webhook-check",
-        help="Skip webhook check in cluster_sanity fixture",
-        action="store_true",
-    )
     # Log collector group
     data_collector_group.addoption(
         "--data-collector",
@@ -266,32 +225,6 @@ def pytest_addoption(parser):
         help="Session id to use for the test run.",
         default=shortuuid.uuid(),
     )
-    # TODO: Remove this option, once tests are marked explicitly with artifactory and bitwarden markers
-    session_group.addoption(
-        "--skip-artifactory-check",
-        action="store_true",
-        default=False,
-        help="Skip artifactory environment variable checks. To be used for tests that does not need articatory access",
-    )
-    session_group.addoption(
-        "--skip-virt-sanity-check",
-        action="store_true",
-        default=False,
-        help="Skip verification that cluster has all required capabilities for virt special_infra marked tests",
-    )
-    ci_group.addoption(
-        "--disabled-bitwarden",
-        action="store_true",
-        help="Disable Bitwarden access for tests that don't require secrets",
-    )
-
-    # AI
-    ai_insights_group.addoption(
-        "--analyze-with-ai",
-        action="store_true",
-        default=False,
-        help="Enrich JUnit XML with AI-powered analysis from jenkins-job-insight. `JJI_SERVER_URL` env var is required",
-    )
 
 
 def pytest_cmdline_main(config):
@@ -299,31 +232,19 @@ def pytest_cmdline_main(config):
     # Make pytest tmp dir unique for current session
     config.option.basetemp = f"{config.option.basetemp}-{config.option.session_id}"
 
-    upgrade_option = config.getoption("upgrade")
-    if upgrade_option == "ocp" and not config.getoption("ocp_image"):
+    if config.getoption("upgrade") == "ocp" and not config.getoption("ocp_image"):
         raise ValueError("Running with --upgrade ocp: Missing --ocp-image")
 
-    if upgrade_option in ("cnv", "eus"):
+    if config.getoption("upgrade") == "cnv":
         if not config.getoption("cnv_version"):
             raise ValueError("Missing --cnv-version")
         if not config.getoption("cnv_image"):
-            if upgrade_option == "eus" or config.getoption("cnv_source") != "production":
+            if config.getoption("cnv_source") != "production":
                 raise ValueError("Missing --cnv-image")
-
-    if upgrade_option == "eus" and not config.option.collectonly:
-        cnv_version = config.getoption("cnv_version")
-        if Version(version=cnv_version).minor % 2:
-            raise ValueError(f"EUS target version {cnv_version} must have an even minor version")
-        eus_ocp_images = config.getoption("eus_ocp_images")
-        if not (eus_ocp_images and len(eus_ocp_images.split(",")) == 2):
-            raise ValueError(
-                f"Two OCP images are needed for EUS-to-EUS upgrade with --eus-ocp-images."
-                f" Provided images: {eus_ocp_images}"
-            )
 
     # Default value is set as this value is used to set test name in
     # tests.upgrade_params.UPGRADE_TEST_DEPENDENCY_NODE_ID which is needed for pytest dependency marker
-    py_config["upgraded_product"] = upgrade_option or config.getoption("--upgrade_custom") or "cnv"
+    py_config["upgraded_product"] = config.getoption("--upgrade") or config.getoption("--upgrade_custom") or "cnv"
     py_config["cnv_source"] = config.getoption("--cnv-source")
     py_config["cnv_subscription_channel"] = config.getoption("--cnv-channel")
 
@@ -335,11 +256,11 @@ def pytest_cmdline_main(config):
     if rhel_os_violation or windows_os_violation or fedora_os_violation or centos_os_violation:
         raise ValueError("os matrix and latest os options are mutually exclusive.")
 
-    if upgrade_option == "cnv" and config.getoption("cnv_source") and not config.getoption("cnv_version"):
+    if config.getoption("upgrade") == "cnv" and config.getoption("cnv_source") and not config.getoption("cnv_version"):
         raise ValueError("Running with --cnv-source: Missing --cnv-version")
 
 
-def add_polarion_parameters_to_user_properties(item: Item, matrix_name: str) -> None:
+def add_polarion_parameters_to_user_properties(item, matrix_name):
     values = re.findall("(#.*?#)", item.name)  # Extract all substrings enclosed in '#' from item.name
     for value in values:
         value = value.strip("#")
@@ -351,7 +272,7 @@ def add_polarion_parameters_to_user_properties(item: Item, matrix_name: str) -> 
                 item.user_properties.append((f"polarion-parameter-{matrix_name}", value))
 
 
-def add_test_id_markers(item: Item, marker_name: str) -> None:
+def add_test_id_markers(item, marker_name):
     for marker in item.iter_markers(name=marker_name):
         test_id = marker.args[0]
         if marker_name == "polarion":
@@ -359,112 +280,86 @@ def add_test_id_markers(item: Item, marker_name: str) -> None:
         item.user_properties.append((marker_name, test_id))
 
 
-def add_tier2_marker(item: Item) -> None:
+def add_tier2_marker(item):
     markers = [mark.name for mark in list(item.iter_markers())]
     if not [mark for mark in markers if mark in EXCLUDE_MARKER_FROM_TIER2_MARKER]:
         item.add_marker(marker="tier2")
 
 
-def mark_tests_by_team(item: Item) -> None:
+def mark_tests_by_team(item):
     for team, vals in TEAM_MARKERS.items():
         if item.location[0].split("/")[1] in vals:
             item.add_marker(marker=team)
 
 
-def filter_upgrade_tests(
-    items: list[Item],
-    config: Config,
-) -> tuple[list[Item], list[Item]]:
+def filter_upgrade_tests(items, config, upgrade_markers):
     upgrade_tests, non_upgrade_tests = [], []
-    upgrade_markers = {"upgrade", "upgrade_custom"}
-    chosen_upgrade_markers = {marker for marker in upgrade_markers if config.getoption(f"--{marker}")}
-    upgrade_markers_to_collect = chosen_upgrade_markers or upgrade_markers
 
     for item in items:
-        if upgrade_markers_to_collect.intersection(set(item.keywords)):
+        if set(upgrade_markers).intersection(set(item.keywords)):
             upgrade_tests.append(item)
         else:
             non_upgrade_tests.append(item)
 
-    # If upgrade marker configured, select specific upgrade tests by marker, and discard the others.
-    if chosen_upgrade_markers:
+    if any(config.getoption(f"--{marker}") for marker in upgrade_markers):
+        # If performing OCP upgrade, remove tests marked with pytest.mark.cnv_upgrade.
+        # If performing CNV upgrade, remove test marked with pytest.mark.ocp_upgrade,
+        # and determine if we are running the cnv upgrade test for production source or for stage/osbs.
+        cnv_source = config.getoption("--cnv-source")
+
         upgrade_tests, discard = remove_upgrade_tests_based_on_config(
-            cnv_source=config.getoption("--cnv-source"),
+            cnv_source=cnv_source,
             upgrade_tests=upgrade_tests,
         )
         return upgrade_tests, [*non_upgrade_tests, *discard]
 
-    # If no upgrade marker in config, discard all upgrade tests.
     return non_upgrade_tests, upgrade_tests
 
 
-def remove_upgrade_tests_based_on_config(
-    cnv_source: str,
-    upgrade_tests: list[Item],
-) -> tuple[list[Item], list[Item]]:
-    """
-    Filter the correct upgrade tests to execute based on config, since only one lane can be chosen.
-    If performing OCP upgrade, keep only the tests with pytest.mark.ocp_upgrade.
-    If performing EUS upgrade, keep only the tests with pytest.mark.eus_upgrade.
-    If performing CNV upgrade, keep only the tests with pytest.mark.cnv_upgrade.
-    In addition, determine if we are running the cnv upgrade test for production source or for stage/osbs.
+def filter_deprecated_api_tests(items, config):
+    # filter out deprecated api tests, if explicitly asked or if running upgrade/install tests
+    items_to_return = []
+    if config.getoption("--skip-deprecated-api-test") or config.getoption("--install") or config.getoption("--upgrade"):
+        deprecated_api_tests = []
+        for item in items:
+            if "deprecated_api" in item.keywords:
+                deprecated_api_tests.append(item)
+            else:
+                items_to_return.append(item)
 
-    Args:
-        cnv_source(str): cnv source option.
-        upgrade_tests(list): list of upgrade tests.
-    """
-    keep: list[Item] = []
-    marker_str = f"{py_config['upgraded_product']}_upgrade"
+        config.hook.pytest_deselected(items=deprecated_api_tests)
+        return items_to_return
+    return items
 
+
+def remove_upgrade_tests_based_on_config(cnv_source, upgrade_tests):
+    (
+        ocp_upgrade_test,
+        cnv_upgrade_test_with_prod_src,
+        cnv_upgrade_test_no_prod_src,
+    ) = (None, None, None)
+    cnv_upgrade_tests = []
     for test in upgrade_tests:
-        if marker_str == "cnv_upgrade" and "cnv_upgrade_process" in test.name:
-            # choose the right cnv_upgrade test according to cnv_source.
-            # production cnv_upgrade_test if prod source, otherwise the stage/osbs one
-            if (cnv_source == "production") == ("production_source" in test.name):
-                keep.append(test)
-        elif marker_str in test.keywords:
-            keep.append(test)
-
-    discard = [test for test in upgrade_tests if test not in keep]
+        if "ocp_upgrade" in test.keywords:
+            ocp_upgrade_test = test
+        elif "cnv_upgrade" in test.keywords:
+            cnv_upgrade_tests.append(test)
+            if "production_source" in test.name:
+                cnv_upgrade_test_with_prod_src = test
+            else:
+                cnv_upgrade_test_no_prod_src = test
+    if py_config["upgraded_product"] == "cnv":
+        discard = [
+            cnv_upgrade_test_no_prod_src if cnv_source == "production" else cnv_upgrade_test_with_prod_src,
+            ocp_upgrade_test,
+        ]
+    else:
+        discard = cnv_upgrade_tests
+    keep = [test for test in upgrade_tests if test not in discard]
     return keep, discard
 
 
-def filter_deprecated_api_tests(items: list[Item], config: Config) -> list[Item]:
-    # filter out deprecated api tests, if explicitly asked or if running upgrade/install tests
-    if (
-        config.getoption("--skip-deprecated-api-test")
-        or config.getoption("--install")
-        or config.getoption("--upgrade")
-        or config.getoption("--upgrade_custom")
-    ):
-        discard_tests, items_to_return = remove_tests_from_list(items=items, filter_str="deprecated_api")
-        config.hook.pytest_deselected(items=discard_tests)
-        return items_to_return
-    return items
-
-
-def filter_sno_only_tests(items: list[Item], config: Config) -> list[Item]:
-    if config.getoption("-m") and "sno" not in config.getoption("-m"):
-        discard_tests, items_to_return = remove_tests_from_list(items=items, filter_str="single_node_tests")
-        config.hook.pytest_deselected(items=discard_tests)
-        return items_to_return
-    return items
-
-
-def remove_tests_from_list(items: list[Item], filter_str: str) -> tuple[list[Item], list[Item]]:
-    discard_tests: list[Item] = []
-    items_to_return: list[Item] = []
-    for item in items:
-        if filter_str in item.keywords:
-            discard_tests.append(item)
-        else:
-            items_to_return.append(item)
-    return discard_tests, items_to_return
-
-
-@pytest.hookimpl(tryfirst=True)
 def pytest_configure(config):
-    config.stash[INI_MARKER_COUNT_KEY] = len(config.getini(name="markers"))
     # test_deprecation_audit_logs should always run regardless the path that passed to pytest.
     deprecation_tests_dir_path = "tests/deprecated_api"
     file_or_dir = config.option.file_or_dir
@@ -508,11 +403,6 @@ def pytest_collection_modifyitems(session, config, items):
         add_test_id_markers(item=item, marker_name="polarion")
         add_test_id_markers(item=item, marker_name="jira")
 
-        # Add tier2 marker for tests without an exclusion marker.
-        add_tier2_marker(item=item)
-
-        mark_tests_by_team(item=item)
-
         # Auto-add quarantined marker for xfail tests with QUARANTINED reason
         for marker in item.iter_markers(name="xfail"):
             reason = marker.kwargs.get("reason", "")
@@ -520,47 +410,44 @@ def pytest_collection_modifyitems(session, config, items):
             if QUARANTINED in reason and not run:
                 item.add_marker(marker="quarantined")
                 break
+
+        # Add tier2 marker for tests without an exclution marker.
+        add_tier2_marker(item=item)
+
+        mark_tests_by_team(item=item)
+
     #  Collect only 'upgrade_custom' tests when running pytest with --upgrade_custom
-    keep, discard = filter_upgrade_tests(items=items, config=config)
+    if config.getoption("--upgrade_custom"):
+        keep, discard = filter_upgrade_tests(items=items, config=config, upgrade_markers=["upgrade_custom"])
+    #  Collect only 'upgrade' tests when running pytest with --upgrade
+    elif config.getoption("--upgrade"):
+        keep, discard = filter_upgrade_tests(items=items, config=config, upgrade_markers=["upgrade"])
+    #  For non-upgrade tests we should exclude both markers: 'upgrade' and 'upgrade_custom'
+    else:
+        keep, discard = filter_upgrade_tests(items=items, config=config, upgrade_markers=["upgrade", "upgrade_custom"])
     items[:] = keep
-    if discard:
-        config.hook.pytest_deselected(items=discard)
+    config.hook.pytest_deselected(items=discard)
     items[:] = filter_deprecated_api_tests(items=items, config=config)
-    items[:] = filter_sno_only_tests(items=items, config=config)
 
 
 def pytest_report_teststatus(report, config):
     test_name = report.head_line
     when = report.when
     call_str = "call"
-
     if report.passed:
         if when == call_str:
             BASIC_LOGGER.info(f"\nTEST: {test_name} STATUS: \033[0;32mPASSED\033[0m")
-        return None
 
-    if report.skipped:
-        quarantined = getattr(report, QUARANTINED, False)
-        test_xfailed = getattr(report, "wasxfail", False)
+    elif report.skipped:
+        BASIC_LOGGER.info(f"\nTEST: {test_name} STATUS: \033[1;33mSKIPPED\033[0m")
 
-        skip_type = QUARANTINED.upper() if quarantined else "XFAILED" if test_xfailed else "SKIPPED"
-        BASIC_LOGGER.info(f"\nTEST: {test_name} STATUS: \033[1;33m{skip_type}\033[0m")
-
-        if quarantined:
-            return QUARANTINED, report.wasxfail, (QUARANTINED, {"yellow": True})
-        return None
-
-    if report.failed:
+    elif report.failed:
         if when != call_str:
             BASIC_LOGGER.info(f"\nTEST: {test_name} [{when}] STATUS: \033[0;31mERROR\033[0m")
-            return None
         else:
             BASIC_LOGGER.info(f"\nTEST: {test_name} STATUS: \033[0;31mFAILED\033[0m")
-            return None
-    return None
 
 
-@pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item, call):
     """
     incremental tests implementation
@@ -568,31 +455,6 @@ def pytest_runtest_makereport(item, call):
     if call.excinfo is not None and "incremental" in item.keywords:
         parent = item.parent
         parent._previousfailed = item
-
-    outcome = yield
-    report = outcome.get_result()
-
-    if report.when == "setup":
-        if hasattr(report, "wasxfail") and QUARANTINED in report.wasxfail:
-            setattr(report, QUARANTINED, True)
-
-            jira = "Missing"
-            if match := re.search(r"CNV-\d+", report.wasxfail):
-                jira = match.group(0)
-                wasxfail = report.wasxfail.replace(
-                    jira,
-                    f"<a href='https://issues.redhat.com/browse/{jira}' target='_blank'>{jira}</a>",
-                )
-                report.wasxfail = wasxfail
-
-            item.user_properties.append((QUARANTINED, jira))
-
-        elif fail_error := re.search(r"(Failed): (.*?)\n", report.longreprtext):
-            setattr(report, SETUP_ERROR, fail_error.group(2))
-
-        elif report.failed and getattr(report.longrepr, "reprcrash", None):
-            if message := getattr(report.longrepr, "message", None):
-                setattr(report, SETUP_ERROR, message)
 
 
 def pytest_fixture_setup(fixturedef, request):
@@ -609,13 +471,12 @@ def pytest_runtest_setup(item):
         # before the setup work starts, insert current epoch time into the database
         try:
             db = Database()
-            scope_marker = item.get_closest_marker(name="data_collector_scope")
-            scope_value = scope_marker.kwargs.get("scope") if scope_marker else None
-
-            name = get_scope_identifier(node=item, scope_value=scope_value)
-            db.insert_start_time(name=name, start_time=int(datetime.datetime.now().strftime("%s")))
+            db.insert_test_start_time(
+                test_name=f"{item.fspath}::{item.name}",
+                start_time=int(datetime.datetime.now().strftime("%s")),
+            )
         except Exception as db_exception:
-            LOGGER.error(f"[DATA_COLLECTOR] Database error: {db_exception}. Must-gather collection may not be accurate")
+            LOGGER.error(f"Database error: {db_exception}. Must-gather collection may not be accurate")
     BASIC_LOGGER.info(f"\n{separator(symbol_='-', val=item.name)}")
     BASIC_LOGGER.info(f"{separator(symbol_='-', val='SETUP')}")
     if "incremental" in item.keywords:
@@ -701,10 +562,22 @@ def pytest_sessionstart(session):
         log_file=tests_log_file,
         log_level=session.config.getoption("log_cli_level") or logging.INFO,
     )
+    py_config_scs = py_config.get("storage_class_matrix", {})
+
+    # Set py_config["storage_class_matrix"]
+    if not skip_if_pytest_flags_exists(pytest_config=session.config):
+        cluster_storage_classes_names = [sc.name for sc in list(StorageClass.get(dyn_client=get_client()))]
+        # If TOPOLVM storage class is present in the cluster - add it to the matrix
+        # And do not add the HPP storage classes
+        if StorageClassNames.TOPOLVM in cluster_storage_classes_names:
+            py_config_scs.extend(py_config["topolvm_storage_class_matrix"])
+        # If HPP CSI storage class is present - add HPP CSI storage classes
+        elif HppCsiStorageClass.Name.HOSTPATH_CSI_BASIC in cluster_storage_classes_names:
+            py_config_scs.extend(py_config["new_hpp_storage_class_matrix"])
 
     # Save the default storage_class_matrix before it is updated
     # with runtime storage_class_matrix value(s)
-    py_config["system_storage_class_matrix"] = py_config.get("storage_class_matrix", [])
+    py_config["system_storage_class_matrix"] = py_config_scs
 
     _update_os_related_config()
 
@@ -726,20 +599,18 @@ def pytest_sessionstart(session):
                     items_list.append(item)
 
         py_config[key] = items_list
+
     config_default_storage_class(session=session)
     # Set py_config["servers"] and py_config["os_login_param"]
     # Send --tc=server_url:<url> to override servers URL
     if not skip_if_pytest_flags_exists(pytest_config=session.config):
-        py_config["version_explorer_url"] = get_cnv_version_explorer_url(pytest_config=session.config)
-        if not session.config.getoption("--skip-artifactory-check"):
-            py_config["server_url"] = py_config["server_url"] or get_artifactory_server_url(
-                cluster_host_url=get_client().configuration.host,
-                session=session,
-            )
-            py_config["servers"] = {
-                name: _server.format(server=py_config["server_url"]) for name, _server in py_config["servers"].items()
-            }
-            py_config["os_login_param"] = get_cnv_tests_secret_by_name(secret_name="os_login", session=session)
+        py_config["server_url"] = py_config["server_url"] or get_artifactory_server_url(
+            cluster_host_url=get_client().configuration.host
+        )
+        py_config["servers"] = {
+            name: _server.format(server=py_config["server_url"]) for name, _server in py_config["servers"].items()
+        }
+        py_config["os_login_param"] = get_cnv_tests_secret_by_name(secret_name="os_login")
 
     # must be at the end to make sure we create it only after all pytest_sessionstart checks pass.
     if not skip_if_pytest_flags_exists(pytest_config=session.config):
@@ -747,143 +618,64 @@ def pytest_sessionstart(session):
         deploy_run_in_progress_namespace()
         deploy_run_in_progress_config_map(session=session)
 
-    # Set up AI analysis if --analyze-with-ai is passed.
-    # Source: https://github.com/myk-org/jenkins-job-insight/blob/main/examples/pytest-junitxml/conftest_junit_ai.py
-    if session.config.option.analyze_with_ai:
-        setup_ai_analysis(session=session)
-
-
-def pytest_collection_finish(session):
-    attach_datadog_junit_markers(config=session.config, items=session.items)
-
 
 def pytest_sessionfinish(session, exitstatus):
-    try:
-        shutil.rmtree(path=session.config.option.basetemp, ignore_errors=True)
-        if not skip_if_pytest_flags_exists(pytest_config=session.config):
-            run_in_progress_config_map().clean_up()
-            deploy_run_in_progress_namespace().clean_up()
+    shutil.rmtree(path=session.config.option.basetemp, ignore_errors=True)
+    if not skip_if_pytest_flags_exists(pytest_config=session.config):
+        run_in_progress_config_map().clean_up()
+        deploy_run_in_progress_namespace().clean_up()
 
-        reporter = session.config.pluginmanager.get_plugin("terminalreporter")
-        reporter.summary_stats()
-        if session.config.getoption("--data-collector"):
-            db = Database()
-            file_path = db.database_file_path
-            LOGGER.info(f"Removing database file path {file_path}")
-            os.remove(file_path)
-        # clean up the empty folders
-        collector_directory = py_config["data_collector"]["data_collector_base_directory"]
-        if os.path.exists(collector_directory):
-            for root, dirs, files in os.walk(collector_directory, topdown=False):
-                for _dir in dirs:
-                    dir_path = os.path.join(root, _dir)
-                    if not os.listdir(dir_path):
-                        shutil.rmtree(dir_path, ignore_errors=True)
-        # Enrich JUnit XML with AI analysis after all tests complete.
-        # Source: https://github.com/myk-org/jenkins-job-insight/blob/main/examples/pytest-junitxml/conftest_junit_ai.py
-        if session.config.option.analyze_with_ai:
-            if exitstatus == 0:
-                LOGGER.info("No test failures (exit code %d), skipping AI analysis", exitstatus)
-
-            else:
-                try:
-                    enrich_junit_xml(session)
-                except Exception:
-                    LOGGER.exception("Failed to enrich JUnit XML, original preserved")
-    finally:
-        try:
-            _inject_failure_junit(session=session)
-        except Exception:
-            LOGGER.exception("Failed to inject failure into JUnit XML")
-
-        session.config.option.log_listener.stop()
+    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+    reporter.summary_stats()
+    if session.config.getoption("--data-collector"):
+        db = Database()
+        file_path = db.database_file_path
+        LOGGER.info(f"Removing database file path {file_path}")
+        os.remove(file_path)
+    # clean up the empty folders
+    collector_directory = py_config["data_collector"]["data_collector_base_directory"]
+    if os.path.exists(collector_directory):
+        for root, dirs, files in os.walk(collector_directory, topdown=False):
+            for _dir in dirs:
+                dir_path = os.path.join(root, _dir)
+                if not os.listdir(dir_path):
+                    shutil.rmtree(dir_path, ignore_errors=True)
+    session.config.option.log_listener.stop()
 
 
-def get_all_node_markers(node: Node) -> list[str]:
-    return [mark.name for mark in list(node.iter_markers())]
+def is_skip_must_gather(node):
+    all_markers = [mark.name for mark in list(node.iter_markers())]
+    return "skip_must_gather_collection" in all_markers
 
 
-def is_skip_must_gather(node: Node) -> bool:
-    return "skip_must_gather_collection" in get_all_node_markers(node=node)
-
-
-def get_inspect_command_namespace_string(node: Node, test_name: str) -> str:
-    namespace_str = ""
-    components = [key for key in NAMESPACE_COLLECTION if f"tests/{key}/" in test_name]
-    if not components:
-        LOGGER.warning(f"{test_name} does not require special data collection on failure")
-    else:
-        component = components[0]
-        namespaces_to_collect: list[str] = NAMESPACE_COLLECTION[component]
-        if component == "virt":
-            all_markers = get_all_node_markers(node=node)
-            if "gpu" in all_markers:
-                namespaces_to_collect.append(NamespacesNames.NVIDIA_GPU_OPERATOR)
-            if "swap" in all_markers:
-                namespaces_to_collect.append(NamespacesNames.WASP)
-            if "descheduler" in all_markers:
-                namespaces_to_collect.append(NamespacesNames.OPENSHIFT_KUBE_DESCHEDULER_OPERATOR)
-        namespace_str = " ".join([f"namespace/{namespace}" for namespace in namespaces_to_collect])
-    return namespace_str
-
-
-def calculate_must_gather_timer(test_start_time):
-    if test_start_time > 0:
-        # Add 5-minute (300s) buffer to work around must-gather timing issues
-        return int(datetime.datetime.now().strftime("%s")) - test_start_time + 300
-    else:
-        LOGGER.warning(f"[DATA_COLLECTOR] Could not get start time. Collecting must-gather for last {TIMEOUT_5MIN}s")
-        return TIMEOUT_5MIN
-
-
-def pytest_exception_interact(node: Item | Collector, call: CallInfo[Any], report: TestReport | CollectReport) -> None:
+def pytest_exception_interact(node, call, report):
     BASIC_LOGGER.error(report.longreprtext)
     if node.config.getoption("--data-collector") and not is_skip_must_gather(node=node):
+        LOGGER.info("Must-gather collection is enabled.")
         test_name = f"{node.fspath}::{node.name}"
-        LOGGER.info(f"[DATA_COLLECTOR] Must-gather collection is enabled for {test_name}.")
-        inspect_str = get_inspect_command_namespace_string(test_name=test_name, node=node)
-        if call.excinfo and any([
+        if any([
             isinstance(call.excinfo.value, exception_type) for exception_type in MUST_GATHER_IGNORE_EXCEPTION_LIST
         ]):
-            LOGGER.warning(
-                f"[DATA_COLLECTOR] Must-gather collection would be skipped for exception: {call.excinfo.type}"
-            )
+            LOGGER.warning(f"Must-gather collection would be skipped for exception: {call.excinfo.type}")
         else:
-            db = Database()
-            test_start_time = db.get_start_time_for_collection(node=node)
-
             try:
-                collection_dir = os.path.join(get_data_collector_dir(), "pytest_exception_interact")
-                collect_default_cnv_must_gather_with_vm_gather(
-                    since_time=calculate_must_gather_timer(test_start_time=test_start_time),
-                    target_dir=collection_dir,
+                db = Database()
+                test_start_time = db.get_test_start_time(test_name=test_name)
+            except Exception as db_exception:
+                test_start_time = 0
+                LOGGER.warning(f"Error: {db_exception} in accessing database.")
+            if not test_start_time:
+                since_time = TIMEOUT_5MIN
+                LOGGER.warning(
+                    f"Could not get start time of test: {test_name}. Collecting must-gather for {since_time}s"
                 )
-                if inspect_str:
-                    target_dir = os.path.join(collection_dir, "inspect_collection")
-                    inspect_command = (
-                        f"{INSPECT_BASE_COMMAND} {inspect_str} "
-                        f"--since={calculate_must_gather_timer(test_start_time=test_start_time)}s "
-                        f"--dest-dir={target_dir}"
-                    )
-                    LOGGER.info(f"running inspect command on {inspect_command}")
-                    run_command(
-                        command=shlex.split(inspect_command),
-                        check=False,
-                        verify_stderr=False,
-                    )
+            else:
+                # if the test duration is 0 seconds, collect must-gather for past 60 seconds
+                since_time = (int(datetime.datetime.now().strftime("%s")) - test_start_time) or TIMEOUT_1MIN
+            try:
+                collect_default_cnv_must_gather_with_vm_gather(
+                    since_time=since_time,
+                    target_dir=os.path.join(get_data_collector_dir(), "pytest_exception_interact"),
+                )
             except Exception as current_exception:
                 LOGGER.warning(f"Failed to collect logs: {test_name}: {current_exception} {traceback.format_exc()}")
-
-
-@pytest.mark.optionalhook
-def pytest_html_results_table_header(cells):
-    cells.insert(2, f"<th>{QUARANTINED.title()} Reason</th>")
-
-
-@pytest.mark.optionalhook
-def pytest_html_results_table_row(report, cells):
-    if getattr(report, QUARANTINED, False) and "reason" in report.wasxfail:
-        cells.insert(2, f"<th>{report.wasxfail}</th>")
-
-    else:
-        cells.insert(2, "<th></th>")

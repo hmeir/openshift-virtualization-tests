@@ -8,7 +8,7 @@ from pyhelper_utils.shell import run_ssh_commands
 
 from tests.storage.snapshots.constants import ERROR_MSG_USER_CANNOT_CREATE_VM_SNAPSHOTS
 from utilities.constants import TIMEOUT_2MIN, TIMEOUT_5SEC, TIMEOUT_10MIN
-from utilities.virt import running_vm
+from utilities.virt import VirtualMachineForTests, running_vm
 
 
 def expected_output_after_restore(snapshot_number):
@@ -45,7 +45,7 @@ def fail_to_create_snapshot_no_permissions(snapshot_name, namespace, vm_name, cl
             return
 
 
-def assert_directory_existence(expected_result, windows_vm, directory_path):
+def assert_directory_existence(expected_result: bool, windows_vm: VirtualMachineForTests, directory_path: str) -> None:
     cmd = shlex.split(f'powershell -command "Test-Path -Path {directory_path}"')
     out = run_ssh_commands(host=windows_vm.ssh_exec, commands=cmd, wait_timeout=TIMEOUT_2MIN, sleep=TIMEOUT_5SEC)[
         0

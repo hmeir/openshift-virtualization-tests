@@ -20,6 +20,7 @@ from tests.infrastructure.workload_availability.remediation_fencing.utils import
 pytestmark = [
     pytest.mark.usefixtures(
         "skip_if_compact_cluster",
+        "skip_when_one_node",
     ),
     pytest.mark.node_remediation,
 ]

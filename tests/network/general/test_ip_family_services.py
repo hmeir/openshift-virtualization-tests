@@ -10,7 +10,7 @@ from tests.network.utils import basic_expose_command, get_service
 from utilities.constants import SSH_PORT_22
 from utilities.infra import get_node_selector_dict, run_virtctl_command
 from utilities.network import compose_cloud_init_data_dict
-from utilities.virt import VirtualMachineForTests, fedora_vm_body
+from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 SINGLE_STACK_SERVICE_IP_FAMILY = "IPv4"
 
@@ -48,8 +48,7 @@ def running_vm_for_exposure(
         cloud_init_data=cloud_init_data,
         client=unprivileged_client,
     ) as vm:
-        vm.start(wait=True)
-        vm.wait_for_agent_connected()
+        running_vm(vm=vm, wait_for_cloud_init=True)
         yield vm
 
 
@@ -106,7 +105,6 @@ def expected_num_families_in_service(request, dual_stack_cluster):
 
 class TestServiceConfigurationViaManifest:
     @pytest.mark.polarion("CNV-5789")
-    @pytest.mark.single_nic
     def test_service_with_configured_ip_families(
         self,
         running_vm_for_exposure,
@@ -118,7 +116,6 @@ class TestServiceConfigurationViaManifest:
         ), "Wrong ipFamilies set in service"
 
     @pytest.mark.polarion("CNV-5831")
-    @pytest.mark.single_nic
     def test_service_with_default_ip_family_policy(
         self,
         running_vm_for_exposure,
@@ -154,7 +151,6 @@ class TestServiceConfigurationViaVirtctl:
         ],
         indirect=["virtctl_expose_service", "expected_num_families_in_service"],
     )
-    @pytest.mark.single_nic
     def test_vitrctl_expose_services(
         self,
         expected_num_families_in_service,

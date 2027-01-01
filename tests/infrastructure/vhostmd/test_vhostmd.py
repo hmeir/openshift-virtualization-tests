@@ -33,7 +33,7 @@ VM_DUMP_METRICS_RPM = "vm-dump-metrics.rpm"
 def download_and_install_vm_dump_metrics(vm):
     LOGGER.info(f"Download and install vm-dump-metrics tool to VM: {vm.name}")
     url_path = f"{py_config['servers']['https_server']}cnv-tests/rpms/{VM_DUMP_METRICS_RPM}"
-    artifactory_header_string = f"Authorization: Bearer {os.environ['ARTIFACTORY_TOKEN']}"
+    artifactory_header_string = f'Authorization: Bearer {os.environ["ARTIFACTORY_TOKEN"]}'
     run_ssh_commands(
         host=vm.ssh_exec,
         commands=[
@@ -110,6 +110,7 @@ def run_vm_dump_metrics(vm):
     )[0]
 
 
+@pytest.mark.gating
 @pytest.mark.parametrize(
     "golden_image_data_volume_scope_function, vhostmd_vm1, vhostmd_vm2,",
     [
@@ -172,9 +173,9 @@ def test_vhostmd_disk(
                     f"should match {expected_host_metric_value}"
                     f"Actual: The VMI: {vm.name} with metric name: {metric_name} has the value {metric_value}"
                 )
-        assert expected_vendor_metric_name in all_metric_names, (
-            f"vm-dump-metrics output {all_metric_names} does not contain {expected_vendor_metric_name}"
-        )
-        assert expected_host_metric_name in all_metric_names, (
-            f"vm-dump-metrics output {all_metric_names} does not contain {expected_host_metric_name}"
-        )
+        assert (
+            expected_vendor_metric_name in all_metric_names
+        ), f"vm-dump-metrics output {all_metric_names} does not contain {expected_vendor_metric_name}"
+        assert (
+            expected_host_metric_name in all_metric_names
+        ), f"vm-dump-metrics output {all_metric_names} does not contain {expected_host_metric_name}"

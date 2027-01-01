@@ -3,20 +3,16 @@ from ocp_resources.resource import Resource
 
 from tests.network.checkup_framework.constants import NONEXISTING_CONFIGMAP
 from tests.network.checkup_framework.utils import (
-    assert_failure_reason_in_configmap,
+    assert_failed_latency_checkup,
     assert_source_and_target_nodes,
     assert_successful_latency_checkup,
     verify_failure_reason_in_log,
     wait_for_job_finish,
 )
 
-pytestmark = [
-    pytest.mark.usefixtures("framework_resources"),
-    pytest.mark.tier3,
-]
+pytestmark = pytest.mark.usefixtures("framework_resources")
 
 CNCF_IO_RESOURCE = Resource.ApiGroup.K8S_CNI_CNCF_IO
-CONNECTIVITY_ISSUE_ERROR_REGEX_MESSAGE = "run: ping parser: no connectivity - 100% packet loss"
 CONDITION_TIMEOUT_REGEX_MESSAGE = (
     r"setup: failed to wait for VMI 'test-checkup-framework/latency-check-target-.*' IP address to "
     "appear on status: timed out waiting for the condition"
@@ -41,23 +37,19 @@ LATENCY_NO_ENV_VARIABLES_JOB_ERROR_REGEX_MESSAGE = 'missing required environment
 def test_disconnected_network_job_failure(
     latency_disconnected_configmap, latency_disconnected_network_job, latency_disconnected_network_job_failure
 ):
-    assert_failure_reason_in_configmap(
+    assert_failed_latency_checkup(
         configmap=latency_disconnected_configmap,
-        expected_failure_message=CONNECTIVITY_ISSUE_ERROR_REGEX_MESSAGE,
     )
 
 
-@pytest.mark.special_infra
-@pytest.mark.sriov
 @pytest.mark.polarion("CNV-9535")
 def test_disconnected_network_sriov_job_failure(
     latency_disconnected_configmap_sriov,
     latency_job_disconnected_configmap_sriov,
     latency_disconnected_network_sriov_job_failure,
 ):
-    assert_failure_reason_in_configmap(
+    assert_failed_latency_checkup(
         configmap=latency_disconnected_configmap_sriov,
-        expected_failure_message=CONNECTIVITY_ISSUE_ERROR_REGEX_MESSAGE,
     )
 
 
@@ -246,12 +238,11 @@ class TestCheckupLatencyLinuxBridgeNad:
         )
 
 
-@pytest.mark.special_infra
-@pytest.mark.sriov
 class TestCheckupLatencySriovNetwork:
     @pytest.mark.polarion("CNV-10418")
     def test_basic_configmap_sriov_network(
         self,
+        skip_when_no_sriov,
         checkup_ns,
         checkup_sriov_network,
         default_latency_configmap,
@@ -266,6 +257,7 @@ class TestCheckupLatencySriovNetwork:
     @pytest.mark.polarion("CNV-10419")
     def test_basic_configmap_sriov_network_on_same_node(
         self,
+        skip_when_no_sriov,
         checkup_ns,
         checkup_sriov_network,
         latency_same_node_configmap,
@@ -280,6 +272,7 @@ class TestCheckupLatencySriovNetwork:
     @pytest.mark.polarion("CNV-10420")
     def test_two_configmaps_and_jobs_with_success_sriov_network(
         self,
+        skip_when_no_sriov,
         unprivileged_client,
         checkup_sriov_network,
         checkup_ns,
@@ -297,6 +290,7 @@ class TestCheckupLatencySriovNetwork:
     @pytest.mark.polarion("CNV-10421")
     def test_concurrent_checkup_jobs_sriov_network(
         self,
+        skip_when_no_sriov,
         unprivileged_client,
         checkup_ns,
         checkup_sriov_network,
@@ -316,6 +310,7 @@ class TestCheckupLatencySriovNetwork:
     @pytest.mark.polarion("CNV-10422")
     def test_job_failure_sriov_network_nonexistent_configmap_env(
         self,
+        skip_when_no_sriov,
         unprivileged_client,
         checkup_ns,
         checkup_sriov_network,
@@ -333,6 +328,7 @@ class TestCheckupLatencySriovNetwork:
     @pytest.mark.polarion("CNV-10423")
     def test_job_failure_sriov_network(
         self,
+        skip_when_no_sriov,
         unprivileged_client,
         checkup_ns,
         checkup_sriov_network,
@@ -350,6 +346,7 @@ class TestCheckupLatencySriovNetwork:
     @pytest.mark.polarion("CNV-10424")
     def test_configmap_error_job_failure_sriov_network_nonexistent_nad(
         self,
+        skip_when_no_sriov,
         unprivileged_client,
         checkup_ns,
         checkup_sriov_network,
@@ -367,6 +364,7 @@ class TestCheckupLatencySriovNetwork:
     @pytest.mark.polarion("CNV-10425")
     def test_configmap_error_job_failure_sriov_network_nonexistent_namespace(
         self,
+        skip_when_no_sriov,
         unprivileged_client,
         checkup_ns,
         checkup_sriov_network,
@@ -384,6 +382,7 @@ class TestCheckupLatencySriovNetwork:
     @pytest.mark.polarion("CNV-10426")
     def test_configmap_error_job_failure_sriov_network_one_second_timeout(
         self,
+        skip_when_no_sriov,
         unprivileged_client,
         checkup_ns,
         checkup_sriov_network,
@@ -401,6 +400,7 @@ class TestCheckupLatencySriovNetwork:
     @pytest.mark.polarion("CNV-10427")
     def test_configmap_error_job_failure_sriov_network_zero_milliseconds(
         self,
+        skip_when_no_sriov,
         unprivileged_client,
         checkup_ns,
         checkup_sriov_network,
@@ -418,6 +418,7 @@ class TestCheckupLatencySriovNetwork:
     @pytest.mark.polarion("CNV-10428")
     def test_configmap_error_job_failure_sriov_network_nonexistent_node(
         self,
+        skip_when_no_sriov,
         unprivileged_client,
         checkup_ns,
         checkup_sriov_network,

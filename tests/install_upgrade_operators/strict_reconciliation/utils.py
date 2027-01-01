@@ -3,6 +3,9 @@ import logging
 from dictdiffer import diff
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
+from tests.install_upgrade_operators.strict_reconciliation.constants import (
+    KV_CR_FEATUREGATES_HCO_CR_DEFAULTS,
+)
 from tests.install_upgrade_operators.utils import (
     get_function_name,
     get_network_addon_config,
@@ -65,6 +68,13 @@ def verify_specs(
     )
     # when none of the functions above raise TimeoutExpiredError
     return True
+
+
+def validate_featuregates_not_in_kv_cr(admin_client, hco_namespace, feature_gates_under_test):
+    kv_fgs = get_hyperconverged_kubevirt(admin_client=admin_client, hco_namespace=hco_namespace).instance.to_dict()[
+        "spec"
+    ]["configuration"]["developerConfiguration"]["featureGates"]
+    return all([(fg in kv_fgs) == KV_CR_FEATUREGATES_HCO_CR_DEFAULTS.get(fg, False) for fg in feature_gates_under_test])
 
 
 def validate_featuregates_not_in_cdi_cr(admin_client, hco_namespace, feature_gates_under_test):

@@ -136,7 +136,8 @@ def test_vm_with_limits_overrides_global_vlaues(
 ):
     pod_limits = vm_auto_resource_limits.vmi.virt_launcher_pod.instance.spec.containers[0].resources.limits
     assert pod_limits.cpu == vm_auto_resource_limits.cpu_limits, (
-        f"Cpu limits on the pod is not correct, expected {vm_auto_resource_limits.cpu_limits}, actual {pod_limits.cpu}"
+        f"Cpu limits on the pod is not correct, expected {vm_auto_resource_limits.cpu_limits}, "
+        f"actual {pod_limits.cpu}"
     )
     # memory on the POD includes some overhead, need to round to the nearest GiB
     pod_memory = round(bitmath.parse_string_unsafe(s=pod_limits.memory).to_GiB().value)
@@ -163,12 +164,15 @@ def test_vm_with_limits_overrides_global_vlaues(
     indirect=True,
 )
 def test_auto_limits_with_cpu_hotplug(
+    skip_when_one_node,
     skip_if_no_common_cpu,
+    enabled_vm_live_update_features_featuregate,
+    enabled_live_update_vm_rollout_strategy,
     resource_quota_for_auto_resource_limits_test,
     vm_auto_resource_limits,
     hotplugged_vm_with_cpu_auto_limits,
 ):
     pod_limits = vm_auto_resource_limits.vmi.virt_launcher_pod.instance.spec.containers[0].resources.limits
-    assert int(pod_limits.cpu) == CPU_SOCKET_HOTPLUG, (
-        f"Cpu limits on the pod is not correct, expected {CPU_SOCKET_HOTPLUG}, actual {pod_limits.cpu}"
-    )
+    assert (
+        int(pod_limits.cpu) == CPU_SOCKET_HOTPLUG
+    ), f"Cpu limits on the pod is not correct, expected {CPU_SOCKET_HOTPLUG}, actual {pod_limits.cpu}"

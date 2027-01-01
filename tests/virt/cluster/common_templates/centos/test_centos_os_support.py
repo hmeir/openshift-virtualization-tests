@@ -8,7 +8,9 @@ import pytest
 
 from tests.virt.cluster.common_templates.utils import (
     check_machine_type,
+    restart_qemu_guest_agent_service,
     validate_fs_info_virtctl_vs_linux_os,
+    validate_libvirt_persistent_domain,
     validate_os_info_virtctl_vs_linux_os,
     validate_user_info_virtctl_vs_linux_os,
     validate_virtctl_guest_agent_data_over_time,
@@ -18,14 +20,7 @@ from tests.virt.cluster.utils import check_vm_xml_smbios
 from tests.virt.utils import validate_pause_optional_migrate_unpause_linux_vm
 from utilities import console
 from utilities.infra import validate_os_info_vmi_vs_linux_os
-from utilities.virt import (
-    migrate_vm_and_verify,
-    running_vm,
-    validate_libvirt_persistent_domain,
-    wait_for_console,
-)
-
-pytestmark = pytest.mark.data_collector_scope(scope="module")
+from utilities.virt import migrate_vm_and_verify, running_vm, wait_for_console
 
 LOGGER = logging.getLogger(__name__)
 TESTS_CLASS_NAME = "TestCommonTemplatesCentos"
@@ -37,6 +32,10 @@ class TestCommonTemplatesCentos:
     def test_create_vm(
         self,
         cluster_cpu_model_scope_class,
+        unprivileged_client,
+        namespace,
+        centos_os_matrix__class__,
+        golden_image_data_volume_multi_centos_multi_storage_scope_class,
         golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class,
     ):
         """Test CNV VM creation from template"""
@@ -46,14 +45,26 @@ class TestCommonTemplatesCentos:
 
     @pytest.mark.dependency(name=f"{TESTS_CLASS_NAME}::start_vm", depends=[f"{TESTS_CLASS_NAME}::create_vm"])
     @pytest.mark.polarion("CNV-5338")
-    def test_start_vm(self, golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class):
+    def test_start_vm(
+        self,
+        namespace,
+        centos_os_matrix__class__,
+        golden_image_data_volume_multi_centos_multi_storage_scope_class,
+        golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class,
+    ):
         """Test CNV common templates VM initiation"""
 
         running_vm(vm=golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class)
 
     @pytest.mark.dependency(depends=[f"{TESTS_CLASS_NAME}::start_vm"])
     @pytest.mark.polarion("CNV-5341")
-    def test_vm_console(self, golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class):
+    def test_vm_console(
+        self,
+        namespace,
+        centos_os_matrix__class__,
+        golden_image_data_volume_multi_centos_multi_storage_scope_class,
+        golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class,
+    ):
         """Test CNV common templates VM console"""
 
         LOGGER.info("Verify VM console connection.")
@@ -63,7 +74,13 @@ class TestCommonTemplatesCentos:
 
     @pytest.mark.dependency(depends=[f"{TESTS_CLASS_NAME}::start_vm"])
     @pytest.mark.polarion("CNV-5342")
-    def test_os_version(self, golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class):
+    def test_os_version(
+        self,
+        namespace,
+        centos_os_matrix__class__,
+        golden_image_data_volume_multi_centos_multi_storage_scope_class,
+        golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class,
+    ):
         """Test CNV common templates OS version"""
 
         vm_os_version(
@@ -72,7 +89,13 @@ class TestCommonTemplatesCentos:
 
     @pytest.mark.dependency(depends=[f"{TESTS_CLASS_NAME}::create_vm"])
     @pytest.mark.polarion("CNV-5344")
-    def test_domain_label(self, golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class):
+    def test_domain_label(
+        self,
+        namespace,
+        centos_os_matrix__class__,
+        golden_image_data_volume_multi_centos_multi_storage_scope_class,
+        golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class,
+    ):
         """CNV common templates 'domain' label contains vm name"""
         vm = golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class
         domain_label = vm.instance.spec.template.metadata["labels"]["kubevirt.io/domain"]
@@ -83,7 +106,13 @@ class TestCommonTemplatesCentos:
         depends=[f"{TESTS_CLASS_NAME}::start_vm"],
     )
     @pytest.mark.polarion("CNV-5345")
-    def test_expose_ssh(self, golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class):
+    def test_expose_ssh(
+        self,
+        namespace,
+        centos_os_matrix__class__,
+        golden_image_data_volume_multi_centos_multi_storage_scope_class,
+        golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class,
+    ):
         """CNV common templates access VM via SSH"""
 
         assert golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class.ssh_exec.executor().is_connective(  # noqa: E501
@@ -92,15 +121,27 @@ class TestCommonTemplatesCentos:
 
     @pytest.mark.dependency(depends=[f"{TESTS_CLASS_NAME}::vm_expose_ssh"])
     @pytest.mark.polarion("CNV-5346")
-    def test_vmi_guest_agent_info(self, golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class):
+    def test_vmi_guest_agent_info(
+        self,
+        centos_os_matrix__class__,
+        schedulable_node_ips,
+        golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class,
+    ):
         """Test Guest OS agent info."""
         validate_os_info_vmi_vs_linux_os(vm=golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class)
 
     @pytest.mark.dependency(depends=[f"{TESTS_CLASS_NAME}::vm_expose_ssh"])
     @pytest.mark.polarion("CNV-5347")
     def test_virtctl_guest_agent_os_info(
-        self, golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class
+        self,
+        centos_os_matrix__class__,
+        schedulable_node_ips,
+        golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class,
     ):
+        # TODO: remove restart_qemu_guest_agent_service when cnv moved to newer qemu versions
+        restart_qemu_guest_agent_service(
+            vm=golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class,
+        )
         validate_os_info_virtctl_vs_linux_os(
             vm=golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class
         )
@@ -108,7 +149,11 @@ class TestCommonTemplatesCentos:
     @pytest.mark.dependency(depends=[f"{TESTS_CLASS_NAME}::vm_expose_ssh"])
     @pytest.mark.polarion("CNV-5348")
     def test_virtctl_guest_agent_fs_info(
-        self, golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class
+        self,
+        centos_os_matrix__class__,
+        schedulable_node_ips,
+        golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class,
+        skip_guest_agent_on_centos,
     ):
         validate_fs_info_virtctl_vs_linux_os(
             vm=golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class
@@ -117,7 +162,10 @@ class TestCommonTemplatesCentos:
     @pytest.mark.dependency(depends=[f"{TESTS_CLASS_NAME}::vm_expose_ssh"])
     @pytest.mark.polarion("CNV-5349")
     def test_virtctl_guest_agent_user_info(
-        self, golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class
+        self,
+        centos_os_matrix__class__,
+        schedulable_node_ips,
+        golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class,
     ):
         with console.Console(vm=golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class):
             validate_user_info_virtctl_vs_linux_os(
@@ -126,14 +174,23 @@ class TestCommonTemplatesCentos:
 
     @pytest.mark.dependency(depends=[f"{TESTS_CLASS_NAME}::start_vm"])
     @pytest.mark.polarion("CNV-5350")
-    def test_vm_machine_type(self, golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class):
+    def test_vm_machine_type(
+        self,
+        centos_os_matrix__class__,
+        namespace,
+        golden_image_data_volume_multi_centos_multi_storage_scope_class,
+        golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class,
+    ):
         check_machine_type(vm=golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class)
 
     @pytest.mark.dependency(depends=[f"{TESTS_CLASS_NAME}::start_vm"])
     @pytest.mark.polarion("CNV-5594")
     def test_vm_smbios_default(
         self,
+        centos_os_matrix__class__,
         smbios_from_kubevirt_config,
+        namespace,
+        golden_image_data_volume_multi_centos_multi_storage_scope_class,
         golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class,
     ):
         check_vm_xml_smbios(
@@ -143,7 +200,14 @@ class TestCommonTemplatesCentos:
 
     @pytest.mark.dependency(depends=[f"{TESTS_CLASS_NAME}::start_vm"])
     @pytest.mark.polarion("CNV-5918")
-    def test_pause_unpause_vm(self, golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class):
+    def test_pause_unpause_vm(
+        self,
+        unprivileged_client,
+        namespace,
+        centos_os_matrix__class__,
+        golden_image_data_volume_multi_centos_multi_storage_scope_class,
+        golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class,
+    ):
         validate_pause_optional_migrate_unpause_linux_vm(
             vm=golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class,
         )
@@ -155,9 +219,13 @@ class TestCommonTemplatesCentos:
     )
     def test_migrate_vm(
         self,
+        centos_os_matrix__class__,
         skip_access_mode_rwo_scope_class,
         skip_if_no_common_cpu,
+        namespace,
+        golden_image_data_volume_multi_centos_multi_storage_scope_class,
         golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class,
+        ping_process_in_centos_os,
     ):
         """Test SSH connectivity after migration"""
         migrate_vm_and_verify(
@@ -172,6 +240,10 @@ class TestCommonTemplatesCentos:
     @pytest.mark.dependency(depends=[f"{TESTS_CLASS_NAME}::migrate_vm_and_verify"])
     def test_pause_unpause_after_migrate(
         self,
+        centos_os_matrix__class__,
+        skip_access_mode_rwo_scope_class,
+        namespace,
+        golden_image_data_volume_multi_centos_multi_storage_scope_class,
         golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class,
         ping_process_in_centos_os,
     ):
@@ -183,7 +255,11 @@ class TestCommonTemplatesCentos:
     @pytest.mark.polarion("CNV-6008")
     @pytest.mark.dependency(depends=[f"{TESTS_CLASS_NAME}::migrate_vm_and_verify"])
     def test_verify_virtctl_guest_agent_data_after_migrate(
-        self, golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class
+        self,
+        centos_os_matrix__class__,
+        namespace,
+        golden_image_data_volume_multi_centos_multi_storage_scope_class,
+        golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class,
     ):
         assert validate_virtctl_guest_agent_data_over_time(
             vm=golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class
@@ -191,6 +267,12 @@ class TestCommonTemplatesCentos:
 
     @pytest.mark.dependency(depends=[f"{TESTS_CLASS_NAME}::create_vm"])
     @pytest.mark.polarion("CNV-5351")
-    def test_vm_deletion(self, golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class):
+    def test_vm_deletion(
+        self,
+        namespace,
+        centos_os_matrix__class__,
+        golden_image_data_volume_multi_centos_multi_storage_scope_class,
+        golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class,
+    ):
         """Test CNV common templates VM deletion"""
         golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class.delete(wait=True)

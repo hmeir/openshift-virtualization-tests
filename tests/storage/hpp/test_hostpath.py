@@ -62,19 +62,19 @@ def verify_hpp_app_label(hpp_resources, cnv_version):
             )
             continue
         else:
-            assert resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/component"] == "storage", (
-                f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/component for {resource.name}"
-            )
-            assert resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/part-of"] == "hyperconverged-cluster", (
-                f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/part-of for {resource.name}"
-            )
-            assert resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/version"] == cnv_version, (
-                f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/version for {resource.name}"
-            )
+            assert (
+                resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/component"] == "storage"
+            ), f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/component for {resource.name}"
+            assert (
+                resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/part-of"] == "hyperconverged-cluster"
+            ), f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/part-of for {resource.name}"
+            assert (
+                resource.labels[f"{Resource.ApiGroup.APP_KUBERNETES_IO}/version"] == cnv_version
+            ), f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/version for {resource.name}"
             if resource.name.startswith(HOSTPATH_PROVISIONER_OPERATOR):
-                assert resource.labels[f"{resource.ApiGroup.APP_KUBERNETES_IO}/managed-by"] == "olm", (
-                    f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by for {resource.name}"
-                )
+                assert (
+                    resource.labels[f"{resource.ApiGroup.APP_KUBERNETES_IO}/managed-by"] == "olm"
+                ), f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by for {resource.name}"
             else:
                 assert (
                     resource.labels[f"{resource.ApiGroup.APP_KUBERNETES_IO}/managed-by"]
@@ -255,9 +255,9 @@ def test_hpp_operator_recreate_after_deletion(
     hpp_operator_deployment.delete()
     hpp_operator_deployment.wait_for_replicas(timeout=TIMEOUT_5MIN)
     recreated_binding_mode = storage_class_matrix_hpp_matrix__module__.instance[VOLUME_BINDING_MODE]
-    assert pre_delete_binding_mode == recreated_binding_mode, (
-        f"Pre delete binding mode: {pre_delete_binding_mode}, differs from recreated: {recreated_binding_mode}"
-    )
+    assert (
+        pre_delete_binding_mode == recreated_binding_mode
+    ), f"Pre delete binding mode: {pre_delete_binding_mode}, differs from recreated: {recreated_binding_mode}"
 
 
 @pytest.mark.sno
@@ -265,9 +265,9 @@ def test_hpp_operator_recreate_after_deletion(
 def test_hpp_operator_scc(hpp_scc, hpp_operator_pod):
     assert hpp_scc.exists, f"scc {hpp_scc.name} is not existed"
     user_id = hpp_operator_pod.instance.spec["containers"][0]["securityContext"]["runAsUser"]
-    assert isinstance(user_id, int) and len(str(user_id)) == 10, (
-        f"Container image is not runAsUser with user id {user_id}"
-    )
+    assert (
+        isinstance(user_id, int) and len(str(user_id)) == 10
+    ), f"Container image is not runAsUser with user id {user_id}"
 
 
 @pytest.mark.sno

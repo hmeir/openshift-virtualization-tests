@@ -53,7 +53,7 @@ class TestMustGatherCluster:
         [
             pytest.param(
                 NodeNetworkState,
-                f"cluster-scoped-resources/{NodeNetworkState.ApiGroup.NMSTATE_IO}/nodenetworkstates/{{name}}.yaml",
+                f"cluster-scoped-resources/{NodeNetworkState.ApiGroup.NMSTATE_IO}/" "nodenetworkstates/{name}.yaml",
                 VALIDATE_UID_NAME,
                 marks=(pytest.mark.polarion("CNV-2707")),
                 id="test_nodenetworkstate_resources",
@@ -69,7 +69,7 @@ class TestMustGatherCluster:
             ),
             pytest.param(
                 CDIConfig,
-                f"cluster-scoped-resources/cdiconfigs.{CDIConfig.ApiGroup.CDI_KUBEVIRT_IO}/{{name}}.yaml",
+                f"cluster-scoped-resources/cdiconfigs.{CDIConfig.ApiGroup.CDI_KUBEVIRT_IO}/" "{name}.yaml",
                 VALIDATE_FIELDS,
                 marks=(pytest.mark.polarion("CNV-3373")),
                 id="test_cdi_config_resources",
@@ -127,9 +127,9 @@ class TestMustGatherCluster:
         )
         LOGGER.info(f"Matching: {match_output}")
         matching_upstream_namespaces = [namespace for namespace in match_output if namespace in upstream_namespaces]
-        assert not matching_upstream_namespaces, (
-            f"Found namespace errors in must-gather for the following namespaces {matching_upstream_namespaces}"
-        )
+        assert (
+            not matching_upstream_namespaces
+        ), f"Found namespace errors in must-gather for the following namespaces {matching_upstream_namespaces}"
 
     @pytest.mark.parametrize(
         "label_selector, resource_namespace",
@@ -213,7 +213,7 @@ class TestMustGatherCluster:
         )
 
     @pytest.mark.polarion("CNV-2809")
-    def test_node_nftables(self, collected_nft_files_must_gather, nftables_from_utility_pods):
+    def test_node_nftables(self, skip_no_rhcos, collected_nft_files_must_gather, nftables_from_utility_pods):
         table_not_found_errors = []
         for node_name in collected_nft_files_must_gather:
             nftables = nftables_from_utility_pods[node_name]
@@ -223,7 +223,7 @@ class TestMustGatherCluster:
                 not_found_tables = [table for table in nftables if table not in gathered_data]
                 if not_found_tables:
                     table_not_found_errors.append(
-                        f"File:{file_name} - does not contain follwowing nftables:{not_found_tables}"
+                        f"File:{file_name} - does not contain follwowing nftables:" f"{not_found_tables}"
                     )
 
         assert not table_not_found_errors, f"Following nftables were not collected: {table_not_found_errors}"
@@ -404,7 +404,7 @@ class TestMustGatherCluster:
                 resource_uid_from_file = file_content["metadata"]["uid"]
                 actual_resource_uid = resource_metadata["uid"]
                 assert name == resource_name_from_file, (
-                    f"Actual resource name: {name}, must-gather collected resource name: {resource_name_from_file}"
+                    f"Actual resource name: {name}, must-gather " f"collected resource name: {resource_name_from_file}"
                 )
 
                 assert actual_resource_uid == resource_uid_from_file, (
@@ -416,7 +416,7 @@ class TestMustGatherCluster:
     @pytest.mark.polarion("CNV-2939")
     def test_image_stream_tag_resources(self, admin_client, must_gather_for_test):
         resource_path = (
-            f"namespaces/{NamespacesNames.OPENSHIFT}/{ImageStreamTag.ApiGroup.IMAGE_OPENSHIFT_IO}/imagestreamtags"
+            f"namespaces/{NamespacesNames.OPENSHIFT}/" f"{ImageStreamTag.ApiGroup.IMAGE_OPENSHIFT_IO}/imagestreamtags"
         )
         istag_dir = os.path.join(
             must_gather_for_test,
@@ -429,18 +429,18 @@ class TestMustGatherCluster:
             dyn_client=admin_client,
             resource_type=ImageStreamTag,
             temp_dir=must_gather_for_test,
-            resource_path=f"{resource_path}/{{name}}.yaml",
+            resource_path=f"{resource_path}/" "{name}.yaml",
             checks=VALIDATE_UID_NAME,
             namespace=NamespacesNames.OPENSHIFT,
             filter_resource="redhat",
         )
 
 
-@pytest.mark.special_infra
 class TestSriovMustGather:
     @pytest.mark.polarion("CNV-3045")
     def test_node_sriov_resource(
         self,
+        skip_when_no_sriov,
         must_gather_for_test,
         workers_utility_pods,
     ):

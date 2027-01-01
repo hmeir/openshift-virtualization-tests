@@ -7,7 +7,6 @@ from ocp_resources.datavolume import DataVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.restore import Restore
 from ocp_resources.storage_profile import StorageProfile
-from ocp_resources.virtual_machine import VirtualMachine
 
 from utilities import console
 from utilities.constants import (
@@ -50,6 +49,7 @@ class VeleroBackup(Backup):
         included_namespaces=None,
         client=None,
         teardown=False,
+        privileged_client=None,
         yaml_file=None,
         excluded_resources=None,
         wait_complete=True,
@@ -64,6 +64,7 @@ class VeleroBackup(Backup):
             included_namespaces=included_namespaces,
             client=client,
             teardown=teardown,
+            privileged_client=privileged_client,
             yaml_file=yaml_file,
             excluded_resources=excluded_resources,
             storage_location=storage_location,
@@ -95,6 +96,7 @@ class VeleroRestore(Restore):
         backup_name=None,
         client=None,
         teardown=False,
+        privileged_client=None,
         yaml_file=None,
         wait_complete=True,
         timeout=TIMEOUT_5MIN,
@@ -107,6 +109,7 @@ class VeleroRestore(Restore):
             backup_name=backup_name,
             client=client,
             teardown=teardown,
+            privileged_client=privileged_client,
             yaml_file=yaml_file,
             **kwargs,
         )
@@ -163,7 +166,7 @@ def create_rhel_vm(
         os_flavor=OS_FLAVOR_RHEL,
         memory_requests=Images.Rhel.DEFAULT_MEMORY_SIZE,
         data_volume_template={"metadata": dv_metadata, "spec": dv.res["spec"]},
-        run_strategy=VirtualMachine.RunStrategy.ALWAYS,
+        running=True,
     ) as vm:
         if wait_running:
             running_vm(vm=vm, wait_for_interfaces=True)

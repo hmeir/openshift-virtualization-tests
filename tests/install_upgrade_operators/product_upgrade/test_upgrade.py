@@ -15,7 +15,6 @@ pytestmark = pytest.mark.usefixtures(
 LOGGER = logging.getLogger(__name__)
 
 
-@pytest.mark.product_upgrade_test
 @pytest.mark.sno
 @pytest.mark.upgrade
 @pytest.mark.upgrade_custom
@@ -83,6 +82,7 @@ class TestUpgrade:
             expected_images=related_images_from_target_csv.values(),
         )
 
+    @pytest.mark.gating
     @pytest.mark.cnv_upgrade
     @pytest.mark.polarion("CNV-9933")
     @pytest.mark.dependency(name=IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID)

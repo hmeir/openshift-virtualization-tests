@@ -32,3 +32,4 @@ SSP_ALERTS_LIST = [
     "SSPCommonTemplatesModificationReverted",
     SSP_HIGH_RATE_REJECTED_VMS,
 ]
+PDB_ALERT_NAME = "PodDisruptionBudgetAtLimit"

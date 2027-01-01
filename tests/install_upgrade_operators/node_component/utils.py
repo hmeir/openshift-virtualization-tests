@@ -1,7 +1,8 @@
 import logging
 from collections import defaultdict
 
-from kubernetes.dynamic.exceptions import NotFoundError
+from kubernetes.client.rest import ApiException
+from kubernetes.dynamic.exceptions import NotFoundError, ResourceNotFoundError
 from ocp_resources.pod import Pod
 from ocp_resources.resource import ResourceEditor
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
@@ -15,11 +16,10 @@ from utilities.constants import (
     CLUSTER_NETWORK_ADDONS_OPERATOR,
     HCO_OPERATOR,
     HCO_WEBHOOK,
-    HYPERCONVERGED_CLUSTER_CLI_DOWNLOAD,
     IMAGE_CRON_STR,
     KUBE_CNI_LINUX_BRIDGE_PLUGIN,
     KUBEMACPOOL_MAC_CONTROLLER_MANAGER,
-    NODE_ROLE_KUBERNETES_IO,
+    MASTER_NODE_LABEL_KEY,
     SSP_OPERATOR,
     TIMEOUT_4MIN,
     TIMEOUT_5MIN,
@@ -61,7 +61,7 @@ SUBSCRIPTION_NODE_SELCTOR_3 = {"op-comp": "op3"}
 SUBSCRIPTION_TOLERATIONS = [
     {
         "effect": "NoSchedule",
-        "key": f"{NODE_ROLE_KUBERNETES_IO}/master",
+        "key": MASTER_NODE_LABEL_KEY,
         "operator": "Exists",
     }
 ]
@@ -197,7 +197,7 @@ def find_components_on_node(component_list, node_name, admin_client, hco_namespa
         else:
             missing_components.append(component_name)
     LOGGER.info(
-        f"For node: {node_name}, found components: {found_components}, missing components: {missing_components}"
+        f"For node: {node_name}, found components: {found_components}, " f"missing components: {missing_components}"
     )
     return found_components, missing_components
 
@@ -235,7 +235,7 @@ def verify_all_components_on_node(component_list, node_name, admin_client, hco_n
                 return
     except TimeoutExpiredError:
         LOGGER.error(
-            f"For Node:{node_name}, verified components {found_components}, failed components {missing_components}"
+            f"For Node:{node_name}, verified components {found_components}, " f"failed components {missing_components}"
         )
         raise
 
@@ -353,8 +353,11 @@ def get_pod_per_nodes(admin_client, hco_namespace, filter_pods_by_name=None):
                 # to filter out terminating pods, see: https://github.com/kubernetes/kubectl/issues/450
                 if pod.instance.metadata.get("deletionTimestamp") is None:
                     pods_per_nodes[pod.node.name].append(pod)
-            except NotFoundError:
-                LOGGER.warning(f"Ignoring pods that disappeared during the query. node={pod.node.name} pod={pod.name}")
+            except ApiException as ex:
+                if ex.reason == ResourceNotFoundError:
+                    LOGGER.debug(
+                        f"Ignoring pods that disappeared during the query. node={pod.node.name} pod={pod.name}"
+                    )
         return pods_per_nodes
 
     pod_names_per_nodes = {}
@@ -404,7 +407,6 @@ def update_subscription_config(admin_client, hco_namespace, subscription, config
     wait_for_hco_post_update_stable_state(
         admin_client=admin_client,
         hco_namespace=hco_namespace,
-        exclude_deployments=[HYPERCONVERGED_CLUSTER_CLI_DOWNLOAD],
     )
 
 

@@ -14,12 +14,12 @@ from tests.infrastructure.golden_images.constants import (
     CUSTOM_DATA_IMPORT_CRON_NAME,
     CUSTOM_DATA_SOURCE_NAME,
     DATA_SOURCE_READY_FOR_CONSUMPTION_MESSAGE,
+    DEFAULT_FEDORA_REGISTRY_URL,
     PVC_NOT_FOUND_ERROR,
 )
 from tests.utils import get_parameters_from_template
 from utilities.constants import (
     DATA_SOURCE_NAME,
-    DEFAULT_FEDORA_REGISTRY_URL,
     QUARANTINED,
     TIMEOUT_5MIN,
     TIMEOUT_10MIN,
@@ -79,7 +79,9 @@ def opt_in_status_str(opt_in):
 def wait_for_data_source_reconciliation_after_update(
     data_source, opt_in, volume_name_before_reconcile=DUMMY_VOLUME_NAME
 ):
-    LOGGER.info(f"{opt_in_status_str(opt_in=opt_in)}: Verify DataSource {data_source.name} is reconciled after update.")
+    LOGGER.info(
+        f"{opt_in_status_str(opt_in=opt_in)}: " f"Verify DataSource {data_source.name} is reconciled after update."
+    )
     try:
         for sample in TimeoutSampler(
             wait_timeout=TIMEOUT_10MIN,

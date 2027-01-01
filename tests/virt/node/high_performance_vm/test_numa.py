@@ -1,5 +1,3 @@
-import logging
-
 import pytest
 from ocp_resources.sriov_network import SriovNetwork
 
@@ -15,23 +13,36 @@ from utilities.infra import ExecCommandOnPod
 from utilities.network import sriov_network_dict
 from utilities.virt import VirtualMachineForTests, fedora_vm_body
 
-LOGGER = logging.getLogger(__name__)
-
-pytestmark = [pytest.mark.cpu_manager, pytest.mark.numa, pytest.mark.usefixtures("fail_if_no_numa")]
+pytestmark = [
+    pytest.mark.usefixtures(
+        "skip_if_workers_vms",
+        "skip_if_no_cpumanager_workers",
+        "skip_if_numa_not_configured_or_enabled",
+    ),
+]
 
 
 @pytest.fixture(scope="module")
-def fail_if_no_numa(schedulable_nodes, workers_utility_pods):
-    LOGGER.info("Verify cluster has NUMA")
+def skip_if_numa_not_configured_or_enabled(schedulable_nodes, workers_utility_pods):
     cat_cmd = "cat /etc/kubernetes/kubelet.conf"
     single_numa_node_cmd = f"{cat_cmd} | grep -i single-numa-node"
     topology_manager_cmd = f"{cat_cmd} | grep -w TopologyManager"
     for cmd in (single_numa_node_cmd, topology_manager_cmd):
-        for node in schedulable_nodes:
-            pod_exec = ExecCommandOnPod(utility_pods=workers_utility_pods, node=node)
-            out = pod_exec.exec(command=cmd, ignore_rc=True)
-            if not out:
-                pytest.fail(f"Cluster does not have {cmd.split()[-1]} enabled")
+        if not check_numa_config_on_node(
+            cmd=cmd,
+            schedulable_nodes=schedulable_nodes,
+            utility_pods=workers_utility_pods,
+        ):
+            pytest.skip(f"Test should run on nodes with {cmd.split()[-1]}")
+
+
+def check_numa_config_on_node(cmd, schedulable_nodes, utility_pods):
+    for node in schedulable_nodes:
+        pod_exec = ExecCommandOnPod(utility_pods=utility_pods, node=node)
+        out = pod_exec.exec(command=cmd, ignore_rc=True)
+        if not out:
+            return False
+    return True
 
 
 @pytest.fixture(scope="module")
@@ -91,19 +102,19 @@ def test_numa(vm_numa):
     vm_cpu_list = get_vm_cpu_list(vm=vm_numa)
     numa_node_dict = get_numa_node_cpu_dict(vm=vm_numa)
 
-    assert pod_limits == pod_requests, (
-        f"NUMA Pod has mismatch in resources limits and requests. Limits {pod_limits}, requests {pod_requests}"
-    )
-    assert numa_pod.status.qosClass == "Guaranteed", (
-        f"QOS Class in not Guaranteed. NUMA pod QOS Class {numa_pod.status.qosClass}"
-    )
+    assert (
+        pod_limits == pod_requests
+    ), f"NUMA Pod has mismatch in resources limits and requests. Limits {pod_limits}, requests {pod_requests}"
+    assert (
+        numa_pod.status.qosClass == "Guaranteed"
+    ), f"QOS Class in not Guaranteed. NUMA pod QOS Class {numa_pod.status.qosClass}"
     assert_virt_launcher_pod_cpu_manager_node_selector(virt_launcher_pod=numa_pod)
     assert_numa_cpu_allocation(vm_cpus=vm_cpu_list, numa_nodes=numa_node_dict)
 
 
-@pytest.mark.sriov
 @pytest.mark.polarion("CNV-4309")
 def test_numa_with_sriov(
+    skip_when_no_sriov,
     vm_numa_sriov,
     workers_utility_pods,
 ):

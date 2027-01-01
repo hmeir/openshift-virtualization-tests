@@ -1,6 +1,7 @@
 import logging
 
 import pytest
+from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from tests.install_upgrade_operators.constants import (
     HCO_CR_CERT_CONFIG_CA_KEY,
@@ -23,6 +24,7 @@ from tests.install_upgrade_operators.strict_reconciliation.constants import (
     COMPLETION_TIMEOUT_PER_GIB_KEY,
     EXPCT_CERTC_DEFAULTS,
     EXPCT_LM_DEFAULTS,
+    FG_WITHHOSTPASSTHROUGHCPU_DEFAULT,
     HCO_MOD_DEFAULT_CA_DUR,
     HCO_MOD_DEFAULT_CA_RB,
     HCO_MOD_DEFAULT_SER_DUR,
@@ -47,10 +49,14 @@ from tests.install_upgrade_operators.strict_reconciliation.constants import (
     PARALLEL_MIGRATIONS_PER_CLUSTER_KEY,
     PROGRESS_TIMEOUT_KEY,
 )
+from tests.install_upgrade_operators.strict_reconciliation.utils import (
+    validate_featuregates_not_in_kv_cr,
+)
 from tests.install_upgrade_operators.utils import (
     get_network_addon_config,
     wait_for_spec_change,
 )
+from utilities.constants import FEATURE_GATES
 from utilities.hco import get_hco_spec
 from utilities.storage import get_hyperconverged_cdi
 from utilities.virt import get_hyperconverged_kubevirt
@@ -360,3 +366,89 @@ class TestOperatorsModify:
                 .get("spec"),
                 base_path=[CNAO_CR_CERT_CONFIG_KEY],
             )
+
+    @pytest.mark.parametrize(
+        "updated_hco_cr, expected",
+        [
+            pytest.param(
+                {
+                    "patch": {
+                        "spec": {
+                            "featureGates": {
+                                "withHostPassthroughCPU": FG_WITHHOSTPASSTHROUGHCPU_DEFAULT,
+                            }
+                        }
+                    }
+                },
+                {
+                    "hco_spec": {
+                        "featureGates": {
+                            "withHostPassthroughCPU": FG_WITHHOSTPASSTHROUGHCPU_DEFAULT,
+                        },
+                    },
+                    "kubevirt_spec": ["WithHostPassthroughCPU", "SRIOVLiveMigration"],
+                },
+                marks=pytest.mark.polarion("CNV-6709"),
+                id="Test_Modify_HCO_CR_featureGates",
+            ),
+            pytest.param(
+                {
+                    "patch": {
+                        "spec": {
+                            "featureGates": {
+                                "withHostPassthroughCPU": FG_WITHHOSTPASSTHROUGHCPU_DEFAULT,
+                            }
+                        }
+                    }
+                },
+                {
+                    "hco_spec": {
+                        "featureGates": {
+                            "withHostPassthroughCPU": FG_WITHHOSTPASSTHROUGHCPU_DEFAULT,
+                        },
+                    },
+                    "kubevirt_spec": "WithHostPassthroughCPU",
+                },
+                marks=pytest.mark.polarion("CNV-6711"),
+                id="Test_Modify_HCO_CR_featureGates_withHostPassthroughCPU",
+            ),
+        ],
+        indirect=["updated_hco_cr"],
+    )
+    def test_modify_hco_cr_fg(
+        self,
+        hco_cr_custom_values,
+        admin_client,
+        hco_namespace,
+        updated_hco_cr,
+        expected,
+    ):
+        """
+        Tests validates that on modifying single or multiple spec fields of HCO CR featureGates with default values,
+        appropriate values are found in associated spec fields for kubevirt and hyperconverged kinds
+        """
+        if expected["hco_spec"]:
+            wait_for_spec_change(
+                expected=expected["hco_spec"],
+                get_spec_func=lambda: get_hco_spec(admin_client=admin_client, hco_namespace=hco_namespace),
+                base_path=[FEATURE_GATES],
+            )
+        if expected["kubevirt_spec"]:
+            samples = TimeoutSampler(
+                wait_timeout=30,
+                sleep=1,
+                func=validate_featuregates_not_in_kv_cr,
+                admin_client=admin_client,
+                hco_namespace=hco_namespace,
+                feature_gates_under_test=expected["kubevirt_spec"],
+            )
+            try:
+                for sample in samples:
+                    if sample:
+                        return
+            except TimeoutExpiredError:
+                LOGGER.error(
+                    f"Timeout validating the kubevirt featureGates field."
+                    f"{expected['kubevirt_spec']} was not removed from kubevirt's featureGates"
+                )
+                raise

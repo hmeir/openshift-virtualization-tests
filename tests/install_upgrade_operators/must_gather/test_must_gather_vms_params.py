@@ -35,7 +35,7 @@ class TestMustGatherVmDetailsWithParams:
                 id="test_vm_gather_vm_list",
             ),
             pytest.param(
-                {"command": f'NS={{alternate_namespace}} VM_EXP="^{MUST_GATHER_VM_NAME_PREFIX}-[1,4]"'},
+                {"command": "NS={alternate_namespace} " f'VM_EXP="^{MUST_GATHER_VM_NAME_PREFIX}-[1,4]"'},
                 {"alt_ns_vm": [1, 4]},
                 marks=(pytest.mark.polarion("CNV-7867"),),
                 id="test_vm_gather_regex_namespace",

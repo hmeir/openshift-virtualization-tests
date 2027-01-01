@@ -4,11 +4,19 @@ GPU PCI Passthrough and vGPU Testing
 
 import pytest
 
-from tests.virt.node.gpu.utils import install_nvidia_drivers_on_windows_vm
+from tests.virt.node.gpu.utils import (
+    install_nvidia_drivers_on_windows_vm,
+)
 from utilities.constants import OS_FLAVOR_WINDOWS
 from utilities.infra import get_node_selector_dict
 from utilities.storage import create_or_update_data_source
 from utilities.virt import vm_instance_from_template
+
+
+@pytest.fixture(scope="session")
+def skip_if_only_one_gpu_node(nodes_with_supported_gpus):
+    if len(nodes_with_supported_gpus) < 2:
+        pytest.skip("Only run on a Cluster with at-least two GPU Worker nodes")
 
 
 @pytest.fixture(scope="class")

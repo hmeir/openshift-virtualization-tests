@@ -1,9 +1,9 @@
 import pytest
 from ocp_resources.cdi import CDI
 
-from tests.storage.constants import QUAY_FEDORA_CONTAINER_IMAGE
+from tests.storage.constants import QUAY_FEDORA_CONTAINER_IMAGE, REGISTRY_STR
 from tests.storage.disk_preallocation.utils import wait_for_cdi_preallocation_enabled
-from utilities.constants import REGISTRY_STR, Images
+from utilities.constants import Images
 from utilities.hco import (
     ResourceEditorValidateHCOReconcile,
     hco_cr_jsonpatch_annotations_dict,

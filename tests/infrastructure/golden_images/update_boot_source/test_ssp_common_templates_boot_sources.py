@@ -10,18 +10,19 @@ from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from tests.infrastructure.golden_images.update_boot_source.utils import (
     template_labels,
+    vm_with_data_source,
 )
 from tests.infrastructure.golden_images.utils import (
     assert_missing_golden_image_pvc,
 )
-from utilities.constants import OS_FLAVOR_FEDORA, OS_FLAVOR_RHEL, TIMEOUT_5MIN, TIMEOUT_5SEC, Images
+from utilities.constants import OS_FLAVOR_RHEL, TIMEOUT_5MIN, TIMEOUT_5SEC, Images
 from utilities.infra import (
     cleanup_artifactory_secret_and_config_map,
     get_artifactory_config_map,
     get_artifactory_secret,
     validate_os_info_vmi_vs_linux_os,
 )
-from utilities.virt import VirtualMachineForTestsFromTemplate, running_vm
+from utilities.virt import running_vm
 
 LOGGER = logging.getLogger(__name__)
 RHEL9_NAME = "rhel9"
@@ -30,11 +31,11 @@ RHEL9_NAME = "rhel9"
 def assert_os_version_mismatch_in_vm(vm, expected_os):
     expected_os_params = re.match(r"(?P<os_name>[a-z]+)(-stream)?(?P<os_ver>[0-9]+)", expected_os).groupdict()
     vm_os = vm.ssh_exec.os.release_str.lower()
-    os_name = OS_FLAVOR_RHEL if expected_os_params["os_name"] == OS_FLAVOR_RHEL else vm.os_flavor
+    os_name = "redhat" if expected_os_params["os_name"] == OS_FLAVOR_RHEL else vm.os_flavor
     expected_name_in_vm_os = "red hat" if expected_os_params["os_name"] == OS_FLAVOR_RHEL else os_name
-    assert re.match(rf"({expected_name_in_vm_os}).*({expected_os_params['os_ver']}).*", vm_os), (
-        f"Wrong VM OS, expected: {expected_os_params}, actual: {vm_os}"
-    )
+    assert re.match(
+        rf"({expected_name_in_vm_os}).*({expected_os_params['os_ver']}).*", vm_os
+    ), f"Wrong VM OS, expected: {expected_os_params}, actual: {vm_os}"
 
 
 @pytest.fixture()
@@ -69,9 +70,9 @@ def existing_data_source_volume(
         cluster_volumes = golden_images_persistent_volume_claims_scope_function
     else:
         cluster_volumes = golden_images_volume_snapshot_scope_function
-    assert any([source.name in volume.name for volume in cluster_volumes]), (
-        f"DataSource source {source.kind} {source.name} is missing"
-    )
+    assert any([
+        source.name in volume.name for volume in cluster_volumes
+    ]), f"DataSource source {source.kind} {source.name} is missing"
     return matrix_data_source
 
 
@@ -83,26 +84,24 @@ def auto_update_boot_source_vm(
     boot_source_os_from_data_source_dict,
 ):
     LOGGER.info(f"Create a VM using {existing_data_source_volume.name} dataSource")
-    with VirtualMachineForTestsFromTemplate(
-        name=f"{existing_data_source_volume.name}-vm",
-        namespace=namespace.name,
-        client=unprivileged_client,
-        labels=template_labels(os=boot_source_os_from_data_source_dict),
+    with vm_with_data_source(
         data_source=existing_data_source_volume,
+        namespace=namespace,
+        client=unprivileged_client,
+        template_labels=template_labels(os=boot_source_os_from_data_source_dict),
     ) as vm:
-        running_vm(vm=vm)
         yield vm
 
 
 @pytest.fixture()
 def vm_without_boot_source(unprivileged_client, namespace, rhel9_data_source):
-    with VirtualMachineForTestsFromTemplate(
-        name=f"{rhel9_data_source.name}-vm",
-        namespace=namespace.name,
-        client=unprivileged_client,
-        labels=template_labels(os="rhel9.0"),
+    with vm_with_data_source(
         data_source=rhel9_data_source,
+        namespace=namespace,
+        client=unprivileged_client,
+        template_labels=template_labels(os="rhel9.0"),
         non_existing_pvc=True,
+        start_vm=False,
     ) as vm:
         vm.start()
         assert_missing_golden_image_pvc(vm=vm)
@@ -156,7 +155,7 @@ def test_vm_from_auto_update_boot_source(
     latest_fedora_release_version,
 ):
     LOGGER.info(f"Verify {auto_update_boot_source_vm.name} OS version and virtctl info")
-    if OS_FLAVOR_FEDORA in boot_source_os_from_data_source_dict and latest_fedora_release_version:
+    if "fedora" in boot_source_os_from_data_source_dict and latest_fedora_release_version:
         boot_source_os_from_data_source_dict = f"fedora{latest_fedora_release_version}"
     assert_os_version_mismatch_in_vm(
         vm=auto_update_boot_source_vm,

@@ -3,7 +3,6 @@ Pytest conftest file for CNV VMExport tests
 """
 
 import base64
-from subprocess import check_output
 
 import pytest
 from ocp_resources.config_map import ConfigMap
@@ -17,13 +16,12 @@ from ocp_resources.virtual_machine_cluster_preference import (
 )
 from ocp_resources.virtual_machine_export import VirtualMachineExport
 from ocp_resources.virtual_machine_snapshot import VirtualMachineSnapshot
-from pytest_testconfig import py_config
 
 from tests.storage.vm_export.constants import VM_EXPORT_TEST_FILE_CONTENT, VM_EXPORT_TEST_FILE_NAME
 from tests.storage.vm_export.utils import get_manifest_from_vmexport, get_manifest_url
-from utilities.constants import OS_FLAVOR_RHEL, TIMEOUT_1MIN, U1_SMALL, UNPRIVILEGED_PASSWORD, UNPRIVILEGED_USER
-from utilities.infra import create_ns, login_with_user_password
-from utilities.storage import create_dv, data_volume_template_with_source_ref_dict, write_file_via_ssh
+from utilities.constants import OS_FLAVOR_RHEL, RHEL10_PREFERENCE, U1_SMALL
+from utilities.infra import create_ns
+from utilities.storage import data_volume_template_with_source_ref_dict, write_file_via_ssh
 from utilities.virt import VirtualMachineForTests, running_vm
 
 
@@ -36,11 +34,9 @@ def vmexport_from_vmsnapshot(
         name="vmexport-from-snapshot",
         namespace=rhel_vm_snapshot_with_content.namespace,
         client=unprivileged_client,
-        source={
-            "apiGroup": VirtualMachineSnapshot.api_group,
-            "kind": VirtualMachineSnapshot.kind,
-            "name": rhel_vm_snapshot_with_content.name,
-        },
+        source_api_group=VirtualMachineSnapshot.api_group,
+        source_kind=VirtualMachineExport.SourceKind.VM_SNAPSHOT,
+        source_name=rhel_vm_snapshot_with_content.name,
     ) as vmexport:
         vmexport.wait_for_status(status=VirtualMachineExport.Status.READY)
         yield vmexport
@@ -149,48 +145,10 @@ def vm_from_vmexport(
 
 
 @pytest.fixture()
-def blank_dv_created_by_specific_user(namespace, unprivileged_client):
-    with create_dv(
-        source="blank",
-        dv_name="blank-dv-by-unprivileged-user",
-        namespace=namespace.name,
-        size="1Gi",
-        storage_class=py_config["default_storage_class"],
-        consume_wffc=False,
-        bind_immediate=True,
-        client=unprivileged_client,
-    ) as dv:
-        dv.wait_for_dv_success(timeout=TIMEOUT_1MIN)
-        yield dv
-
-
-@pytest.fixture()
-def virtctl_unprivileged_client(admin_client):
-    current_user = check_output("oc whoami", shell=True).decode().strip()
-    login_with_user_password(
-        api_address=admin_client.configuration.host,
-        user=UNPRIVILEGED_USER,
-        password=UNPRIVILEGED_PASSWORD,
-    )
-    yield
-    login_with_user_password(
-        api_address=admin_client.configuration.host,
-        user=current_user,
-    )
-
-
-@pytest.fixture()
-def vmexport_download_path(tmp_path):
-    temp_path = tmp_path / "test_virtctl_vmexport_unprivileged"
-    temp_path.mkdir()
-    yield str(temp_path / "disk.img")
-
-
-@pytest.fixture()
 def rhel_vm_for_snapshot_with_content(
     unprivileged_client,
     namespace,
-    rhel10_data_source_scope_module,
+    rhel10_data_source_scope_session,
     snapshot_storage_class_name_scope_module,
 ):
     with VirtualMachineForTests(
@@ -199,9 +157,9 @@ def rhel_vm_for_snapshot_with_content(
         client=unprivileged_client,
         os_flavor=OS_FLAVOR_RHEL,
         vm_instance_type=VirtualMachineClusterInstancetype(name=U1_SMALL),
-        vm_preference=VirtualMachineClusterPreference(name="rhel.10"),
+        vm_preference=VirtualMachineClusterPreference(name=RHEL10_PREFERENCE),
         data_volume_template=data_volume_template_with_source_ref_dict(
-            data_source=rhel10_data_source_scope_module,
+            data_source=rhel10_data_source_scope_session,
             storage_class=snapshot_storage_class_name_scope_module,
         ),
     ) as vm:

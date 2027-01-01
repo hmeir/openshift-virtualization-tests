@@ -265,9 +265,7 @@ def detached_sysprep_resource_and_restarted_vm(sysprep_vm, attached_sysprep_volu
     ],
     indirect=True,
 )
-@pytest.mark.special_infra
-@pytest.mark.high_resource_vm
-@pytest.mark.usefixtures("sysprep_vm", "sealed_vm", "attached_sysprep_volume_to_vm")
+@pytest.mark.usefixtures("skip_on_psi_cluster", "sysprep_vm", "sealed_vm", "attached_sysprep_volume_to_vm")
 class TestSysprep:
     @pytest.mark.polarion("CNV-6760")
     def test_admin_user_locale_computer_name_after_boot(self, sysprep_vm, sysprep_vm_hostname):
@@ -292,6 +290,6 @@ class TestSysprep:
 
     @pytest.mark.polarion("CNV-6763")
     def test_remove_autounattend_and_boot(self, sysprep_vm, shutdown_and_removed_autounattend_from_sysprep_resource):
-        assert verify_failed_boot_without_autounattend(vm=sysprep_vm), (
-            f"Error condition for missing {ANSWER_FILE_NAME} not met when attempting to start VM {sysprep_vm.name}"
-        )
+        assert verify_failed_boot_without_autounattend(
+            vm=sysprep_vm
+        ), f"Error condition for missing {ANSWER_FILE_NAME} not met when attempting to start VM {sysprep_vm.name}"

@@ -2,6 +2,7 @@ import logging
 import os
 
 import pytest
+from ocp_resources.migration_policy import MigrationPolicy
 from pytest_testconfig import config as py_config
 
 from tests.os_params import (
@@ -17,7 +18,19 @@ from utilities.virt import migrate_vm_and_verify
 
 LOGGER = logging.getLogger(__name__)
 
-pytestmark = pytest.mark.usefixtures("skip_if_no_common_modern_cpu", "skip_access_mode_rwo_scope_module")
+pytestmark = pytest.mark.usefixtures(
+    "skip_when_one_node", "skip_if_no_common_modern_cpu", "skip_access_mode_rwo_scope_module"
+)
+
+
+@pytest.fixture(scope="class")
+def migration_policy_with_allow_auto_converge(namespace):
+    with MigrationPolicy(
+        name="migration-policy-auto-converge",
+        namespace_selector={"kubernetes.io/metadata.name": namespace.name},
+        allow_auto_converge=True,
+    ):
+        yield
 
 
 @pytest.fixture()
@@ -92,14 +105,14 @@ class TestMigrationVMWithMemoryLoad:
                     "cpu_cores": 16,
                     "cpu_threads": 1,
                 },
-                marks=[pytest.mark.special_infra, pytest.mark.high_resource_vm],
+                marks=pytest.mark.polarion("CNV-9844"),
             ),
         ],
         indirect=True,
     )
-    @pytest.mark.polarion("CNV-9844")
     def test_windows_vm_migrate_with_memory_load(
         self,
+        skip_if_workers_vms,
         vm_with_memory_load,
         stress_pid_before_migration,
         migrate_vm_with_memory_load,

@@ -161,8 +161,8 @@ def create_custom_template_from_url(url, template_name, template_dir, namespace)
 
 
 def guest_agent_version_parser(version_string):
-    # Return qemu-guest-agent version (including build number, e.g: "4.2.0-34" or "100.0.0.0" or "100.0.0" for Windows)
-    return re.search(r"[0-9]+\.[0-9]+\.[0-9]+(?:[.|-][0-9]+)?", version_string).group(0)
+    # Return qemu-guest-agent version (including build number, e.g: "4.2.0-34" or "100.0.0.0" for Windows)
+    return re.search(r"[0-9]+\.[0-9]+\.[0-9]+[.|-][0-9]+", version_string).group(0)
 
 
 def get_windows_timezone(ssh_exec, get_standard_name=False):
@@ -179,12 +179,7 @@ def get_windows_timezone(ssh_exec, get_standard_name=False):
 def get_ga_version(ssh_exec):
     return run_ssh_commands(
         host=ssh_exec,
-        commands=[
-            "powershell",
-            "-Command",
-            "(Get-Item",
-            "'C:\\Program Files\\Qemu-ga\\qemu-ga.exe').VersionInfo.FileVersion",
-        ],
+        commands=shlex.split(r'wmic datafile "C:\\\\Program Files\\\\Qemu-ga\\\\qemu-ga.exe" get Version /value'),
         tcp_timeout=TCP_TIMEOUT_30SEC,
     )[0].strip()
 

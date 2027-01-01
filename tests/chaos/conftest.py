@@ -159,36 +159,36 @@ def kmp_manager_nodes(admin_client):
 
 
 @pytest.fixture()
-def rebooted_control_plane_node(request, admin_client, control_plane_nodes, kmp_manager_nodes):
-    control_plane_node_to_reboot = request.param["control_plane_node_to_reboot"]
+def rebooted_master_node(request, admin_client, masters, kmp_manager_nodes):
+    master_node_to_reboot = request.param["master_node_to_reboot"]
 
-    if control_plane_node_to_reboot == "node_with_kmp_manager":
+    if master_node_to_reboot == "node_with_kmp_manager":
         yield random.choice(seq=kmp_manager_nodes)
     else:
         yield random.choice(
-            seq=[node for node in control_plane_nodes if node.name not in [node.name for node in kmp_manager_nodes]]
+            seq=[node for node in masters if node.name not in [node.name for node in kmp_manager_nodes]]
         )
 
 
 @pytest.fixture()
-def rebooting_control_plane_node(
-    rebooted_control_plane_node,
-    control_plane_utility_pods,
+def rebooting_master_node(
+    rebooted_master_node,
+    masters_utility_pods,
 ):
-    LOGGER.info(f"Rebooting control plane node {rebooted_control_plane_node.name}...")
-    ExecCommandOnPod(utility_pods=control_plane_utility_pods, node=rebooted_control_plane_node).exec(
+    LOGGER.info(f"Rebooting master node {rebooted_master_node.name}...")
+    ExecCommandOnPod(utility_pods=masters_utility_pods, node=rebooted_master_node).exec(
         command="shutdown -r", ignore_rc=True
     )
-    wait_for_node_status(node=rebooted_control_plane_node, status=False, wait_timeout=TIMEOUT_3MIN)
-    yield rebooted_control_plane_node
-    wait_for_node_status(node=rebooted_control_plane_node, wait_timeout=TIMEOUT_15MIN)
+    wait_for_node_status(node=rebooted_master_node, status=False, wait_timeout=TIMEOUT_3MIN)
+    yield rebooted_master_node
+    wait_for_node_status(node=rebooted_master_node, wait_timeout=TIMEOUT_15MIN)
 
 
 @pytest.fixture()
 def pod_deleting_process(request, admin_client):
     pod_prefix = request.param["pod_prefix"]
     namespace_name = request.param["namespace_name"]
-    process = create_pod_deleting_process(
+    pod_deleting_process = create_pod_deleting_process(
         dyn_client=admin_client,
         pod_prefix=pod_prefix,
         namespace_name=namespace_name,
@@ -196,12 +196,15 @@ def pod_deleting_process(request, admin_client):
         interval=request.param["interval"],
         max_duration=request.param["max_duration"],
     )
-    process.start()
-    yield {
-        "namespace_name": namespace_name,
-        "pod_prefix": pod_prefix,
-    }
-    terminate_process(process=process)
+    pod_deleting_process.start()
+    yield pod_deleting_process
+    terminate_process(process=pod_deleting_process)
+
+    pod_deleting_process_recover(
+        resource=request.param["resource"],
+        namespace=namespace_name,
+        pod_prefix=pod_prefix,
+    )
 
 
 @pytest.fixture()
@@ -257,8 +260,8 @@ def chaos_worker_background_process(
 
 @pytest.fixture()
 def nginx_monitoring_process(
-    control_plane_nodes,
-    control_plane_utility_pods,
+    masters,
+    masters_utility_pods,
     vm_with_nginx_service,
 ):
     nginx_monitoring_process = create_nginx_monitoring_process(
@@ -266,8 +269,8 @@ def nginx_monitoring_process(
         curl_timeout=TIMEOUT_10SEC,
         sampling_duration=TIMEOUT_2MIN,
         sampling_interval=TIMEOUT_5SEC,
-        utility_pods=control_plane_utility_pods,
-        control_plane_host_node=random.choice(control_plane_nodes),
+        utility_pods=masters_utility_pods,
+        master_host_node=random.choice(masters),
     )
     nginx_monitoring_process.start()
     LOGGER.info(f"{nginx_monitoring_process} process started")

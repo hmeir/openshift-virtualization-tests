@@ -11,8 +11,6 @@ from utilities.virt import (
     running_vm,
 )
 
-pytestmark = pytest.mark.data_collector_scope(scope="module")
-
 NAMESPACE_LABEL = {"awesome-namespace-label": ""}
 
 DEFAULT_MIGRATION_POLICY_PARAMETERS = {
@@ -25,9 +23,9 @@ DEFAULT_MIGRATION_POLICY_PARAMETERS = {
 
 def assert_applied_migration_policy(vmi, expected_policy):
     applied_policy = vmi.instance.status.migrationState.migrationPolicyName
-    assert applied_policy == expected_policy, (
-        f"Incorrect migration policy applied. Expected: {expected_policy}, applied: {applied_policy}"
-    )
+    assert (
+        applied_policy == expected_policy
+    ), f"Incorrect migration policy applied. Expected: {expected_policy}, applied: {applied_policy}"
 
 
 def assert_applied_migration_configuration(vmi, migration_policy):
@@ -112,7 +110,7 @@ def vm_re_migrated_after_updating_migration_policy(vm_for_migration_policy_test,
     migrate_vm_and_verify(vm=vm_for_migration_policy_test)
 
 
-@pytest.mark.usefixtures("skip_access_mode_rwo_scope_class", "skip_if_no_common_cpu")
+@pytest.mark.usefixtures("skip_when_one_node", "skip_access_mode_rwo_scope_class", "skip_if_no_common_cpu")
 class TestMigrationPolicies:
     @pytest.mark.gating
     @pytest.mark.parametrize(

@@ -18,7 +18,7 @@ from utilities.constants import (
     HCO_CATALOG_SOURCE,
     HCO_SUBSCRIPTION,
     INFO_STR,
-    PENDING_STR,
+    PENDING_STATE,
     PRODUCTION_CATALOG_SOURCE,
     TIMEOUT_5MIN,
     TIMEOUT_10MIN,
@@ -36,7 +36,6 @@ from utilities.operator import (
     create_operator,
     create_operator_group,
     create_subscription,
-    get_hco_csv_name_by_version,
     get_install_plan_from_subscription,
     wait_for_catalogsource_ready,
 )
@@ -127,7 +126,7 @@ def cnv_install_plan_installed(
     )
     install_plan.wait_for_status(status=install_plan.Status.COMPLETE, timeout=TIMEOUT_5MIN)
     csv = get_csv_by_name(
-        csv_name=get_hco_csv_name_by_version(cnv_target_version=cnv_version_to_install_info["version"]),
+        csv_name=f"kubevirt-hyperconverged-operator.v{cnv_version_to_install_info['version']}",
         admin_client=admin_client,
         namespace=created_cnv_namespace.name,
     )
@@ -165,7 +164,7 @@ def alert_dictionary_hco_not_installed():
             "severity": INFO_STR,
             "operator_health_impact": CRITICAL_STR,
         },
-        "state": PENDING_STR,
+        "state": PENDING_STATE,
     }
 
 
@@ -218,6 +217,7 @@ def installed_hpp(cluster_backend_storage, hpp_volume_size):
 
 @pytest.fixture(scope="session")
 def cnv_version_to_install_info(is_production_source, ocp_current_version, cnv_image_url):
+    latest_z_stream = None
     if is_production_source:
         minor_version = f"{ocp_current_version.major}.{ocp_current_version.minor}"
         latest_z_stream = get_latest_stable_released_z_stream_info(minor_version=f"v{minor_version}")

@@ -28,9 +28,6 @@ from tests.install_upgrade_operators.constants import (
 from utilities.constants import (
     HCO_SUBSCRIPTION,
     PRODUCTION_CATALOG_SOURCE,
-    TIMEOUT_1MIN,
-    TIMEOUT_5SEC,
-    TIMEOUT_10SEC,
     TIMEOUT_30MIN,
     TIMEOUT_40MIN,
 )
@@ -44,7 +41,7 @@ def wait_for_operator_condition(dyn_client, hco_namespace, name, upgradable):
     LOGGER.info(f"Wait for the operator condition. Name:{name} Upgradable:{upgradable}")
     samples = TimeoutSampler(
         wait_timeout=TIMEOUT_30MIN,
-        sleep=TIMEOUT_10SEC,
+        sleep=1,
         func=OperatorCondition.get,
         dyn_client=dyn_client,
         namespace=hco_namespace,
@@ -68,23 +65,15 @@ def wait_for_operator_condition(dyn_client, hco_namespace, name, upgradable):
         raise
 
 
-def wait_for_install_plan(
-    dyn_client: DynamicClient,
-    hco_namespace: str,
-    hco_target_csv_name: str,
-    is_production_source: bool,
-) -> InstallPlan:
+def wait_for_install_plan(dyn_client, hco_namespace, hco_target_version, is_production_source):
     install_plan_sampler = TimeoutSampler(
         wait_timeout=TIMEOUT_40MIN,
-        sleep=TIMEOUT_10SEC,
+        sleep=1,
         func=InstallPlan.get,
-        exceptions_dict={
-            ConflictError: [],
-            ResourceNotFoundError: [],
-        },  # Ignore ConflictError during install plan reconciliation
+        exceptions_dict={ConflictError: []},  # Ignore ConflictError during install plan reconciliation
         dyn_client=dyn_client,
         hco_namespace=hco_namespace,
-        hco_target_version=hco_target_csv_name,
+        hco_target_version=hco_target_version,
     )
     subscription = get_subscription(
         admin_client=dyn_client,
@@ -103,30 +92,28 @@ def wait_for_install_plan(
                 # upgrade cnv using custom catalogsource, to a specified version. Approving install plan associated
                 # with the production catalogsource would also lead to failure as production catalogsource has been
                 # disabled at this point.
-                if ip.exists:
-                    ip_instance = ip.instance
-                    if not is_production_source:
-                        if (
-                            not ip_instance.spec.approved
-                            and ip_instance.status
-                            and ip_instance.status.bundleLookups[0].get("catalogSourceRef").get("name")
-                            == PRODUCTION_CATALOG_SOURCE
-                        ):
-                            ip.clean_up()
-                            continue
+                ip_instance = ip.instance
+                if not is_production_source:
                     if (
-                        hco_target_csv_name == ip_instance.spec.clusterServiceVersionNames[0]
-                        and ip.name == install_plan_name_in_subscription
+                        not ip_instance.spec.approved
+                        and ip_instance.status
+                        and ip_instance.status.bundleLookups[0].get("catalogSourceRef").get("name")
+                        == PRODUCTION_CATALOG_SOURCE
                     ):
-                        return ip
-                    LOGGER.info(
-                        f"Subscription: {subscription.name}, is associated with install plan:"
-                        f" {install_plan_name_in_subscription}"
-                    )
-
+                        ip.delete(wait=True)
+                        continue
+                if (
+                    hco_target_version == ip_instance.spec.clusterServiceVersionNames[0]
+                    and ip.name == install_plan_name_in_subscription
+                ):
+                    return ip
+                LOGGER.info(
+                    f"Subscription: {subscription.name}, is associated with install plan:"
+                    f" {install_plan_name_in_subscription}"
+                )
     except TimeoutExpiredError:
         LOGGER.error(
-            f"timeout waiting for target install plan: version={hco_target_csv_name}, "
+            f"timeout waiting for target install plan: version={hco_target_version}, "
             f"subscription install plan: {install_plan_name_in_subscription}"
         )
         raise
@@ -156,16 +143,26 @@ def wait_for_spec_change(expected, get_spec_func, base_path):
         base_path (list): list of associated keys for a given kind
     """
 
+    def _compare_spec_values(_expected, _get_spec_func, _base_path):
+        LOGGER.info(f"Expected: {_expected}, basepath: {_base_path} {benedict(_get_spec_func())}")
+        spec_dict = benedict(_get_spec_func()).get(base_path)
+        LOGGER.info(f"spec: {spec_dict}")
+        return (
+            sorted(expected.items()) == sorted(spec_dict.items()),
+            f"Compare mismatch: expected={expected} spec_dict={spec_dict}",
+        )
+
     samplers = TimeoutSampler(
-        wait_timeout=TIMEOUT_1MIN,
-        sleep=TIMEOUT_5SEC,
-        func=lambda: benedict(get_spec_func()),
+        wait_timeout=60,
+        sleep=5,
+        func=_compare_spec_values,
+        _expected=expected,
+        _get_spec_func=get_spec_func,
+        _base_path=base_path,
     )
-    current_value = None
     try:
-        for current_spec in samplers:
-            current_value = current_spec.get(base_path)
-            if current_value and sorted(expected.items()) == sorted(current_value.items()):
+        for compare_result in samplers:
+            if _compare_spec_values:
                 LOGGER.info(
                     f"{get_function_name(function_name=get_spec_func)}: Found expected spec values: '{expected}'"
                 )
@@ -173,8 +170,8 @@ def wait_for_spec_change(expected, get_spec_func, base_path):
 
     except TimeoutExpiredError:
         LOGGER.error(
-            f"{get_function_name(function_name=get_spec_func)}: Timed out waiting for CR with expected spec:"
-            f" '{expected}', current value:'{current_value}'"
+            f"{get_function_name(function_name=get_spec_func)}: Timed out waiting for CR with expected spec."
+            f" spec: '{expected}' diff:'{compare_result}'"
         )
         raise
 
@@ -205,39 +202,74 @@ def get_resource_container_env_image_mismatch(container):
     ]
 
 
-def get_resource_from_related_object(
-    related_obj: dict[str, str],
-    ocp_resources_submodule_list: list[str],
-    admin_client: DynamicClient,
-) -> Resource:
-    """Gets a resource object for an HCO related object by finding its ocp_resources class.
-
-    Iterates ocp_resources submodules to find the class matching the related object's kind,
-    then instantiates it with the object's name and namespace.
+def get_ocp_resource_module_name(related_object_kind, list_submodules):
+    """
+    From a list of ocp_resources submodule, based on kubernetes 'kind' name pick the right module name
 
     Args:
-        related_obj: HCO status related object dict with kind, name, namespace keys.
-        ocp_resources_submodule_list: List of ocp_resources submodule names.
-        admin_client: Kubernetes dynamic client.
+        related_object_kind (str): Kubernetes kind name of a resource
+        list_submodules (list): list of ocp_resources submodule names
 
     Returns:
-        Instantiated resource object for the related object.
+        str: Name of the ocp_resources submodule
 
     Raises:
-        ModuleNotFoundError: If no ocp_resources module contains the related object's kind.
+        ModuleNotFoundError: if a module associated with related object kind is not found
     """
-    kind = related_obj["kind"]
-    kwargs: dict[str, Any] = {"client": admin_client, "name": related_obj["name"]}
-    if related_obj.get("namespace"):
+    for module_name in list_submodules:
+        expected_module_name = module_name.replace("_", "")
+        if related_object_kind.lower() == expected_module_name:
+            return module_name
+    raise ModuleNotFoundError(f"{related_object_kind} module not found in ocp_resources")
+
+
+def get_resource(related_obj, admin_client, module_name):
+    """
+    Gets CR based on associated HCO.status.relatedObject entry and ocp_reources module name
+
+    Args:
+        related_obj (dict): Associated HCO.status.relatedObject dict
+        admin_client (DynamicClient): Dynamic client object
+        module_name (str): Associated ocp_reources module name to be used
+
+    Returns:
+        Resource: Associated cr object
+
+    Raises:
+        AssertionError: if a related object kind is not in module name
+    """
+    kwargs = {"client": admin_client, "name": related_obj["name"]}
+    if related_obj["namespace"]:
         kwargs["namespace"] = related_obj["namespace"]
 
-    for module_name in ocp_resources_submodule_list:
-        module = importlib.import_module(f"ocp_resources.{module_name}")
-        resource_class = getattr(module, kind, None)
-        if resource_class and isinstance(resource_class, type) and getattr(resource_class, "kind", None) == kind:
-            return resource_class(**kwargs)
+    module = importlib.import_module(f"ocp_resources.{module_name}")
+    cls_related_obj = getattr(module, related_obj["kind"], None)
+    assert cls_related_obj, f"class {related_obj['kind']} is not in {module_name}"
+    LOGGER.debug(f"reading class {related_obj['kind']} from module {module_name}")
+    return cls_related_obj(**kwargs)
 
-    raise ModuleNotFoundError(f"{kind} module not found in ocp_resources")
+
+def get_resource_from_module_name(related_obj, ocp_resources_submodule_list, admin_client):
+    """
+    Gets resource object based on module name
+
+    Args:
+        related_obj (dict): Related object Dictionary
+        ocp_resources_submodule_list (list): list of submudule names associated with ocp_resources package
+        admin_client (DynamicClient): Dynamic client object
+
+    Returns:
+        Resource: Associated cr object
+    """
+    module_name = get_ocp_resource_module_name(
+        related_object_kind=related_obj["kind"],
+        list_submodules=ocp_resources_submodule_list,
+    )
+    return get_resource(
+        admin_client=admin_client,
+        related_obj=related_obj,
+        module_name=module_name,
+    )
 
 
 def get_resource_by_name(resource_kind, name, namespace=None):

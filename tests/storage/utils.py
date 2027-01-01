@@ -24,6 +24,7 @@ from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from utilities.constants import (
     CDI_UPLOADPROXY,
+    OS_FLAVOR_CIRROS,
     TIMEOUT_2MIN,
     TIMEOUT_30MIN,
     Images,
@@ -43,6 +44,7 @@ from utilities.storage import (
     get_containers_for_pods_with_pvc,
 )
 from utilities.virt import (
+    VirtualMachineForTests,
     VirtualMachineForTestsFromTemplate,
     running_vm,
     vm_instance_from_template,
@@ -312,9 +314,9 @@ def assert_pvc_snapshot_clone_annotation(pvc, storage_class):
     clone_type_annotation = pvc.instance["metadata"].get("annotations").get(clone_type_annotation_str)
     # For snapshot capable storage, 'csi-clone' may be set in the StorageProfile
     expected_clone_type_annotation = StorageProfile(name=storage_class).instance.status.cloneStrategy
-    assert clone_type_annotation == expected_clone_type_annotation, (
-        f"{clone_type_annotation_str}: {clone_type_annotation}, expected: '{expected_clone_type_annotation}'"
-    )
+    assert (
+        clone_type_annotation == expected_clone_type_annotation
+    ), f"{clone_type_annotation_str}: {clone_type_annotation}, expected: '{expected_clone_type_annotation}'"
 
 
 def hpp_cr_suffix(is_hpp_cr_legacy):
@@ -397,9 +399,56 @@ def check_snapshot_indication(snapshot, is_online):
     if is_online:
         assert online in snapshot_indications, f"No Snapshot indication '{online}'"
     else:
-        assert not snapshot_indications, (
-            f"Snapshot should not have indications, current indications: {snapshot_indications}"
-        )
+        assert (
+            not snapshot_indications
+        ), f"Snapshot should not have indications, current indications: {snapshot_indications}"
+
+
+@contextmanager
+def create_cirros_vm(
+    storage_class,
+    namespace,
+    client,
+    dv_name,
+    vm_name,
+    node=None,
+    wait_running=True,
+    volume_mode=None,
+    cpu_model=None,
+    annotations=None,
+):
+    artifactory_secret = get_artifactory_secret(namespace=namespace)
+    artifactory_config_map = get_artifactory_config_map(namespace=namespace)
+
+    dv = DataVolume(
+        name=dv_name,
+        namespace=namespace,
+        source="http",
+        url=get_http_image_url(image_directory=Images.Cirros.DIR, image_name=Images.Cirros.QCOW2_IMG),
+        storage_class=storage_class,
+        size=Images.Cirros.DEFAULT_DV_SIZE,
+        api_name="storage",
+        volume_mode=volume_mode,
+        secret=artifactory_secret,
+        cert_configmap=artifactory_config_map.name,
+    )
+    dv.to_dict()
+    dv_metadata = dv.res["metadata"]
+    with VirtualMachineForTests(
+        client=client,
+        name=vm_name,
+        namespace=dv_metadata["namespace"],
+        os_flavor=OS_FLAVOR_CIRROS,
+        memory_requests=Images.Cirros.DEFAULT_MEMORY_SIZE,
+        data_volume_template={"metadata": dv_metadata, "spec": dv.res["spec"]},
+        node_selector=node,
+        running=True,
+        cpu_model=cpu_model,
+        annotations=annotations,
+    ) as vm:
+        if wait_running:
+            running_vm(vm=vm, wait_for_interfaces=False)
+        yield vm
 
 
 @contextmanager
@@ -420,9 +469,9 @@ def get_file_url(url, file_name):
 
 def assert_num_files_in_pod(pod, expected_num_of_files):
     num_of_file_in_pod = pod.execute(command=shlex.split("ls -1 /pvc")).count("\n")
-    assert num_of_file_in_pod == expected_num_of_files, (
-        f"Number of file in pod is {num_of_file_in_pod}, while the expected is {expected_num_of_files}"
-    )
+    assert (
+        num_of_file_in_pod == expected_num_of_files
+    ), f"Number of file in pod is {num_of_file_in_pod}, while the expected is {expected_num_of_files}"
 
 
 def assert_use_populator(pvc, storage_class, cluster_csi_drivers_names):
@@ -430,3 +479,38 @@ def assert_use_populator(pvc, storage_class, cluster_csi_drivers_names):
         StorageClass(name=storage_class).instance.get("provisioner") in cluster_csi_drivers_names
     )
     assert pvc.use_populator == expected_use_populator_value
+
+
+def wait_for_processes_exit_successfully(processes, timeout):
+    try:
+        for object_name in processes:
+            process = processes[object_name]
+            process.join(timeout)
+            if process.exception:
+                raise process.exception
+            assert process.exitcode == 0, f"The object {object_name} wasn't created in the given time"
+    except Exception as e:
+        LOGGER.error(f"failed with the exception - {e}")
+        raise
+
+
+def clean_up_multiprocess(processes, object_list):
+    # deleting objects and closing processes
+    for obj in object_list:
+        obj.clean_up()
+    for object_name in processes:
+        process = processes[object_name]
+        try:
+            if process.is_alive():
+                process.kill()
+        except Exception as e:
+            print(f"Error killing process {process}, associated with {object_name}: {e}")
+        finally:
+            process.close()
+
+
+def get_image_from_image_stream(image_stream):
+    if tags := image_stream.instance.get("status", {}).get("tags", []):
+        if items := tags[0].get("items", []):
+            return items[0].get("image")
+    return None

@@ -90,9 +90,9 @@ RUN_STRATEGY_SHUTDOWN_STATUS = {
 
 
 @pytest.fixture()
-def xfail_vm_shutdown_run_strategy_halted(run_strategy_matrix__class__):
+def skip_run_strategy_halted(run_strategy_matrix__class__):
     if run_strategy_matrix__class__ == HALTED:
-        pytest.xfail(reason="Shutdown is not supported for Halted runStrategy")
+        pytest.skip("Skip test for VM with Halted runStrategy")
 
 
 def updated_vm_run_strategy(run_strategy, vm_for_test):
@@ -174,9 +174,9 @@ def verify_vm_action(vm, vm_action, run_strategy):
 
 
 def pause_unpause_vmi_and_verify_status(vm):
-    vm.privileged_vmi.pause(wait=True)
+    vm.vmi.pause(wait=True)
     assert vm.printable_status == vm.Status.PAUSED, f"VM is not paused, status: {vm.printable_status}"
-    vm.privileged_vmi.unpause(wait=True)
+    vm.vmi.unpause(wait=True)
     verify_vm_ready_status(vm=vm)
 
 
@@ -249,7 +249,7 @@ class TestRunStrategyAdvancedActions:
     def test_run_strategy_shutdown(
         self,
         lifecycle_vm,
-        xfail_vm_shutdown_run_strategy_halted,
+        skip_run_strategy_halted,
         matrix_updated_vm_run_strategy,
         start_vm_if_not_running,
     ):
@@ -312,6 +312,7 @@ class TestRunStrategyAdvancedActions:
     )
     def test_run_strategy_migrate_vm(
         self,
+        skip_when_one_node,
         skip_if_no_common_cpu,
         skip_access_mode_rwo_scope_function,
         lifecycle_vm,

@@ -2,12 +2,11 @@ import pytest
 from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.resource import ResourceEditor
 
-from libs.vm.oper import run_vm
 from utilities.constants import KMP_VM_ASSIGNMENT_LABEL, LINUX_BRIDGE
 from utilities.hco import ResourceEditorValidateHCOReconcile
 from utilities.infra import create_ns, get_node_selector_dict, name_prefix
 from utilities.network import network_device, network_nad
-from utilities.virt import VirtualMachineForTests, fedora_vm_body
+from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 from . import utils as kmp_utils
 
@@ -19,6 +18,7 @@ def kubemacpool_bridge_device_name(index_number):
 
 @pytest.fixture(scope="module")
 def kubemacpool_bridge_device_worker_1(
+    skip_if_no_multinic_nodes,
     worker_node1,
     kubemacpool_bridge_device_name,
     nodes_available_nics,
@@ -35,6 +35,7 @@ def kubemacpool_bridge_device_worker_1(
 
 @pytest.fixture(scope="module")
 def kubemacpool_bridge_device_worker_2(
+    skip_if_no_multinic_nodes,
     worker_node2,
     kubemacpool_bridge_device_name,
     nodes_available_nics,
@@ -222,38 +223,24 @@ def vm_b(
 
 @pytest.fixture(scope="class")
 def running_vm_a(vm_a):
-    return run_vm(
-        vm=vm_a,
-        ip_addresses_by_spec_net_name={
-            iface_config.name: [str(iface_config.ip_address)] for iface_config in vm_a.iface_config.values()
-        },
-    )
+    return running_vm(vm=vm_a, wait_for_cloud_init=True)
 
 
 @pytest.fixture(scope="class")
 def running_vm_b(vm_b):
-    return run_vm(
-        vm=vm_b,
-        ip_addresses_by_spec_net_name={
-            iface_config.name: [str(iface_config.ip_address)] for iface_config in vm_b.iface_config.values()
-        },
-    )
+    return running_vm(vm=vm_b, wait_for_cloud_init=True)
 
 
 @pytest.fixture(scope="function")
 def restarted_vmi_a(vm_a):
     vm_a.stop(wait=True)
-    vm_a.start(wait=True)
-    vm_a.wait_for_agent_connected()
-    return vm_a
+    return running_vm(vm=vm_a, wait_for_cloud_init=True)
 
 
 @pytest.fixture(scope="function")
 def restarted_vmi_b(vm_b):
     vm_b.stop(wait=True)
-    vm_b.start(wait=True)
-    vm_b.wait_for_agent_connected()
-    return vm_b
+    return running_vm(vm=vm_b, wait_for_cloud_init=True)
 
 
 @pytest.fixture(scope="class")

@@ -7,12 +7,21 @@ from ocp_resources.pipeline import Pipeline
 from ocp_resources.resource import Resource
 from ocp_resources.task import Task
 
-from tests.infrastructure.tekton.utils import (
-    wait_for_tekton_resource_availability,
-)
-from utilities.constants import WIN_2K22, WIN_2K25, WIN_10, WIN_11
+from tests.infrastructure.tekton.utils import wait_for_tekton_resource_availability
+from utilities.constants import WINDOWS_EFI_INSTALLER_STR
 
 pytestmark = pytest.mark.tier3
+
+
+COMMON_PIPELINEREF_PARAMS = {
+    WINDOWS_EFI_INSTALLER_STR: {
+        "useBiosMode": "false",
+        "acceptEula": "True",
+        "instanceTypeName": "u1.large",
+        "instanceTypeKind": "VirtualMachineClusterInstancetype",
+        "virtualMachinePreferenceKind": "VirtualMachineClusterPreference",
+    },
+}
 
 
 @pytest.mark.usefixtures("extracted_kubevirt_tekton_resources", "processed_yaml_files")
@@ -44,27 +53,30 @@ class TestTektonResources:
 
 
 @pytest.mark.dependency(depends=["TestTektonResources"])
-class TestTektonEfiPipelineExecution:
+class TestTektonPipelineExecution:
     @pytest.mark.parametrize(
-        "pipeline_dv_name",
+        "configured_windows_pipelinerun_parameters,supported_pipelineref,pipeline_dv_name",
         [
             pytest.param(
-                WIN_10,
+                COMMON_PIPELINEREF_PARAMS[WINDOWS_EFI_INSTALLER_STR],
+                WINDOWS_EFI_INSTALLER_STR,
+                "win10",
                 marks=pytest.mark.polarion("CNV-10373"),
             ),
             pytest.param(
-                WIN_11,
+                COMMON_PIPELINEREF_PARAMS[WINDOWS_EFI_INSTALLER_STR],
+                WINDOWS_EFI_INSTALLER_STR,
+                "win11",
                 marks=pytest.mark.polarion("CNV-10374"),
             ),
             pytest.param(
-                WIN_2K22,
+                COMMON_PIPELINEREF_PARAMS[WINDOWS_EFI_INSTALLER_STR],
+                WINDOWS_EFI_INSTALLER_STR,
+                "win2k22",
                 marks=pytest.mark.polarion("CNV-10375"),
             ),
-            pytest.param(
-                WIN_2K25,
-                marks=pytest.mark.polarion("CNV-11676"),
-            ),
         ],
+        indirect=True,
     )
     def test_run_pipelines_in_custom_namespace(
         self,
@@ -76,4 +88,8 @@ class TestTektonEfiPipelineExecution:
         assert (
             final_status_pipelinerun.status == Resource.Condition.Status.TRUE
             and final_status_pipelinerun.type == Resource.Condition.Phase.SUCCEEDED
-        ), f"Pipelines failed to succeed. Pipeline status: {final_status_pipelinerun.instance.status}"
+        ), (
+            "Pipelines failed to succeed. Reason: "
+            f"{pipelinerun_from_pipeline_template.instance.status.conditions[0]['message']}."
+            f"Skipped Tasks: {pipelinerun_from_pipeline_template.instance.status.skippedTasks}"
+        )

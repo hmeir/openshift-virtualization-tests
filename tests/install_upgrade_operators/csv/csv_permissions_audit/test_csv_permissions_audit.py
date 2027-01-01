@@ -5,9 +5,7 @@ import yaml
 from ocp_resources.resource import Resource
 from pytest_testconfig import config as py_config
 
-from tests.install_upgrade_operators.csv.csv_permissions_audit.utils import (
-    get_csv_permissions,
-)
+from tests.install_upgrade_operators.csv.csv_permissions_audit.utils import get_csv_permissions
 from utilities.constants import (
     CDI_OPERATOR,
     HOSTPATH_PROVISIONER_OPERATOR,

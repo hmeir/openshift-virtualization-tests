@@ -7,11 +7,12 @@ import logging
 import pytest
 from kubernetes.dynamic.exceptions import UnprocessibleEntityError
 from ocp_resources.datavolume import DataVolume
+from ocp_resources.pod import Pod
 from ocp_resources.resource import Resource
 from pytest_testconfig import config as py_config
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
-from tests.os_params import FEDORA_LATEST, RHEL_LATEST
+from tests.os_params import FEDORA_LATEST
 from tests.storage.constants import (
     ALPINE_QCOW2_IMG,
     HTTP,
@@ -29,15 +30,13 @@ from tests.storage.utils import (
 )
 from utilities.constants import (
     OS_FLAVOR_RHEL,
-    QUARANTINED,
     TIMEOUT_1MIN,
     TIMEOUT_5MIN,
-    TIMEOUT_5SEC,
     TIMEOUT_12MIN,
     TIMEOUT_20SEC,
+    TIMEOUT_30SEC,
     Images,
 )
-from utilities.infra import get_node_selector_dict
 from utilities.ssp import validate_os_info_vmi_vs_windows_os
 from utilities.storage import (
     ErrorMsg,
@@ -58,18 +57,6 @@ ISO_IMG = "Core-current.iso"
 TAR_IMG = "archive.tar"
 DEFAULT_DV_SIZE = Images.Alpine.DEFAULT_DV_SIZE
 SMALL_DV_SIZE = "200Mi"
-
-
-def get_importer_pod_node(importer_pod):
-    for sample in TimeoutSampler(
-        wait_timeout=TIMEOUT_1MIN,
-        sleep=TIMEOUT_5SEC,
-        func=lambda: importer_pod.instance.get("spec", {}).get(
-            "nodeName",
-        ),
-    ):
-        if sample:
-            return sample
 
 
 def wait_for_pvc_recreate(pvc, pvc_original_timestamp):
@@ -176,10 +163,6 @@ def test_empty_url(namespace, storage_class_name_scope_module):
     ],
     indirect=True,
 )
-@pytest.mark.xfail(
-    reason=f"{QUARANTINED}:PVC missing/not found during operation. CNV-73536",
-    run=False,
-)
 def test_successful_import_image(
     dv_from_http_import,
     storage_class_name_scope_module,
@@ -212,10 +195,8 @@ def test_successful_import_image(
 def test_successful_import_secure_archive(
     skip_block_volumemode_scope_module, internal_http_configmap, running_pod_with_dv_pvc
 ):
-    """
-    Skip block volume mode - archive does not support block mode DVs,
-    https://github.com/kubevirt/containerized-data-importer/blob/main/doc/supported_operations.md
-    """
+    """"Skip block volume mode - archive does not support block mode DVs,\
+        https://github.com/kubevirt/containerized-data-importer/blob/master/doc/supported_operations.md"""
     assert_num_files_in_pod(pod=running_pod_with_dv_pvc, expected_num_of_files=3)
 
 
@@ -380,7 +361,7 @@ def test_certconfigmap_missing_or_wrong_cm(data_volume_multi_storage_scope_funct
 
 @pytest.mark.sno
 @pytest.mark.parametrize(
-    "number_of_dvs",
+    "number_of_processes",
     [
         pytest.param(
             1,
@@ -393,9 +374,10 @@ def test_certconfigmap_missing_or_wrong_cm(data_volume_multi_storage_scope_funct
     ],
 )
 def test_successful_concurrent_blank_disk_import(
-    created_vm_list,
+    dv_list_created_by_multiprocess,
+    vm_list_created_by_multiprocess,
 ):
-    for vm in created_vm_list:
+    for vm in vm_list_created_by_multiprocess:
         running_vm(vm=vm)
 
 
@@ -418,7 +400,7 @@ def test_blank_disk_import_validate_status(data_volume_multi_storage_scope_funct
             {
                 "dv_name": "cnv-3362",
                 "source": HTTP,
-                "image": RHEL_LATEST["image_path"],
+                "image": f"{Images.Rhel.DIR}/{Images.Rhel.RHEL8_2_IMG}",
                 "dv_size": "25Gi",
                 "access_modes": DataVolume.AccessMode.RWX,
                 "wait": False,
@@ -430,6 +412,7 @@ def test_blank_disk_import_validate_status(data_volume_multi_storage_scope_funct
 )
 def test_vm_from_dv_on_different_node(
     admin_client,
+    skip_when_one_node,
     skip_access_mode_rwo_scope_function,
     skip_non_shared_storage,
     schedulable_nodes,
@@ -443,14 +426,15 @@ def test_vm_from_dv_on_different_node(
         dyn_client=admin_client,
         namespace=data_volume_multi_storage_scope_function.namespace,
     )
-    importer_node_name = get_importer_pod_node(importer_pod=importer_pod)
-    nodes = list(filter(lambda node: importer_node_name != node.name, schedulable_nodes))
+    importer_node_name = importer_pod.node.name
+    importer_pod.wait_for_status(status=Pod.Status.RUNNING, timeout=TIMEOUT_30SEC)
+    nodes = list(filter(lambda node: importer_pod.node.name != node.name, schedulable_nodes))
     data_volume_multi_storage_scope_function.wait_for_dv_success(timeout=TIMEOUT_12MIN)
     with create_vm_from_dv(
         dv=data_volume_multi_storage_scope_function,
-        vm_name="rhel-vm",
+        vm_name=Images.Rhel.RHEL8_2_IMG,
         os_flavor=OS_FLAVOR_RHEL,
-        node_selector=get_node_selector_dict(node_selector=nodes[0].name),
+        node_selector=nodes[0].name,
         memory_requests=Images.Rhel.DEFAULT_MEMORY_SIZE,
     ) as vm_dv:
         assert vm_dv.vmi.node.name != importer_node_name

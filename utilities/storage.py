@@ -2,12 +2,12 @@ import logging
 import math
 import os
 import shlex
+import ssl
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 import kubernetes
 import requests
-from kubernetes.dynamic import DynamicClient
 from kubernetes.dynamic.exceptions import NotFoundError
 from ocp_resources.cdi import CDI
 from ocp_resources.cdi_config import CDIConfig
@@ -16,10 +16,9 @@ from ocp_resources.datavolume import DataVolume
 from ocp_resources.hostpath_provisioner import HostPathProvisioner
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.pod import Pod
-from ocp_resources.resource import NamespacedResource, ResourceEditor
+from ocp_resources.resource import NamespacedResource, ResourceEditor, get_client
 from ocp_resources.storage_class import StorageClass
 from ocp_resources.storage_profile import StorageProfile
-from ocp_resources.virtual_machine_snapshot import VirtualMachineSnapshot
 from ocp_resources.volume_snapshot import VolumeSnapshot
 from ocp_resources.volume_snapshot_class import VolumeSnapshotClass
 from pyhelper_utils.shell import run_ssh_commands
@@ -31,8 +30,10 @@ import utilities.virt as virt_util
 from utilities import console
 from utilities.constants import (
     CDI_LABEL,
+    HOSTPATH_PROVISIONER,
     HOTPLUG_DISK_SERIAL,
     HPP_POOL,
+    HTTP_OK,
     OS_FLAVOR_CIRROS,
     OS_FLAVOR_WINDOWS,
     POD_CONTAINER_SPEC,
@@ -126,13 +127,9 @@ def create_dv(
     bind_immediate=None,
     preallocation=None,
     api_name="storage",
-    source_ref=None,
 ):
     artifactory_secret = None
     cert_created = None
-
-    if source_ref:
-        source = None
     if source in ("http", "https"):
         if not utilities.infra.url_excluded_from_validation(url):
             # Make sure URL exists
@@ -164,8 +161,8 @@ def create_dv(
         multus_annotation=multus_annotation,
         teardown=teardown,
         preallocation=preallocation,
+        privileged_client=get_client(),
         api_name=api_name,
-        source_ref=source_ref,
     ) as dv:
         if sc_volume_binding_mode_is_wffc(sc=storage_class) and consume_wffc:
             create_dummy_first_consumer_pod(dv=dv)
@@ -511,7 +508,8 @@ class ErrorMsg:
     INVALID_FORMAT_FOR_QCOW = "Unable to process data: Invalid format qcow for image "
     COULD_NOT_OPEN_SIZE_TOO_BIG = "Unable to process data: qemu-img: Could not open '/data/disk.img': L1 size too big"
     REQUESTED_RANGE_NOT_SATISFIABLE = (
-        "Unable to process data: qemu-img: curl: The requested URL returned error: 416 Requested Range Not Satisfiable"
+        "Unable to process data: qemu-img: curl: The requested URL returned error: "
+        "416 Requested Range Not Satisfiable"
     )
     CANNOT_CREATE_RESOURCE = r".*cannot create resource.*|.*has insufficient permissions in clone source namespace.*"
     CANNOT_DELETE_RESOURCE = r".*cannot delete resource.*|.*has insufficient permissions in clone source namespace.*"
@@ -546,7 +544,7 @@ class PodWithPVC(Pod):
         })
 
     def delete(self, wait=False, timeout=TIMEOUT_3MIN, body=None):
-        return super().delete(
+        super().delete(
             wait=wait,
             timeout=timeout,
             body=kubernetes.client.V1DeleteOptions(grace_period_seconds=0),
@@ -577,32 +575,37 @@ def data_volume_template_dict(
     return dv.res
 
 
+def data_volume_dict_modify_to_source_ref(dv, data_source):
+    dv.to_dict()
+    del dv.res["metadata"]["namespace"]
+    del dv.res["spec"]["source"]
+    del dv.res["spec"]["contentType"]
+    dv.res["spec"]["sourceRef"] = {
+        "kind": data_source.kind,
+        "name": data_source.name,
+        "namespace": data_source.namespace,
+    }
+    return dv.res
+
+
 def data_volume_template_with_source_ref_dict(data_source, storage_class=None):
+    data_source_pvc_dict_spec = data_source.source.instance.to_dict()["spec"]
     dv = DataVolume(
         name=utilities.infra.unique_name(name=data_source.name),
         namespace=data_source.namespace,
         size=get_dv_size_from_datasource(data_source=data_source),
-        storage_class=storage_class,
+        storage_class=storage_class or data_source_pvc_dict_spec.get("storageClassName"),
         api_name="storage",
-        source_ref={
-            "kind": data_source.kind,
-            "name": data_source.name,
-            "namespace": data_source.namespace,
-        },
     )
-    dv.to_dict()
-    # dataVolumeTemplate is not required to have the namespace explicitly set
-    dv.res["metadata"].pop("namespace", None)
-    return dv.res
+    return data_volume_dict_modify_to_source_ref(dv=dv, data_source=data_source)
 
 
 def get_test_artifact_server_url(schema="https"):
     """
-    Verify https server server connectivity (regardless of schema).
-    Return the requested "registry" or "https" server url.
+    Fetch http/s server url from config and return if available.
 
     Args:
-        schema (str): registry or https.
+        schema (str): http or https.
 
     Returns:
         str: Server URL.
@@ -610,14 +613,25 @@ def get_test_artifact_server_url(schema="https"):
     Raises:
         URLError: If server is not accessible.
     """
-    artifactory_connection_url = py_config["servers"]["https_server"]
-    LOGGER.info(f"Testing connectivity to {artifactory_connection_url} {schema.upper()} server")
-    resp = requests.get(artifactory_connection_url, headers=utilities.infra.get_artifactory_header(), verify=False)
+    server = py_config["servers"][f"{schema}_server"]
+    if py_config.get("check_http_server_connectivity", "true").lower() == "false":
+        LOGGER.warning(f"Skip {server} connectivity check")
+        return server
+
+    myssl = None
+    if schema == "https":
+        myssl = ssl.create_default_context()
+        myssl.check_hostname = False
+        myssl.verify_mode = ssl.CERT_NONE
+
+    LOGGER.info(f"Testing connectivity to {server} {schema.upper()} server")
+    resp = requests.get(server, headers=utilities.infra.get_artifactory_header(), verify=False)
     assert resp.status_code == requests.codes.ok, (
-        f"Unable to connect to test image server: {artifactory_connection_url} "
+        f"Unable to connect to test image server: {server} "
         f"{schema.upper()}, with error code: {resp.status_code}, error: {resp.text}"
     )
-    return py_config["servers"][f"{schema}_server"]
+
+    return server
 
 
 def overhead_size_for_dv(image_size, overhead_value):
@@ -647,7 +661,7 @@ def get_hyperconverged_cdi(admin_client):
 
 def write_file(vm, filename, content, stop_vm=True):
     """Start VM if not running, write a file in the VM and stop the VM"""
-    if not vm.ready:
+    if not vm.instance.spec.running:
         vm.start(wait=True)
     with console.Console(vm=vm) as vm_console:
         vm_console.sendline(f"echo '{content}' >> {filename}")
@@ -666,6 +680,12 @@ def write_file_via_ssh(vm: "VirtualMachineForTests", filename: str, content: str
     """
     cmd = shlex.split(f"echo {shlex.quote(content)} > {shlex.quote(filename)} && sync")
     run_ssh_commands(host=vm.ssh_exec, commands=cmd, wait_timeout=TIMEOUT_2MIN, sleep=TIMEOUT_5SEC)
+
+
+def run_command_on_cirros_vm_and_check_output(vm, command, expected_result):
+    with console.Console(vm=vm) as vm_console:
+        vm_console.sendline(command)
+        vm_console.expect(expected_result, timeout=20)
 
 
 def run_command_on_vm_and_check_output(vm: "VirtualMachineForTests", command: str, expected_result: str) -> None:
@@ -688,15 +708,9 @@ def run_command_on_vm_and_check_output(vm: "VirtualMachineForTests", command: st
         sleep=TIMEOUT_5SEC,
     )[0].strip()
     expected_result = expected_result.strip()
-    assert expected_result == cmd_output, (
-        f"Command output mismatch.\nCommand: {command}\nExpected: '{expected_result}'\nActual: '{cmd_output}'"
-    )
-
-
-def run_command_on_cirros_vm_and_check_output(vm, command, expected_result):
-    with console.Console(vm=vm) as vm_console:
-        vm_console.sendline(command)
-        vm_console.expect(expected_result, timeout=20)
+    assert (
+        expected_result == cmd_output
+    ), f"Command output mismatch.\nCommand: {command}\nExpected: '{expected_result}'\nActual: '{cmd_output}'"
 
 
 def assert_disk_serial(vm, command=shlex.split("sudo ls /dev/disk/by-id")):
@@ -710,9 +724,9 @@ def assert_hotplugvolume_nonexist_optional_restart(vm, restart=False):
     if restart:
         virt_util.restart_vm_wait_for_running_vm(vm=vm)
     volume_status = vm.vmi.instance.status.volumeStatus[0]
-    assert HOTPLUG_VOLUME not in volume_status, (
-        f"{HOTPLUG_VOLUME} in {volume_status}, hotplug disk should become a regular disk for VM after restart"
-    )
+    assert (
+        HOTPLUG_VOLUME not in volume_status
+    ), f"{HOTPLUG_VOLUME} in {volume_status}, hotplug disk should become a regular disk for VM after restart"
 
 
 def wait_for_vm_volume_ready(vm):
@@ -814,6 +828,11 @@ def is_snapshot_supported_by_sc(sc_name, client):
     return False
 
 
+def get_hostpath_provisioner():
+    hostpath_provisioner = HostPathProvisioner(name=HOSTPATH_PROVISIONER)
+    return hostpath_provisioner.exists
+
+
 def check_disk_count_in_vm(vm):
     LOGGER.info("Check disk count.")
     out = run_ssh_commands(
@@ -822,9 +841,9 @@ def check_disk_count_in_vm(vm):
         wait_timeout=TIMEOUT_2MIN,
         sleep=TIMEOUT_5SEC,
     )[0].strip()
-    assert out == str(len(vm.instance.spec.template.spec.domain.devices.disks)), (
-        "Failed to verify actual disk count against VMI"
-    )
+    assert out == str(
+        len(vm.instance.spec.template.spec.domain.devices.disks)
+    ), "Failed to verify actual disk count against VMI"
 
 
 def add_dv_to_vm(vm, dv_name=None, template_dv=None):
@@ -1046,7 +1065,7 @@ def verify_dv_and_pvc_does_not_exist(name, namespace, timeout=TIMEOUT_10MIN):
             if not sample:
                 return
     except TimeoutExpiredError:
-        LOGGER.error(f"The PVC and DV {name} should be deleted\n{pvc.instance.get('status', {})}")
+        LOGGER.error(f"The PVC and DV {name} should be deleted\n" f"{pvc.instance.get('status', {})}")
         raise
 
 
@@ -1096,11 +1115,19 @@ def get_data_sources_managed_by_data_import_cron(namespace):
     )
 
 
-def verify_boot_sources_reimported(admin_client: DynamicClient, namespace: str) -> bool:
+def re_import_boot_sources(admin_client, namespace):
     """
-    Verify that the boot sources are re-imported while changing a storage class.
+    Delete DataVolumes, VolumeSnapshots, and DataImportCrons from a namespace,
+    in order to re-import the common boot sources.
+    Args:
+        admin_client (:obj: `DynamicClient`): admin client.
+        namespace (str): namespace name.
     """
     try:
+        utilities.infra.delete_resources_from_namespace_by_type(
+            resources_types=[DataVolume, VolumeSnapshot],
+            namespace=namespace,
+        )
         for data_source in get_data_sources_managed_by_data_import_cron(namespace=namespace):
             LOGGER.info(f"Waiting for DataSource {data_source.name} consistent ready status")
             utilities.infra.wait_for_consistent_resource_conditions(
@@ -1112,7 +1139,6 @@ def verify_boot_sources_reimported(admin_client: DynamicClient, namespace: str) 
                 consecutive_checks_count=6,
                 resource_name=data_source.name,
             )
-        return True
     except (TimeoutExpiredError, Exception) as exception:
         fail_message = (
             "Failed to re-import boot sources, exiting the pytest execution"
@@ -1120,7 +1146,7 @@ def verify_boot_sources_reimported(admin_client: DynamicClient, namespace: str) 
             else str(exception)
         )
         LOGGER.error(fail_message)
-        return False
+        return True
 
 
 @contextmanager
@@ -1154,22 +1180,9 @@ def remove_default_storage_classes(cluster_storage_classes):
         editor.restore()
 
 
-@contextmanager
-def vm_snapshot(vm, name):
-    vm.stop(wait=True)
-    with VirtualMachineSnapshot(
-        name=name,
-        namespace=vm.namespace,
-        vm_name=vm.name,
-    ) as snapshot:
-        snapshot.wait_snapshot_done()
-        virt_util.running_vm(vm=vm, wait_for_interfaces=False)
-        yield snapshot
-
-
 def validate_file_exists_in_url(url):
     response = requests.head(url, headers=utilities.infra.get_artifactory_header(), verify=False)
-    if response.status_code != 200:
+    if response.status_code != HTTP_OK:
         raise UrlNotFoundError(url_request=response)
 
 

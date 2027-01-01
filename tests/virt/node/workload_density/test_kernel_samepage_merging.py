@@ -53,16 +53,16 @@ def wait_for_ksm_state_on_node(utility_pods, node, expected_state):
 
 def assert_label_on_node(node_metadata, expected_value):
     LOGGER.info("Checking labels on the node")
-    assert node_metadata.labels.get(f"{Resource.ApiGroup.KUBEVIRT_IO}/{KSM_ENABLED}") == expected_value, (
-        f"Label {KSM_ENABLED} was not updated, expected: {expected_value}"
-    )
+    assert (
+        node_metadata.labels.get(f"{Resource.ApiGroup.KUBEVIRT_IO}/{KSM_ENABLED}") == expected_value
+    ), f"Label {KSM_ENABLED} was not updated, expected: {expected_value}"
 
 
 def assert_annotation_on_node(node_metadata, expected_value):
     LOGGER.info("Checking annotations on the node")
-    assert node_metadata.annotations.get(f"{Resource.ApiGroup.KUBEVIRT_IO}/{KSM_HANDLER_MANAGED}") == expected_value, (
-        f"Annotation {KSM_HANDLER_MANAGED} was not updated, expected: {expected_value}"
-    )
+    assert (
+        node_metadata.annotations.get(f"{Resource.ApiGroup.KUBEVIRT_IO}/{KSM_HANDLER_MANAGED}") == expected_value
+    ), f"Annotation {KSM_HANDLER_MANAGED} was not updated, expected: {expected_value}"
 
 
 def wait_for_pages_to_scan_value_to_grow(utility_pods, node, initial_value):
@@ -195,6 +195,7 @@ class TestKernelSamepageMerging:
     @pytest.mark.dependency(depends=["test_ksm_activated_when_node_under_pressure"])
     def test_migrate_vm_when_ksm_active(
         self,
+        skip_when_one_node,
         skip_if_no_common_cpu,
         skip_access_mode_rwo_scope_function,
         ksm_label_added_to_worker2,

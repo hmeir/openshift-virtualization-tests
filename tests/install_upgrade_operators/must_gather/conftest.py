@@ -25,15 +25,12 @@ from utilities.constants import LINUX_BRIDGE
 from utilities.exceptions import MissingResourceException
 from utilities.hco import ResourceEditorValidateHCOReconcile
 from utilities.infra import (
+    ExecCommandOnPod,
     create_ns,
     get_node_selector_dict,
 )
 from utilities.must_gather import collect_must_gather, run_must_gather
-from utilities.network import (
-    network_device,
-    network_nad,
-    wait_for_node_marked_by_bridge,
-)
+from utilities.network import network_device, network_nad, wait_for_node_marked_by_bridge
 from utilities.storage import add_dv_to_vm
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
@@ -255,6 +252,17 @@ def config_maps_file(hco_namespace, collected_cluster_must_gather):
         return yaml.safe_load(config_map_file)
 
 
+@pytest.fixture(scope="session")
+def rhcos_workers(worker_node1, workers_utility_pods):
+    return ExecCommandOnPod(utility_pods=workers_utility_pods, node=worker_node1).release_info["ID"] == "rhcos"
+
+
+@pytest.fixture(scope="session")
+def skip_no_rhcos(rhcos_workers):
+    if not rhcos_workers:
+        pytest.skip("test should run only on rhcos workers")
+
+
 @pytest.fixture(scope="package")
 def nad_mac_address(must_gather_nad, must_gather_vm):
     return [
@@ -268,7 +276,7 @@ def nad_mac_address(must_gather_nad, must_gather_vm):
 def vm_interface_name(nad_mac_address, must_gather_vm):
     bridge_command = f"bridge fdb show | grep {nad_mac_address}"
     output = (
-        must_gather_vm.privileged_vmi.virt_launcher_pod.execute(
+        must_gather_vm.vmi.virt_launcher_pod.execute(
             command=shlex.split(f"bash -c {shlex.quote(bridge_command)}"),
             container="compute",
         )
@@ -318,7 +326,7 @@ def extracted_data_from_must_gather_file(
             # 33:33:00:00:00:01 dev eth0 self permanent
             # 01:00:5e:00:00:01 dev eth0 self permanent
             matches = re.findall(
-                f"^{section_title}\n^#+\n(.*?)(?:^#+\n|\\Z)",
+                f"^{section_title}\n" "^#+\n" "(.*?)" "(?:^#+\n|\\Z)",
                 gathered_data,
                 re.MULTILINE | re.DOTALL,
             )
@@ -334,7 +342,7 @@ def extracted_data_from_must_gather_file(
 @pytest.fixture(scope="class")
 def executed_bridge_link_show_command(must_gather_vm):
     output = (
-        must_gather_vm.privileged_vmi.virt_launcher_pod.execute(
+        must_gather_vm.vmi.virt_launcher_pod.execute(
             command=shlex.split(f"bash -c {shlex.quote(BRIDGE_COMMAND)}"),
             container="compute",
         )
@@ -438,8 +446,8 @@ def must_gather_stopped_vms(must_gather_vms_from_alternate_namespace):
     for vm in must_gather_vms_from_alternate_namespace[:3]:
         vm.stop()
     for vm in must_gather_vms_from_alternate_namespace[:3]:
-        if vm.ready:
-            vm.wait_for_ready_status(status=None)
+        if vm.instance.spec.running:
+            vm.wait_for_ready_status(status=False)
         stopped_vms_list.append(vm)
     yield stopped_vms_list
     for vm in stopped_vms_list:
@@ -635,9 +643,9 @@ def extracted_controller_revision_from_must_gather(
         f"namespaces/{rhel_vm_with_cluster_instance_type_and_preference.namespace}/apps/controllerrevisions",
     )
     path_to_controller_revision_file = os.path.join(base_path, os.listdir(base_path)[0])
-    assert os.path.exists(path_to_controller_revision_file), (
-        f"Have not found gathered data file on given path {path_to_controller_revision_file}"
-    )
+    assert os.path.exists(
+        path_to_controller_revision_file
+    ), f"Have not found gathered data file on given path {path_to_controller_revision_file}"
 
     return path_to_controller_revision_file
 

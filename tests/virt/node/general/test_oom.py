@@ -6,10 +6,9 @@ import logging
 import os
 import shlex
 from contextlib import contextmanager
-from threading import Event, Thread
+from multiprocessing import Process
 
 import pytest
-from ocp_resources.virtual_machine import VirtualMachine
 from pyhelper_utils.shell import run_ssh_commands
 from pytest_testconfig import py_config
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
@@ -46,7 +45,7 @@ def fedora_oom_vm(namespace, unprivileged_client):
         namespace=namespace.name,
         body=fedora_vm_body(name=name),
         client=unprivileged_client,
-        run_strategy=VirtualMachine.RunStrategy.ALWAYS,
+        running=True,
         cpu_cores=2,
         cpu_requests="2",
         cpu_limits="2",
@@ -69,8 +68,8 @@ def windows_oom_stress_started(vm_with_memory_load):
 def start_file_transfer(vm):
     file_name = "oom-test.txt"
 
-    def _transfer_loop(stop_event):
-        while not stop_event.is_set():
+    def _transfer_loop():
+        while True:
             vm.ssh_exec.fs.transfer(path_src=file_name, target_host=vm.ssh_exec, path_dst="new_file")
 
     run_ssh_commands(
@@ -79,15 +78,13 @@ def start_file_transfer(vm):
         tcp_timeout=TCP_TIMEOUT_30SEC,
     )
 
-    stop_event = Event()
-    transfer = Thread(target=_transfer_loop, args=(stop_event,), daemon=True)
-
+    transfer = Process(target=_transfer_loop)
     transfer.start()
 
     try:
         yield
     finally:
-        stop_event.set()
+        transfer.kill()
 
 
 def wait_vm_oom(vm):
@@ -105,7 +102,7 @@ def wait_vm_oom(vm):
 @pytest.mark.polarion("CNV-5321")
 def test_vm_fedora_oom(fedora_oom_vm, fedora_oom_stress_started):
     verify_vm_not_crashed(vm=fedora_oom_vm)
-    verify_memory_overuse(pod=fedora_oom_vm.privileged_vmi.virt_launcher_pod)
+    verify_memory_overuse(pod=fedora_oom_vm.vmi.virt_launcher_pod)
 
 
 @pytest.mark.ibm_bare_metal
@@ -131,8 +128,10 @@ def test_vm_fedora_oom(fedora_oom_vm, fedora_oom_stress_started):
     ],
     indirect=True,
 )
-@pytest.mark.special_infra
-@pytest.mark.high_resource_vm
-def test_vm_windows_oom(vm_with_memory_load, windows_oom_stress_started):
+def test_vm_windows_oom(
+    skip_if_workers_vms,
+    vm_with_memory_load,
+    windows_oom_stress_started,
+):
     verify_vm_not_crashed(vm=vm_with_memory_load)
-    verify_memory_overuse(pod=vm_with_memory_load.privileged_vmi.virt_launcher_pod)
+    verify_memory_overuse(pod=vm_with_memory_load.vmi.virt_launcher_pod)

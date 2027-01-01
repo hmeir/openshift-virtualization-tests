@@ -16,7 +16,6 @@ from utilities.constants import (
     CDI_DEPLOYMENT,
     CDI_UPLOADPROXY,
     HCO_SUBSCRIPTION,
-    HYPERCONVERGED_CLUSTER_CLI_DOWNLOAD,
     IMAGE_CRON_STR,
     KUBE_CNI_LINUX_BRIDGE_PLUGIN,
     KUBEMACPOOL_MAC_CONTROLLER_MANAGER,
@@ -46,32 +45,32 @@ LOGGER = logging.getLogger(__name__)
 def node_placement_labels(
     admin_client,
     hco_namespace,
-    control_plane_nodes,
+    masters,
     workers,
 ):
     """
     Set Infra and Workloads Labels on the worker nodes and
-    Set Operators Labels on the control plane nodes.
+    Set Operators Labels on the master nodes.
 
     This would help with Installing CNV components on specific nodes.
     It yields a dictionary key is node and value is a dictionary of labels.
     """
-    control_plane_labels = {"op-comp": "op"}
+    master_labels = {"op-comp": "op"}
     worker_labels = {"infra-comp": "infra", "work-comp": "work"}
     worker_resources = add_labels_to_nodes(
         nodes=workers,
         node_labels=worker_labels,
     )
-    control_plane_resources = add_labels_to_nodes(
-        nodes=control_plane_nodes,
-        node_labels=control_plane_labels,
+    master_resources = add_labels_to_nodes(
+        nodes=masters,
+        node_labels=master_labels,
     )
     label_dict = {}
     all_resources = []
     for key, value in worker_resources.items():
         label_dict.update({value["node"]: value["labels"]})
         all_resources.append(key)
-    for key, value in control_plane_resources.items():
+    for key, value in master_resources.items():
         all_resources.append(key)
         if label_dict.get(value["node"]):
             label_dict[value["node"]].update(value["labels"])
@@ -220,7 +219,6 @@ def hyperconverged_resource_before_np(admin_client, hco_namespace, hyperconverge
         hco_namespace=hco_namespace,
         infra_placement=initial_infra,
         workloads_placement=initial_workloads,
-        exclude_deployments=[HYPERCONVERGED_CLUSTER_CLI_DOWNLOAD],
     )
 
 
@@ -246,7 +244,6 @@ def alter_np_configuration(
         hco_namespace=hco_namespace,
         infra_placement=infra_placement,
         workloads_placement=workloads_placement,
-        exclude_deployments=[HYPERCONVERGED_CLUSTER_CLI_DOWNLOAD],
     )
     yield
 

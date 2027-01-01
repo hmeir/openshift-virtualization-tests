@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import base64
 import io
 import json
@@ -16,22 +14,11 @@ import tempfile
 import time
 import zipfile
 from contextlib import contextmanager
-from functools import cache
+from functools import lru_cache
 from math import isfinite
 from subprocess import PIPE, CalledProcessError, Popen
 from time import monotonic
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    from typing import TypedDict
-
-    class _FailureInfoDict(TypedDict):
-        message: str
-        log_message: str
-        return_code: int
-
-
-from xml.etree import ElementTree
+from typing import Any
 
 import netaddr
 import paramiko
@@ -41,7 +28,6 @@ import urllib3
 import yaml
 from jira import JIRA, JIRAError
 from kubernetes.client import ApiException
-from kubernetes.dynamic import DynamicClient
 from kubernetes.dynamic.exceptions import NotFoundError, ResourceNotFoundError
 from ocp_resources.cluster_service_version import ClusterServiceVersion
 from ocp_resources.cluster_version import ClusterVersion
@@ -49,22 +35,16 @@ from ocp_resources.config_map import ConfigMap
 from ocp_resources.console_cli_download import ConsoleCLIDownload
 from ocp_resources.daemonset import DaemonSet
 from ocp_resources.deployment import Deployment
-from ocp_resources.endpoints import Endpoints
 from ocp_resources.hyperconverged import HyperConverged
 from ocp_resources.infrastructure import Infrastructure
-from ocp_resources.mutating_webhook_config import MutatingWebhookConfiguration
 from ocp_resources.namespace import Namespace
-from ocp_resources.node import Node
 from ocp_resources.package_manifest import PackageManifest
 from ocp_resources.pod import Pod
 from ocp_resources.pod_disruption_budget import PodDisruptionBudget
-from ocp_resources.project_project_openshift_io import Project
-from ocp_resources.project_request import ProjectRequest
+from ocp_resources.project_project_openshift_io import Project, ProjectRequest
 from ocp_resources.resource import Resource, ResourceEditor, get_client
 from ocp_resources.secret import Secret
 from ocp_resources.subscription import Subscription
-from ocp_resources.validating_webhook_config import ValidatingWebhookConfiguration
-from ocp_resources.virtual_machine import VirtualMachine
 from ocp_utilities.exceptions import NodeNotReadyError, NodeUnschedulableError
 from ocp_utilities.infra import (
     assert_nodes_in_healthy_condition,
@@ -74,7 +54,7 @@ from packaging.version import Version
 from pyhelper_utils.shell import run_command
 from pytest_testconfig import config as py_config
 from requests import HTTPError, Timeout, TooManyRedirects
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler, retry
+from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 import utilities.virt
 from utilities.constants import (
@@ -82,6 +62,7 @@ from utilities.constants import (
     ARTIFACTORY_SECRET_NAME,
     AUDIT_LOGS_PATH,
     CLUSTER,
+    CNV_VERSION_EXPLORER_URL,
     CPU_MODEL_LABEL_PREFIX,
     EXCLUDED_CPU_MODELS,
     EXCLUDED_OLD_CPU_MODELS,
@@ -209,6 +190,10 @@ class ClusterHosts:
 def url_excluded_from_validation(url):
     # Negative URL test cases or internal http server
     return url in EXCLUDED_FROM_URL_VALIDATION or INTERNAL_HTTP_SERVER_ADDRESS in url
+
+
+def get_schedulable_nodes_ips(nodes):
+    return {node.name: node.internal_ip for node in nodes}
 
 
 def camelcase_to_mixedcase(camelcase_str):
@@ -698,7 +683,7 @@ def get_jira_status(jira):
     return status
 
 
-def get_pods(dyn_client: DynamicClient, namespace: Namespace, label: str = "") -> list[Pod]:
+def get_pods(dyn_client, namespace, label=None):
     return list(
         Pod.get(
             dyn_client=dyn_client,
@@ -713,7 +698,7 @@ def wait_for_pods_deletion(pods):
         pod.wait_deleted()
 
 
-def get_pod_container_error_status(pod: Pod) -> str | None:
+def get_pod_container_error_status(pod):
     try:
         pod_instance_status = pod.instance.status
         # Check the containerStatuses and if any container is in waiting state, return that information:
@@ -726,7 +711,7 @@ def get_pod_container_error_status(pod: Pod) -> str | None:
         raise
 
 
-def get_not_running_pods(pods: list[Pod], filter_pods_by_name: str = "") -> list[dict[str, str]]:
+def get_not_running_pods(pods, filter_pods_by_name=None):
     pods_not_running = []
     for pod in pods:
         if filter_pods_by_name and filter_pods_by_name in pod.name:
@@ -752,11 +737,11 @@ def get_not_running_pods(pods: list[Pod], filter_pods_by_name: str = "") -> list
 
 
 def wait_for_pods_running(
-    admin_client: DynamicClient,
-    namespace: Namespace,
-    number_of_consecutive_checks: int = 1,
-    filter_pods_by_name: str = "",
-) -> None:
+    admin_client,
+    namespace,
+    number_of_consecutive_checks=1,
+    filter_pods_by_name=None,
+):
     """
     Waits for all pods in a given namespace to reach Running/Completed state. To avoid catching all pods in running
     state too soon, use number_of_consecutive_checks with appropriate values.
@@ -826,7 +811,6 @@ def wait_for_consistent_resource_conditions(
     dynamic_client,
     expected_conditions,
     resource_kind,
-    stop_conditions=None,
     condition_key1="type",
     condition_key2="status",
     namespace=None,
@@ -849,11 +833,6 @@ def wait_for_consistent_resource_conditions(
         expected_conditions (dict): a dict comprises expected conditions to meet, for example:
             {<condition key's value>: <condition key's value>,
             Resource.Condition.AVAILABLE: Resource.Condition.Status.TRUE,}
-        stop_conditions (dict, optional): A dict comprising conditions that should not be met.
-            The keys represent the value of the `type` field in a condition, and the values represent the value of the
-            `reason` field, for example:
-            {<condition type key's value>: <condition reason key's value>}
-            If any of the stop condition are met, the function will not wait for the expected_conditions.
         resource_kind (Resource): (e.g. HyperConverged, ClusterServiceVersion)
         condition_key1 (str): the key of the first condition in the actual resource_kind (e.g. type, reason, status)
         condition_key2 (str): the key of the second condition in the actual resource_kind (e.g. type, reason, status)
@@ -903,24 +882,8 @@ def wait_for_consistent_resource_conditions(
                     current_check += 1
                     if current_check >= consecutive_checks_count:
                         return
-                    continue
                 else:
                     current_check = 0
-                    if stop_conditions:
-                        actual_conditions = {condition["type"]: condition["reason"] for condition in status_conditions}
-                        matched_stop_conditions = {
-                            type: reason
-                            for type, reason in stop_conditions.items()
-                            if type in actual_conditions and actual_conditions[type] == reason
-                        }
-                        if matched_stop_conditions:
-                            LOGGER.error(
-                                f"Execution halted due to matched stop conditions: {matched_stop_conditions}. "
-                                f"Current status conditions: {status_conditions}."
-                            )
-                            raise TimeoutExpiredError(
-                                f"Stop condition met for {resource_kind.__name__}/{resource_name}."
-                            )
 
     except TimeoutExpiredError:
         LOGGER.error(
@@ -1054,7 +1017,6 @@ def cluster_sanity(
     skip_cluster_sanity_check = "--cluster-sanity-skip-check"
     skip_storage_classes_check = "--cluster-sanity-skip-storage-check"
     skip_nodes_check = "--cluster-sanity-skip-nodes-check"
-    skip_webhook_check = "--cluster-sanity-skip-webhook-check"
     exceptions_filename = "cluster_sanity_failure.txt"
     try:
         if request.session.config.getoption(skip_cluster_sanity_check):
@@ -1098,15 +1060,6 @@ def cluster_sanity(
                 raise ClusterSanityError(
                     err_str=f"Timed out waiting for all pods in namespace {hco_namespace.name} to get to running state."
                 )
-
-        # Check webhook endpoints only if --cluster-sanity-skip-webhook-check not passed to pytest.
-        if request.session.config.getoption(skip_webhook_check):
-            LOGGER.warning(f"Skipping webhook health check, got {skip_webhook_check}")
-        else:
-            LOGGER.info(f"Check webhook endpoints health. (To skip webhook check pass {skip_webhook_check} to pytest)")
-            check_webhook_endpoints_health(admin_client=admin_client, namespace=hco_namespace)
-            check_vm_creation_capability(admin_client=admin_client, namespace="default")
-
         # Wait for hco to be healthy
         wait_for_hco_conditions(
             admin_client=admin_client,
@@ -1120,239 +1073,8 @@ def cluster_sanity(
         )
 
 
-def _discover_webhook_services(admin_client: DynamicClient, namespace: Namespace) -> set[str]:
-    """
-    Discover all webhook services in the HCO namespace.
-
-    Scans all MutatingWebhookConfiguration and ValidatingWebhookConfiguration resources
-    and extracts service names that point to the namespace.
-
-    Args:
-        admin_client: Kubernetes dynamic client with admin privileges for cluster operations.
-        namespace: Namespace resource.
-
-    Returns:
-        Set of service names that are referenced by webhook configurations in the namespace.
-    """
-    webhook_services: set[str] = set()
-
-    for webhook_kind in [MutatingWebhookConfiguration, ValidatingWebhookConfiguration]:
-        LOGGER.info(f"Scanning {webhook_kind.kind} resources for webhook services")
-        for webhook in webhook_kind.get(client=admin_client):
-            webhook_items = webhook.instance.webhooks or []
-            if not webhook_items:
-                LOGGER.warning(f"Webhook configuration {webhook.name} has no webhooks")
-                continue
-
-            for webhook_item in webhook_items:
-                service_config = webhook_item.get("clientConfig", {}).get("service")
-                # Skip URL-based webhooks (they don't use a service)
-                if not service_config:
-                    continue
-
-                if service_config["namespace"] == namespace.name:
-                    webhook_services.add(service_config["name"])
-
-    return webhook_services
-
-
-def check_webhook_endpoints_health(admin_client: DynamicClient, namespace: Namespace) -> None:
-    """
-    Check that all webhook services in the HCO namespace have available endpoints.
-
-    Verify that each discovered service has at least one ready endpoint address.
-
-    Args:
-        admin_client: Kubernetes dynamic client with admin privileges for cluster operations.
-        namespace: Namespace resource.
-
-    Raises:
-        ClusterSanityError: When any webhook service has no ready endpoint addresses.
-    """
-    LOGGER.info(f"Checking webhook endpoints health for services in namespace: {namespace.name}")
-
-    webhook_services = _discover_webhook_services(admin_client=admin_client, namespace=namespace)
-
-    if not webhook_services:
-        LOGGER.warning(f"No webhook services discovered in namespace {namespace.name}")
-        return
-
-    services_without_endpoints = []
-
-    for service_name in sorted(webhook_services):
-        LOGGER.info(f"Checking endpoints for service: {service_name}")
-        try:
-            endpoint = Endpoints(
-                name=service_name,
-                namespace=namespace.name,
-                client=admin_client,
-                ensure_exists=True,
-            )
-
-            subsets = endpoint.instance.subsets
-            if not subsets:
-                LOGGER.error(f"No subsets found in endpoints for service: {service_name}")
-                services_without_endpoints.append(service_name)
-                continue
-
-            for subset in subsets:
-                if addresses := getattr(subset, "addresses", None):
-                    LOGGER.info(f"Service {service_name} has {len(addresses)} ready endpoint address(es)")
-                    break
-            else:
-                LOGGER.error(f"No ready addresses found in endpoints for service: {service_name}")
-                services_without_endpoints.append(service_name)
-
-        except ResourceNotFoundError:
-            LOGGER.error(f"Endpoints resource not found for service: {service_name}")
-            services_without_endpoints.append(service_name)
-
-        except ApiException as ex:
-            LOGGER.error(f"API error checking endpoints for service {service_name}: {ex}")
-            services_without_endpoints.append(service_name)
-
-    if services_without_endpoints:
-        raise ClusterSanityError(
-            err_str=f"Webhook services have no available endpoints: {', '.join(services_without_endpoints)}. "
-            "Check that the corresponding pods are running."
-        )
-
-    LOGGER.info("All discovered webhook services have available endpoints")
-
-
-def check_vm_creation_capability(admin_client: DynamicClient, namespace: str) -> None:
-    """
-    Verify VM creation capability by performing a dry-run VM creation.
-
-    Args:
-        admin_client: Kubernetes dynamic client with admin privileges for cluster operations.
-        namespace: str
-
-    Raises:
-        ClusterSanityError: When dry-run VM creation fails.
-    """
-    LOGGER.info(f"Checking VM creation capability via dry-run in namespace: {namespace}")
-
-    try:
-        vm = VirtualMachine(
-            name="sanity-check-dry-run-vm",
-            namespace=namespace,
-            client=admin_client,
-            body={
-                "spec": {
-                    "running": False,
-                    "template": {
-                        "spec": {
-                            "domain": {
-                                "devices": {},
-                                "resources": {
-                                    "requests": {
-                                        "memory": "64Mi",
-                                    },
-                                },
-                            },
-                        },
-                    },
-                },
-            },
-            dry_run=True,
-        )
-        vm.create()
-        LOGGER.info("Dry-run VM creation succeeded")
-
-    except ApiException as ex:
-        raise ClusterSanityError(
-            err_str=f"Dry-run VM creation failed: {ex}. This may indicate webhook or API server issues."
-        ) from ex
-
-    except (ConnectionError, TimeoutError) as ex:
-        raise ClusterSanityError(
-            err_str=f"Connection error during dry-run VM creation: {ex}. Check cluster connectivity and webhook health."
-        ) from ex
-
-    except Exception as ex:
-        raise ClusterSanityError(
-            err_str=f"Unexpected error during dry-run VM creation: {ex}. Check cluster state and webhook configuration."
-        ) from ex
-
-
 class ResourceMismatch(Exception):
     pass
-
-
-_failure_info: _FailureInfoDict | None = None
-
-
-def _inject_failure_junit(session: pytest.Session) -> None:
-    """Inject a synthetic error testcase into JUnit XML for pytest exit failures.
-
-    When exit_pytest_execution aborts the session, the exit reason may not appear
-    in the JUnit XML report. CI systems can miss the failure — either because the
-    report is empty (no tests ran) or because the exit reason is not captured as a
-    testcase. This function re-opens the XML file after LogXML writes it and adds
-    a synthetic error testcase to ensure the exit failure is always reported.
-
-    Note:
-        Must be called during pytest_sessionfinish, after LogXML has written the
-        XML file. Pluggy calls hooks in LIFO (last-in-first-out) registration
-        order: conftest is registered before the junitxml plugin, so the
-        conftest hook runs after LogXML has written its output.
-
-    Args:
-        session: The pytest session object, used to access the junitxml file path.
-    """
-    if _failure_info is None:
-        return
-
-    xml_path = getattr(session.config.option, "xmlpath", None)
-    if not xml_path or not os.path.exists(xml_path):
-        LOGGER.info("No JUnit XML file found, skipping synthetic testcase injection")
-        return
-
-    return_code = _failure_info["return_code"]
-    log_message = _failure_info["log_message"]
-
-    sanitized_name = re.sub(r"[^a-z0-9_]", "", _failure_info["message"].lower().replace(" ", "_"))
-    sanitized_name = re.sub(r"_+", "_", sanitized_name).strip("_")[:80]
-    name = sanitized_name or "execution_failure"
-
-    tree = ElementTree.parse(xml_path)
-    root = tree.getroot()
-
-    testsuite = root.find("testsuite")
-    if testsuite is None:
-        LOGGER.warning("No <testsuite> element found in JUnit XML, skipping injection")
-        return
-
-    testcase = ElementTree.SubElement(
-        testsuite,
-        "testcase",
-        attrib={"classname": "pytest_exit", "name": name, "time": "0.000"},
-    )
-    error_node = ElementTree.SubElement(
-        testcase,
-        "error",
-        attrib={"message": f"Pytest execution failed (exit code: {return_code})"},
-    )
-    # Strip XML 1.0 illegal control characters — ElementTree passes them through, corrupting the file.
-    error_node.text = re.sub(r"[^\x09\x0A\x0D\x20-\uD7FF\uE000-\uFFFD\U00010000-\U0010FFFF]", "\ufffd", log_message)
-
-    current_errors = int(testsuite.get("errors", "0"))
-    testsuite.set("errors", str(current_errors + 1))
-    current_tests = int(testsuite.get("tests", "0"))
-    testsuite.set("tests", str(current_tests + 1))
-
-    xml_dir = os.path.dirname(os.path.abspath(xml_path))
-    fd, tmp_path = tempfile.mkstemp(dir=xml_dir, suffix=".xml")
-    try:
-        with os.fdopen(fd, mode="w") as tmp_file:
-            tree.write(tmp_file, encoding="unicode", xml_declaration=True)
-        os.replace(tmp_path, xml_path)
-    except BaseException:
-        os.unlink(tmp_path)
-        raise
-
-    LOGGER.info(f"Injected synthetic failure testcase into JUnit XML (exit code: {return_code})")
 
 
 def exit_pytest_execution(message, return_code=SANITY_TESTS_FAILURE, filename=None, junitxml_property=None):
@@ -1366,12 +1088,6 @@ def exit_pytest_execution(message, return_code=SANITY_TESTS_FAILURE, filename=No
         return_code (int. Default: 99): Exit return code
         filename (str, optional. Default: None): filename where the given message will be saved
         junitxml_property (pytest plugin): record_testsuite_property
-
-
-    Note:
-        Records the failure details in a module-level store so that
-        _inject_failure_junit can emit a synthetic JUnit XML testcase
-        during pytest_sessionfinish.
     """
     target_location = os.path.join(get_data_collector_dir(), "pytest_exit_errors")
     # collect must-gather for past 5 minutes:
@@ -1392,13 +1108,6 @@ def exit_pytest_execution(message, return_code=SANITY_TESTS_FAILURE, filename=No
         )
     if junitxml_property:
         junitxml_property(name="exit_code", value=return_code)
-    global _failure_info
-    _failure_info = {
-        "message": message,
-        "log_message": message,
-        "return_code": return_code,
-    }
-
     pytest.exit(reason=message, returncode=return_code)
 
 
@@ -1505,7 +1214,7 @@ def get_related_images_name_and_version(csv):
     return related_images
 
 
-def run_virtctl_command(command, virtctl_binary=VIRTCTL, namespace=None, check=False, verify_stderr=True):
+def run_virtctl_command(command, virtctl_binary=VIRTCTL, namespace=None, check=False):
     """
     Run virtctl command
 
@@ -1528,7 +1237,9 @@ def run_virtctl_command(command, virtctl_binary=VIRTCTL, namespace=None, check=F
         virtctl_cmd.extend(["--kubeconfig", kubeconfig])
 
     virtctl_cmd.extend(command)
-    return run_command(command=virtctl_cmd, check=check, verify_stderr=verify_stderr)
+    res, out, err = run_command(command=virtctl_cmd, check=check)
+
+    return res, out, err
 
 
 def get_hco_mismatch_statuses(hco_status_conditions, expected_hco_status):
@@ -1553,7 +1264,11 @@ def is_jira_open(jira_id):
         True: if jira is open
         False: if jira is closed
     """
-    return get_jira_status(jira=jira_id) not in JIRA_STATUS_CLOSED
+    jira_status = get_jira_status(jira=jira_id)
+    if jira_status not in JIRA_STATUS_CLOSED:
+        LOGGER.info(f"Jira {jira_id}: status is {jira_status}")
+        return True
+    return False
 
 
 def get_hyperconverged_resource(client, hco_ns_name):
@@ -1571,9 +1286,9 @@ def get_hyperconverged_resource(client, hco_ns_name):
 def get_utility_pods_from_nodes(nodes, admin_client, label_selector):
     pods = list(Pod.get(dyn_client=admin_client, label_selector=label_selector))
     nodes_without_utility_pods = [node.name for node in nodes if node.name not in [pod.node.name for pod in pods]]
-    assert not nodes_without_utility_pods, (
-        f"Missing pods with label {label_selector} for: {' '.join(nodes_without_utility_pods)}"
-    )
+    assert (
+        not nodes_without_utility_pods
+    ), f"Missing pods with label {label_selector} for: {' '.join(nodes_without_utility_pods)}"
     return [pod for pod in pods if pod.node.name in [node.name for node in nodes]]
 
 
@@ -1663,9 +1378,9 @@ def get_and_extract_file_from_cluster(urls, system_os, dest_dir, machine_type=No
     for url in urls:
         if system_os in url and machine_type in url:
             extracted_files = download_and_extract_file_from_cluster(tmpdir=dest_dir, url=url)
-            assert len(extracted_files) == 1, (
-                f"Only a single file expected in archive: extracted_files={extracted_files}"
-            )
+            assert (
+                len(extracted_files) == 1
+            ), f"Only a single file expected in archive: extracted_files={extracted_files}"
             return extracted_files[0]
 
     raise UrlNotFoundError(f"Url not found for system_os={system_os}")
@@ -1731,7 +1446,7 @@ def get_http_image_url(image_directory, image_name):
     return f"{get_test_artifact_server_url()}{image_directory}/{image_name}"
 
 
-def get_openshift_pull_secret(client: DynamicClient = None) -> Secret:
+def get_openshift_pull_secret(client=None):
     pull_secret_name = "pull-secret"
     secret = Secret(
         client=client or get_client(),
@@ -1742,10 +1457,9 @@ def get_openshift_pull_secret(client: DynamicClient = None) -> Secret:
     return secret
 
 
-@cache
-def generate_openshift_pull_secret_file(client: DynamicClient = None) -> str:
-    # TODO: refactor this code; only needed by `utilities.virt.get_oc_image_info`
-    #  Should be called by `utilities.virt.get_oc_image_info` and not require the user to pass it
+# Pull secret is static per test session; cache so get_oc_image_info gets stable path hits.
+@lru_cache
+def generate_openshift_pull_secret_file(client=None):
     pull_secret = get_openshift_pull_secret(client=client)
     pull_secret_path = tempfile.mkdtemp(suffix="-cnv-tests-pull-secret")
     json_file = os.path.join(pull_secret_path, "pull-secrets.json")
@@ -1755,36 +1469,15 @@ def generate_openshift_pull_secret_file(client: DynamicClient = None) -> str:
     return json_file
 
 
-@retry(
-    wait_timeout=TIMEOUT_30SEC,
-    sleep=TIMEOUT_10SEC,
-    exceptions_dict={RuntimeError: []},
-)
 def get_node_audit_log_entries(log, node, log_entry):
-    # Patterns to match errors that should trigger a retry
-    error_patterns_list = [
-        r"^\s*error:",
-        r"Unhandled Error.*couldn't get current server API group list.*i/o timeout",
-        r".*read tcp.*connection reset by peer",
-    ]
-    error_patterns = re.compile("|".join(f"({pattern})" for pattern in error_patterns_list))
-
-    lines = subprocess.getoutput(
+    return subprocess.getoutput(
         f"{OC_ADM_LOGS_COMMAND} {node} {AUDIT_LOGS_PATH}/{log} | grep {shlex.quote(log_entry)}"
     ).splitlines()
-    has_errors = any(error_patterns.search(line) for line in lines)
-    if has_errors:
-        if any(line.strip().startswith("404 page not found") for line in lines):
-            LOGGER.warning(f"Skipping {log} check as it was rotated:\n{lines}")
-            return True, []
-        LOGGER.warning(f"oc command failed for node {node}, log {log}:\n{lines}")
-        raise RuntimeError
-    return True, lines
 
 
 def get_node_audit_log_line_dict(logs, node, log_entry):
     for log in logs:
-        _, deprecated_api_lines = get_node_audit_log_entries(log=log, node=node, log_entry=log_entry)
+        deprecated_api_lines = get_node_audit_log_entries(log=log, node=node, log_entry=log_entry)
         if deprecated_api_lines:
             for line in deprecated_api_lines:
                 try:
@@ -1968,7 +1661,8 @@ def login_to_account(login_command):
     except TimeoutExpiredError:
         if login_result:
             LOGGER.warning(
-                f"Login - failed due to the following error: {login_result[0].decode('utf-8')} {login_decoded_result}"
+                f"Login - failed due to the following error: "
+                f"{login_result[0].decode('utf-8')} {login_decoded_result}"
             )
         return False
 
@@ -2004,7 +1698,7 @@ def get_cluster_platform():
 def query_version_explorer(api_end_point: str, query_string: str) -> Any:
     try:
         response = requests.get(
-            url=f"{py_config['version_explorer_url']}/{api_end_point}?{query_string}",
+            url=f"{CNV_VERSION_EXPLORER_URL}/{api_end_point}?{query_string}",
             verify=False,
             timeout=TIMEOUT_30SEC,
         )
@@ -2093,7 +1787,7 @@ def get_prometheus_k8s_token(duration="1800s"):
 
 
 def get_artifactory_header():
-    return {"Authorization": f"Bearer {os.environ['ARTIFACTORY_TOKEN']}"}
+    return {"Authorization": f'Bearer {os.environ["ARTIFACTORY_TOKEN"]}'}
 
 
 def get_artifactory_secret(
@@ -2132,7 +1826,7 @@ def cleanup_artifactory_secret_and_config_map(artifactory_secret=None, artifacto
 
 def add_scc_to_service_account(namespace, scc_name, sa_name):
     output = subprocess.check_output(
-        shlex.split(f"oc adm policy add-scc-to-user {scc_name} system:serviceaccount:{namespace}:{sa_name}")
+        shlex.split(f"oc adm policy add-scc-to-user {scc_name} system:serviceaccount:" f"{namespace}:{sa_name}")
     )
     if f'added: "{sa_name}"' not in str(output):
         raise AssertionError(f"Unable to add {sa_name} to {scc_name} scc")
@@ -2182,9 +1876,9 @@ def get_host_model_cpu(nodes):
             match_object = re.match(rf"{HOST_MODEL_CPU_LABEL}/(.*)", label)
             if match_object and value == "true":
                 nodes_host_model_cpu[node.name] = match_object.group(1)
-    assert len(nodes_host_model_cpu) == len(nodes), (
-        f"All nodes did not have host-model-cpu label: {nodes_host_model_cpu} "
-    )
+    assert len(nodes_host_model_cpu) == len(
+        nodes
+    ), f"All nodes did not have host-model-cpu label: {nodes_host_model_cpu} "
     return nodes_host_model_cpu
 
 
@@ -2215,9 +1909,8 @@ def delete_resources_from_namespace_by_type(resources_types, namespace, wait=Fal
 
 
 def get_linux_guest_agent_version(ssh_exec):
-    return guest_agent_version_parser(
-        version_string=ssh_exec.executor().run_cmd(cmd=shlex.split("rpm -q qemu-guest-agent"))[1]
-    )
+    ssh_exec.sudo = True
+    return guest_agent_version_parser(version_string=ssh_exec.package_manager.info("qemu-guest-agent"))
 
 
 def get_linux_os_info(ssh_exec):
@@ -2252,7 +1945,17 @@ def validate_os_info_vmi_vs_linux_os(vm):
     assert vmi_info == linux_info, f"Data mismatch! VMI: {vmi_info}\nOS: {linux_info}"
 
 
-def get_nodes_cpu_architecture(nodes: list[Node]) -> str:
+def get_nodes_cpu_architecture(nodes):
     nodes_cpu_arch = {node.labels[KUBERNETES_ARCH_LABEL] for node in nodes}
     assert len(nodes_cpu_arch) == 1, "Mixed CPU architectures in the cluster is not supported"
     return next(iter(nodes_cpu_arch))
+
+
+def verify_image_info(image_url, generated_pulled_secret, nodes_cpu_architecture):
+    LOGGER.info(f"Checking image {image_url} information.")
+    run_command(
+        command=shlex.split(
+            f"oc image info {image_url} "
+            f"--registry-config={generated_pulled_secret} --filter-by-os={nodes_cpu_architecture}"
+        ),
+    )

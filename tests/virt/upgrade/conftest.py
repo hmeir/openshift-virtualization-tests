@@ -4,33 +4,29 @@ from copy import deepcopy
 import pytest
 from ocp_resources.data_source import DataSource
 from ocp_resources.datavolume import DataVolume
-from ocp_resources.kubevirt import KubeVirt
-from ocp_resources.migration_policy import MigrationPolicy
 from ocp_resources.template import Template
 from ocp_resources.virtual_machine import VirtualMachine
 from ocp_resources.virtual_machine_cluster_instancetype import VirtualMachineClusterInstancetype
 from ocp_resources.virtual_machine_cluster_preference import VirtualMachineClusterPreference
 from pytest_testconfig import py_config
 
-from tests.virt.constants import VM_LABEL
 from tests.virt.upgrade.utils import (
-    get_virt_launcher_images_from_csv,
-    get_vm_boot_time,
+    get_all_migratable_vms,
+    get_virt_launcher_image_from_csv,
     validate_vms_pod_updated,
     vm_from_template,
     wait_for_automatic_vm_migrations,
 )
-from tests.virt.utils import get_boot_time_for_multiple_vms
 from utilities.constants import (
     ES_LIVE_MIGRATE_IF_POSSIBLE,
     OS_FLAVOR_RHEL,
     TIMEOUT_30MIN,
     TIMEOUT_40MIN,
+    TIMEOUT_90MIN,
     Images,
 )
-from utilities.hco import ResourceEditorValidateHCOReconcile
 from utilities.infra import (
-    create_ns,
+    check_pod_disruption_budget_for_completed_migrations,
     get_csv_by_name,
 )
 from utilities.storage import (
@@ -42,24 +38,11 @@ from utilities.storage import (
 from utilities.virt import (
     VirtualMachineForTests,
     VirtualMachineForTestsFromTemplate,
-    fedora_vm_body,
     get_base_templates_list,
     running_vm,
 )
 
 LOGGER = logging.getLogger(__name__)
-
-
-@pytest.fixture(scope="session")
-def virt_upgrade_namespace(admin_client, unprivileged_client):
-    """
-    Namespace for optin test VMs with no node selectors/special resources in spec that may block live migration.
-    """
-    yield from create_ns(
-        unprivileged_client=unprivileged_client,
-        admin_client=admin_client,
-        name="test-virt-upgrade-namespace",
-    )
 
 
 @pytest.fixture(scope="session")
@@ -84,19 +67,20 @@ def datasources_for_upgrade(admin_client, dvs_for_upgrade):
 @pytest.fixture(scope="session")
 def vms_for_upgrade(
     unprivileged_client,
-    virt_upgrade_namespace,
+    upgrade_namespace_scope_session,
     datasources_for_upgrade,
     cpu_for_migration,
     rhel_latest_os_params,
     sno_cluster,
     vm_with_instancetypes_for_upgrade,
+    pytestconfig,
 ):
     vms_list = [vm_with_instancetypes_for_upgrade]
-    try:
+    if "gating" not in pytestconfig.getoption("markexpr"):
         for data_source in datasources_for_upgrade:
             vm = VirtualMachineForTestsFromTemplate(
                 name=data_source.name.replace("ds", "vm")[0:26],
-                namespace=virt_upgrade_namespace.name,
+                namespace=upgrade_namespace_scope_session.name,
                 client=unprivileged_client,
                 labels=Template.generate_template_labels(**rhel_latest_os_params["rhel_template_labels"]),
                 data_source=data_source,
@@ -104,17 +88,16 @@ def vms_for_upgrade(
                 sno_cluster=sno_cluster,
             )
             vm.deploy()
-            vms_list.append(vm)
             vm.start(timeout=TIMEOUT_40MIN, wait=False)
+            vms_list.append(vm)
 
-        for vm in vms_list:
-            running_vm(vm=vm, wait_for_cloud_init=True)
+    for vm in vms_list:
+        running_vm(vm=vm, wait_for_cloud_init=True)
 
-        yield vms_list
+    yield vms_list
 
-    finally:
-        for vm in vms_list:
-            vm.clean_up()
+    for vm in vms_list:
+        vm.clean_up()
 
 
 @pytest.fixture(scope="session")
@@ -138,7 +121,7 @@ def vm_cluster_instancetype_for_upgrade(cluster_common_node_cpu):
 @pytest.fixture(scope="session")
 def vm_with_instancetypes_for_upgrade(
     unprivileged_client,
-    virt_upgrade_namespace,
+    upgrade_namespace_scope_session,
     vm_cluster_instancetype_for_upgrade,
     vm_cluster_preference_for_upgrade,
     datasources_for_upgrade,
@@ -146,7 +129,7 @@ def vm_with_instancetypes_for_upgrade(
     with VirtualMachineForTests(
         client=unprivileged_client,
         name="rhel-vm-with-instance-type",
-        namespace=virt_upgrade_namespace.name,
+        namespace=upgrade_namespace_scope_session.name,
         os_flavor=OS_FLAVOR_RHEL,
         vm_instance_type=vm_cluster_instancetype_for_upgrade,
         vm_preference=vm_cluster_preference_for_upgrade,
@@ -163,24 +146,46 @@ def vms_for_upgrade_dict_before(vms_for_upgrade):
     yield vms_dict
 
 
+@pytest.fixture(scope="session")
+def upgrade_namespaces(upgrade_namespace_scope_session, kmp_enabled_namespace):
+    return [kmp_enabled_namespace, upgrade_namespace_scope_session]
+
+
+@pytest.fixture(scope="session")
+def migratable_vms(admin_client, hco_namespace, upgrade_namespaces):
+    migratable_vms = get_all_migratable_vms(admin_client=admin_client, namespaces=upgrade_namespaces)
+    LOGGER.info(f"All migratable vms: {[vm.name for vm in migratable_vms]}")
+    return migratable_vms
+
+
 @pytest.fixture()
 def unupdated_vmi_pods_names(
     admin_client,
-    virt_migratable_vms,
-    virt_launcher_images_from_csv_before_upgrade,
+    hco_namespace,
+    hco_target_version,
+    upgrade_namespaces,
+    migratable_vms,
+    virt_launcher_from_csv_before_upgrade,
     csv_after_upgrade,
 ):
-    virt_launcher_images_after_upgrade = get_virt_launcher_images_from_csv(csv=csv_after_upgrade)
-    if virt_launcher_images_from_csv_before_upgrade == virt_launcher_images_after_upgrade:
-        LOGGER.warning(
-            f"virt-launcher unchanged, skipping migration check: {virt_launcher_images_from_csv_before_upgrade}"
-        )
+    virt_launcher_image_after_upgrade = get_virt_launcher_image_from_csv(csv=csv_after_upgrade)
+
+    if virt_launcher_from_csv_before_upgrade == virt_launcher_image_after_upgrade:
+        LOGGER.warning(f"virt-launcher unchanged, skipping migration check: {virt_launcher_from_csv_before_upgrade}")
         return []
 
-    wait_for_automatic_vm_migrations(vm_list=virt_migratable_vms)
+    wait_for_automatic_vm_migrations(vm_list=migratable_vms)
+
+    for ns in upgrade_namespaces:
+        LOGGER.info(f"Checking PodDisruptionBudget in namespaces: {ns.name}")
+        check_pod_disruption_budget_for_completed_migrations(
+            admin_client=admin_client, namespace=ns.name, timeout=TIMEOUT_90MIN
+        )
+
     return validate_vms_pod_updated(
-        expected_virt_launcher_images=virt_launcher_images_after_upgrade,
-        vm_list=virt_migratable_vms,
+        admin_client=admin_client,
+        expected_virt_launcher_image=virt_launcher_image_after_upgrade,
+        vm_list=migratable_vms,
     )
 
 
@@ -249,7 +254,7 @@ def running_always_run_strategy_vm(always_run_strategy_vm):
 def windows_vm(
     admin_client,
     unprivileged_client,
-    virt_upgrade_namespace,
+    upgrade_namespace_scope_session,
     modern_cpu_for_migration,
 ):
     latest_windows_dict = py_config["latest_windows_os_dict"]
@@ -272,7 +277,7 @@ def windows_vm(
         ) as ds:
             with vm_from_template(
                 vm_name="windows-vm",
-                namespace=virt_upgrade_namespace.name,
+                namespace=upgrade_namespace_scope_session.name,
                 client=unprivileged_client,
                 template_labels=latest_windows_dict["template_labels"],
                 data_source=ds,
@@ -299,92 +304,14 @@ def run_strategy_golden_image_data_source(admin_client, run_strategy_golden_imag
 
 
 @pytest.fixture(scope="session")
-def virt_migratable_vms(admin_client, virt_upgrade_namespace):
-    migratable_vms = []
-    for vm in VirtualMachine.get(client=admin_client, namespace=virt_upgrade_namespace.name):
-        if vm.ready and any(
-            condition.type == "LiveMigratable" and condition.status == "True"
-            for condition in vm.vmi.instance.status.conditions
-        ):
-            migratable_vms.append(vm)
-
-    return migratable_vms
-
-
-@pytest.fixture(scope="session")
-def virt_migratable_vms_names(virt_migratable_vms):
-    vm_names = [vm.name for vm in virt_migratable_vms]
-    LOGGER.info(f"All migratable vms: {vm_names}")
-    return vm_names
-
-
-@pytest.fixture(scope="session")
-def linux_boot_time_before_upgrade(vms_for_upgrade):
-    boot_time_dict = {}
-    for vm in vms_for_upgrade:
-        boot_time_dict[vm.name] = get_vm_boot_time(vm=vm)
-    yield boot_time_dict
-
-
-@pytest.fixture(scope="session")
-def windows_boot_time_before_upgrade(windows_vm):
-    return get_boot_time_for_multiple_vms(vm_list=[windows_vm])
-
-
-@pytest.fixture(scope="session")
-def post_copy_migration_policy_for_upgrade(admin_client):
-    with MigrationPolicy(
-        name="post-copy-migration-policy",
-        allow_auto_converge=True,
-        bandwidth_per_migration="100Mi",
-        completion_timeout_per_gb=1,
-        allow_post_copy=True,
-        vmi_selector=VM_LABEL,
-        client=admin_client,
-    ) as mp:
-        yield mp
-
-
-@pytest.fixture(scope="session")
-def vm_for_post_copy_upgrade(virt_upgrade_namespace, unprivileged_client, cpu_for_migration):
-    vm_name = "vm-for-post-copy-upgrade-test"
-    with VirtualMachineForTests(
-        name=vm_name,
-        namespace=virt_upgrade_namespace.name,
-        body=fedora_vm_body(name=vm_name),
-        client=unprivileged_client,
-        cpu_model=cpu_for_migration,
-        additional_labels=VM_LABEL,
-    ) as vm:
-        running_vm(vm=vm)
-        yield vm
-
-
-@pytest.fixture(scope="session")
-def parallel_live_migrations_increased(hyperconverged_resource_scope_session):
-    with ResourceEditorValidateHCOReconcile(
-        patches={
-            hyperconverged_resource_scope_session: {
-                "spec": {
-                    "liveMigrationConfig": {"parallelOutboundMigrationsPerNode": 5},
-                }
-            }
-        },
-        list_resource_reconcile=[KubeVirt],
-        wait_for_reconcile_post_update=True,
-    ):
-        yield
-
-
-@pytest.fixture(scope="session")
-def virt_launcher_images_from_csv_before_upgrade(csv_scope_session):
-    return get_virt_launcher_images_from_csv(csv=csv_scope_session)
+def virt_launcher_from_csv_before_upgrade(csv_scope_session):
+    return get_virt_launcher_image_from_csv(csv=csv_scope_session)
 
 
 @pytest.fixture()
-def csv_after_upgrade(admin_client, hco_namespace, hco_target_csv_name):
+def csv_after_upgrade(admin_client, hco_namespace, hco_target_version):
     return get_csv_by_name(
         admin_client=admin_client,
         namespace=hco_namespace.name,
-        csv_name=hco_target_csv_name,
+        csv_name=hco_target_version,
     )

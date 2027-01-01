@@ -17,7 +17,7 @@ from utilities.virt import (
     wait_for_updated_kv_value,
 )
 
-pytestmark = [pytest.mark.post_upgrade, pytest.mark.data_collector_scope(scope="module")]
+pytestmark = pytest.mark.post_upgrade
 LOGGER = logging.getLogger(__name__)
 
 
@@ -29,10 +29,11 @@ def validate_machine_type(expected_machine_type, vm):
         f"Created VM's machine type does not match the request. "
         f"Expected: {expected_machine_type} VM: {vm_machine_type}, VMI: {vmi_machine_type}"
     )
-    vmi_xml_machine_type = vm.privileged_vmi.xml_dict["domain"]["os"]["type"]["@machine"]
-    assert vmi_xml_machine_type == expected_machine_type, (
-        f"libvirt machine type {vmi_xml_machine_type} does not match expected type {expected_machine_type}"
-    )
+
+    vmi_xml_machine_type = vm.vmi.xml_dict["domain"]["os"]["type"]["@machine"]
+    assert (
+        vmi_xml_machine_type == expected_machine_type
+    ), f"libvirt machine type {vmi_xml_machine_type} does not match expected type {expected_machine_type}"
 
 
 @pytest.fixture()
@@ -245,9 +246,9 @@ def test_unsupported_machine_type(namespace, unprivileged_client):
 @pytest.mark.polarion("CNV-5658")
 def test_major_release_machine_type(machine_type_from_kubevirt_config):
     # CNV should always use a major release for machine type, for example: pc-q35-rhel8.3.0
-    assert machine_type_from_kubevirt_config.endswith(".0"), (
-        f"Machine type should be a major release {machine_type_from_kubevirt_config}"
-    )
+    assert machine_type_from_kubevirt_config.endswith(
+        ".0"
+    ), f"Machine type should be a major release {machine_type_from_kubevirt_config}"
 
 
 @pytest.mark.gating

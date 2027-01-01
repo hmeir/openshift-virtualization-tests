@@ -188,7 +188,7 @@ def verify_annotations_match(obj_annotations, expected):
 
 @pytest.mark.gating
 @pytest.mark.polarion("CNV-1069")
-def test_base_templates_annotations(base_templates, common_templates_expected_list):
+def test_base_templates_annotations(skip_not_openshift, base_templates, common_templates_expected_list):
     """
     Check all CNV templates exists, by label: template.kubevirt.io/type=base
     """
@@ -250,6 +250,7 @@ def test_base_templates_annotations(base_templates, common_templates_expected_li
     ],
 )
 def test_validate_rhel_min_max_memory(
+    skip_not_openshift,
     base_templates,
     downloaded_latest_libosinfo_db,
     os_type,
@@ -327,6 +328,7 @@ def test_validate_rhel_min_max_memory(
     ],
 )
 def test_validate_windows_min_max_memory(
+    skip_not_openshift,
     base_templates,
     downloaded_latest_libosinfo_db,
     osinfo_filename,
@@ -398,9 +400,9 @@ def test_provide_support_annotations(base_templates, templates_provider_support_
             annotation = template_annotations_dict.get(key)
             if annotation != value:
                 unmatched_annotations[template.name] = {key: annotation}
-    assert not unmatched_annotations, (
-        f"The following templates annotations fail on provider and support verification: {unmatched_annotations}"
-    )
+    assert (
+        not unmatched_annotations
+    ), f"The following templates annotations fail on provider and support verification: {unmatched_annotations}"
 
 
 @pytest.mark.polarion("CNV-6874")
@@ -485,9 +487,9 @@ def test_vmi_annotations(data_volume_scope_function, vm_from_template_with_exist
         if annotation.startswith(Resource.ApiGroup.VM_KUBEVIRT_IO)
     }
 
-    assert verify_annotations_match(obj_annotations=vmi_annotations.keys(), expected=VM_EXPECTED_ANNOTATION_KEYS), (
-        f"Unexpected VMI annotations: {vmi_annotations}, expected: {VM_EXPECTED_ANNOTATION_KEYS}"
-    )
+    assert verify_annotations_match(
+        obj_annotations=vmi_annotations.keys(), expected=VM_EXPECTED_ANNOTATION_KEYS
+    ), f"Unexpected VMI annotations: {vmi_annotations}, expected: {VM_EXPECTED_ANNOTATION_KEYS}"
 
     assert all([
         vmi_ann_value == vm_annotations[vmi_ann_name] for vmi_ann_name, vmi_ann_value in vmi_annotations.items()

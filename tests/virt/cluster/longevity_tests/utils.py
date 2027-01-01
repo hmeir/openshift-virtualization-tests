@@ -2,7 +2,7 @@ import logging
 import shlex
 import shutil
 import socket
-from threading import Thread
+from multiprocessing import Process
 
 from ocp_resources import pod
 from ocp_resources.data_source import DataSource
@@ -16,7 +16,13 @@ from tests.virt.cluster.longevity_tests.constants import (
     WINDOWS_OS_PREFIX,
 )
 from tests.virt.utils import migrate_and_verify_multi_vms, verify_wsl2_guest_works
-from utilities.constants import TCP_TIMEOUT_30SEC, TIMEOUT_5MIN, TIMEOUT_30MIN, TIMEOUT_40MIN, TIMEOUT_60MIN, WIN_10
+from utilities.constants import (
+    TCP_TIMEOUT_30SEC,
+    TIMEOUT_5MIN,
+    TIMEOUT_30MIN,
+    TIMEOUT_40MIN,
+    TIMEOUT_60MIN,
+)
 from utilities.infra import (
     cleanup_artifactory_secret_and_config_map,
     get_artifactory_config_map,
@@ -93,7 +99,7 @@ def reboot_vm(vm):
 
 def start_win_upgrade_multi_vms(vm_list):
     def _set_interface_mtu(vm):
-        interface_name = "Ethernet 2" if WIN_10 in vm.name else "Ethernet Instance 0"
+        interface_name = "Ethernet 2" if "win10" in vm.name else "Ethernet Instance 0"
         run_ssh_commands(
             host=vm.ssh_exec,
             commands=shlex.split(f'netsh interface ipv4 set subinterface "{interface_name}" mtu=1400 store=persistent'),
@@ -140,21 +146,21 @@ def start_win_upgrade_multi_vms(vm_list):
         except socket.timeout:
             LOGGER.warning(f"VM {vm.name}: Finished upgrades download/install stage but the script was stuck")
 
-    upgrade_threads_list = []
+    upgrade_proc_list = []
 
     # make all the upgrade preparations in separate loop for more clear logging
-    # (threads will mess up logs order)
+    # (multiprocessing will mess up logs order)
     for vm in vm_list:
         _set_interface_mtu(vm=vm)
         _prepare_win_upgrade(vm=vm)
 
     for vm in vm_list:
-        sub_thread = Thread(target=_start_win_upgrade, args=[vm], name=vm.name)
-        sub_thread.start()
-        upgrade_threads_list.append(sub_thread)
+        proc = Process(target=_start_win_upgrade, args=[vm], name=vm.name)
+        proc.start()
+        upgrade_proc_list.append(proc)
 
-    for thread in upgrade_threads_list:
-        thread.join()
+    for proc in upgrade_proc_list:
+        proc.join()
 
     LOGGER.info("Restarting all VMs to finish installation process and perform finalization stage")
     for vm in vm_list:

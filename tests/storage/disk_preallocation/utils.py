@@ -25,9 +25,9 @@ def assert_preallocation_requested_annotation(pvc: PersistentVolumeClaim, status
     preallocation_requested_annotation = (
         f"{NamespacedResource.ApiGroup.CDI_KUBEVIRT_IO}/storage.preallocation.requested"
     )
-    assert pvc.instance.metadata.annotations.get(preallocation_requested_annotation) == status, (
-        f"'{preallocation_requested_annotation}' should be '{status}'"
-    )
+    assert (
+        pvc.instance.metadata.annotations.get(preallocation_requested_annotation) == status
+    ), f"'{preallocation_requested_annotation}' should be '{status}'"
 
 
 def assert_preallocation_annotation(pvc: PersistentVolumeClaim, res: str) -> None:
@@ -38,9 +38,9 @@ def assert_preallocation_annotation(pvc: PersistentVolumeClaim, res: str) -> Non
         res: Expected annotation value (e.g. "true" or "false").
     """
     preallocation_annotation = f"{NamespacedResource.ApiGroup.CDI_KUBEVIRT_IO}/storage.preallocation"
-    assert pvc.instance.metadata.annotations.get(preallocation_annotation) == res, (
-        f"'{preallocation_annotation}' should be '{res}'"
-    )
+    assert (
+        pvc.instance.metadata.annotations.get(preallocation_annotation) == res
+    ), f"'{preallocation_annotation}' should be '{res}'"
 
 
 def wait_for_cdi_preallocation_enabled(cdi_config: CDIConfig, expected_value: bool) -> None:

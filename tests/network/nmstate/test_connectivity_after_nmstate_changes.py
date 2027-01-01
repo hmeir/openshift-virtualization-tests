@@ -5,7 +5,6 @@ import pytest
 from ocp_resources.resource import ResourceEditor
 from timeout_sampler import TimeoutSampler
 
-from libs.net.ip import random_ipv4_address
 from tests.network.utils import (
     assert_nncp_successfully_configured,
     assert_ssh_alive,
@@ -26,7 +25,7 @@ from utilities.network import (
     network_device,
     network_nad,
 )
-from utilities.virt import VirtualMachineForTests, fedora_vm_body
+from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 LOGGER = logging.getLogger(__name__)
 BRIDGE_NAME = "br-nmstate"
@@ -45,7 +44,7 @@ def restart_nmstate_handler(admin_client, nmstate_ds, nmstate_namespace):
 
 
 @pytest.fixture(scope="class")
-def nmstate_linux_bridge_device_worker_1(nodes_available_nics, worker_node1):
+def nmstate_linux_bridge_device_worker_1(skip_if_no_multinic_nodes, nodes_available_nics, worker_node1):
     with network_device(
         interface_type=LINUX_BRIDGE,
         nncp_name=f"restart-nmstate-{name_prefix(worker_node1.name)}",
@@ -57,7 +56,7 @@ def nmstate_linux_bridge_device_worker_1(nodes_available_nics, worker_node1):
 
 
 @pytest.fixture(scope="class")
-def nmstate_linux_bridge_device_worker_2(nodes_available_nics, worker_node2):
+def nmstate_linux_bridge_device_worker_2(skip_if_no_multinic_nodes, nodes_available_nics, worker_node2):
     with network_device(
         interface_type=LINUX_BRIDGE,
         nncp_name=f"restart-nmstate-{name_prefix(worker_node2.name)}",
@@ -95,7 +94,7 @@ def nmstate_linux_bridge_attached_vma(
     networks[nmstate_linux_nad.name] = nmstate_linux_nad.name
     network_data_data = {
         "ethernets": {
-            "eth1": {"addresses": [f"{random_ipv4_address(net_seed=0, host_address=1)}/24"]},
+            "eth1": {"addresses": ["10.200.0.1/24"]},
         }
     }
 
@@ -129,7 +128,7 @@ def nmstate_linux_bridge_attached_vmb(
     networks[nmstate_linux_nad.name] = nmstate_linux_nad.name
     network_data_data = {
         "ethernets": {
-            "eth1": {"addresses": [f"{random_ipv4_address(net_seed=0, host_address=2)}/24"]},
+            "eth1": {"addresses": ["10.200.0.2/24"]},
         }
     }
 
@@ -153,14 +152,12 @@ def nmstate_linux_bridge_attached_vmb(
 
 @pytest.fixture(scope="class")
 def nmstate_linux_bridge_attached_running_vma(nmstate_linux_bridge_attached_vma):
-    nmstate_linux_bridge_attached_vma.wait_for_agent_connected()
-    return nmstate_linux_bridge_attached_vma
+    return running_vm(vm=nmstate_linux_bridge_attached_vma, wait_for_cloud_init=True)
 
 
 @pytest.fixture(scope="class")
 def nmstate_linux_bridge_attached_running_vmb(nmstate_linux_bridge_attached_vmb):
-    nmstate_linux_bridge_attached_vmb.wait_for_agent_connected()
-    return nmstate_linux_bridge_attached_vmb
+    return running_vm(vm=nmstate_linux_bridge_attached_vmb, wait_for_cloud_init=True)
 
 
 @pytest.fixture(scope="class")

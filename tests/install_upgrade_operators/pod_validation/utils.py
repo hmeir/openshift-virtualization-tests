@@ -21,7 +21,7 @@ LOGGER = logging.getLogger(__name__)
 def validate_cnv_pods_priority_class_name_exists(pod_list):
     pods_no_priority_class = [pod.name for pod in pod_list if not pod.instance.spec.priorityClassName]
     assert not pods_no_priority_class, (
-        f"For the following cnv pods, spec.priorityClassName is missing {pods_no_priority_class}"
+        f"For the following cnv pods, spec.priorityClassName is missing " f"{pods_no_priority_class}"
     )
 
 
@@ -32,7 +32,7 @@ def validate_priority_class_value(pod_list):
         if pod.instance.spec.priorityClassName and pod.instance.spec.priorityClassName not in VALID_PRIORITY_CLASS
     }
     assert not pods_invalid_priority_class, (
-        f"For the following pods, unexpected priority class found: {pods_invalid_priority_class}"
+        f"For the following pods, unexpected priority class found" f": {pods_invalid_priority_class}"
     )
 
 

@@ -36,5 +36,5 @@ def test_set_hco_crypto_failed_without_required_cipher(
             wait_for_reconcile_post_update=True,
         ):
             LOGGER.error(
-                f"Setting HCO TLS profile without required http/2 ciphers using the spec - {tls_spec} was successful"
+                "Setting HCO TLS profile without required http/2 ciphers using the spec - " f"{tls_spec} was successful"
             )

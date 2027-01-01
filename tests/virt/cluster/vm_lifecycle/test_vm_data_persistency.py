@@ -288,8 +288,6 @@ class TestRestartPersistenceLinux:
     ],
     indirect=True,
 )
-@pytest.mark.special_infra
-@pytest.mark.high_resource_vm
 class TestRestartPersistenceWindows:
     @pytest.mark.parametrize(
         "changed_os_preferences, restarted_persistence_vm",
@@ -309,5 +307,7 @@ class TestRestartPersistenceWindows:
         ],
         indirect=True,
     )
-    def test_restart_persistence_windows(self, persistence_vm, changed_os_preferences, restarted_persistence_vm):
+    def test_restart_persistence_windows(
+        self, skip_on_psi_cluster, persistence_vm, changed_os_preferences, restarted_persistence_vm
+    ):
         verify_changes(vm=persistence_vm, os=WIN)

@@ -12,10 +12,10 @@ from ocp_resources.service import Service
 from pyhelper_utils.shell import run_ssh_commands
 from timeout_sampler import TimeoutSampler
 
-from libs.net.ip import random_ipv4_address
 from tests.network.utils import (
     assert_ssh_alive,
     run_ssh_in_background,
+    vm_for_brcnv_tests,
 )
 from utilities.constants import (
     IP_FAMILY_POLICY_PREFER_DUAL_STACK,
@@ -37,10 +37,14 @@ from utilities.virt import (
     VirtualMachineForTests,
     fedora_vm_body,
     migrate_vm_and_verify,
+    restart_vm_wait_for_running_vm,
+    running_vm,
 )
 
 PING_LOG = "ping.log"
 LOGGER = logging.getLogger(__name__)
+
+pytestmark = pytest.mark.usefixtures("hyperconverged_ovs_annotations_enabled_scope_session")
 
 
 def http_port_accessible(vm, server_ip, server_port):
@@ -61,6 +65,7 @@ def http_port_accessible(vm, server_ip, server_port):
 
 @pytest.fixture(scope="module")
 def bridge_worker_1(
+    skip_if_no_multinic_nodes,
     worker_node1,
     nodes_available_nics,
 ):
@@ -76,6 +81,7 @@ def bridge_worker_1(
 
 @pytest.fixture(scope="module")
 def bridge_worker_2(
+    skip_if_no_multinic_nodes,
     worker_node2,
     nodes_available_nics,
     bridge_worker_1,
@@ -111,9 +117,7 @@ def vma(
 ):
     name = "vma"
     networks = {br1test_nad.name: br1test_nad.name}
-    network_data_data = {
-        "ethernets": {"eth1": {"addresses": [f"{random_ipv4_address(net_seed=0, host_address=1)}/24"]}}
-    }
+    network_data_data = {"ethernets": {"eth1": {"addresses": ["10.200.0.1/24"]}}}
     cloud_init_data = compose_cloud_init_data_dict(
         network_data=network_data_data,
         ipv6_network_data=dual_stack_network_data,
@@ -142,9 +146,7 @@ def vmb(
 ):
     name = "vmb"
     networks = {br1test_nad.name: br1test_nad.name}
-    network_data_data = {
-        "ethernets": {"eth1": {"addresses": [f"{random_ipv4_address(net_seed=0, host_address=2)}/24"]}}
-    }
+    network_data_data = {"ethernets": {"eth1": {"addresses": ["10.200.0.2/24"]}}}
     cloud_init_data = compose_cloud_init_data_dict(
         network_data=network_data_data,
         ipv6_network_data=dual_stack_network_data,
@@ -164,22 +166,34 @@ def vmb(
         yield vm
 
 
+@pytest.fixture()
+def brcnv_vm_for_migration(
+    unprivileged_client,
+    namespace,
+    brcnv_ovs_nad_vlan_1,
+):
+    yield from vm_for_brcnv_tests(
+        vm_name="migration-vm",
+        namespace=namespace,
+        unprivileged_client=unprivileged_client,
+        nads=[brcnv_ovs_nad_vlan_1],
+        address_suffix=4,
+    )
+
+
 @pytest.fixture(scope="module")
 def running_vma(vma):
-    vma.wait_for_agent_connected()
-    return vma
+    return running_vm(vm=vma, wait_for_cloud_init=True)
 
 
 @pytest.fixture(scope="module")
 def running_vmb(vmb):
-    vmb.wait_for_agent_connected()
-    return vmb
+    return running_vm(vm=vmb, wait_for_cloud_init=True)
 
 
 @pytest.fixture()
 def restarted_vmb(running_vmb):
-    running_vmb.restart(wait=True)
-    running_vmb.wait_for_agent_connected()
+    restart_vm_wait_for_running_vm(vm=running_vmb, check_ssh_connectivity=False)
 
 
 @pytest.fixture(scope="module")
@@ -248,6 +262,21 @@ def ssh_in_background(br1test_nad, running_vma, running_vmb):
     )
 
 
+@pytest.fixture()
+def brcnv_ssh_in_background(brcnv_ovs_nad_vlan_1, brcnv_vma_with_vlan_1, brcnv_vm_for_migration):
+    """
+    Start ssh connection to the vm
+    """
+
+    run_ssh_in_background(
+        nad=brcnv_ovs_nad_vlan_1,
+        src_vm=brcnv_vma_with_vlan_1,
+        dst_vm=brcnv_vm_for_migration,
+        dst_vm_user=brcnv_vm_for_migration.login_params["username"],
+        dst_vm_password=brcnv_vm_for_migration.login_params["password"],
+    )
+
+
 @pytest.fixture(scope="module")
 def migrated_vmb_and_wait_for_success(running_vmb, http_service):
     migrate_vm_and_verify(
@@ -282,6 +311,13 @@ def migrated_vmb_without_waiting_for_success(vma_ip_address, running_vmb, br1tes
     migrated_vmi.clean_up()
 
 
+@pytest.fixture()
+def brcnv_migrated_vm(
+    brcnv_vm_for_migration,
+):
+    migrate_vm_and_verify(vm=brcnv_vm_for_migration)
+
+
 @pytest.mark.xfail(
     reason=(
         "Network infrastructure is slow from time to time. "
@@ -292,6 +328,7 @@ def migrated_vmb_without_waiting_for_success(vma_ip_address, running_vmb, br1tes
 @pytest.mark.ipv4
 @pytest.mark.polarion("CNV-2060")
 def test_ping_vm_migration(
+    skip_when_one_node,
     vma,
     vmb,
     running_vma,
@@ -305,6 +342,7 @@ def test_ping_vm_migration(
 @pytest.mark.ipv4
 @pytest.mark.polarion("CNV-2063")
 def test_ssh_vm_migration(
+    skip_when_one_node,
     namespace,
     br1test_nad,
     vma,
@@ -318,10 +356,26 @@ def test_ssh_vm_migration(
     assert_ssh_alive(ssh_vm=running_vma, src_ip=src_ip)
 
 
+@pytest.mark.ovs_brcnv
+@pytest.mark.ipv4
+@pytest.mark.polarion("CNV-8600")
+def test_cnv_bridge_ssh_vm_migration(
+    skip_when_one_node,
+    brcnv_ovs_nad_vlan_1,
+    brcnv_vma_with_vlan_1,
+    brcnv_vm_for_migration,
+    brcnv_ssh_in_background,
+    brcnv_migrated_vm,
+):
+    src_ip = str(get_vmi_ip_v4_by_name(vm=brcnv_vma_with_vlan_1, name=brcnv_ovs_nad_vlan_1.name))
+    assert_ssh_alive(ssh_vm=brcnv_vma_with_vlan_1, src_ip=src_ip)
+
+
 @pytest.mark.post_upgrade
 @pytest.mark.ipv4
 @pytest.mark.polarion("CNV-5565")
 def test_connectivity_after_migration_and_restart(
+    skip_when_one_node,
     namespace,
     br1test_nad,
     vma,
@@ -340,8 +394,9 @@ def test_connectivity_after_migration_and_restart(
 def test_migration_with_masquerade(
     ip_stack_version_matrix__module__,
     admin_client,
-    fail_if_not_ipv4_supported_cluster_from_mtx,
-    fail_if_not_ipv6_supported_cluster_from_mtx,
+    skip_when_one_node,
+    skip_if_not_ipv4_supported_cluster_from_mtx,
+    skip_if_not_ipv6_supported_cluster_from_mtx,
     vma,
     vmb,
     running_vma,

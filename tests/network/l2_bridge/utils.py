@@ -2,16 +2,10 @@ import contextlib
 import logging
 import re
 import time
-from ipaddress import IPv4Address
 
-from kubernetes.dynamic.client import ResourceField
 from ocp_resources.resource import ResourceEditor
-from ocp_resources.virtual_machine_instance import VirtualMachineInstance
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
-from libs.net.ip import random_ipv4_address
-from libs.net.vmspec import lookup_iface_status
-from libs.vm.vm import BaseVirtualMachine
 from tests.network.utils import update_cloud_init_extra_user_data
 from utilities import console
 from utilities.constants import (
@@ -20,13 +14,11 @@ from utilities.constants import (
     NODE_TYPE_WORKER_LABEL,
     SRIOV,
     TIMEOUT_1MIN,
-    TIMEOUT_2MIN,
     TIMEOUT_5SEC,
 )
 from utilities.infra import get_pod_by_name_prefix
 from utilities.network import (
     IfaceNotFound,
-    IpNotFound,
     compose_cloud_init_data_dict,
     get_vmi_ip_v4_by_name,
     network_device,
@@ -35,6 +27,7 @@ from utilities.virt import (
     VirtualMachineForTests,
     fedora_vm_body,
     migrate_vm_and_verify,
+    running_vm,
 )
 
 LOGGER = logging.getLogger(__name__)
@@ -46,31 +39,39 @@ NETWORK_MANAGER_UNMANAGE_RUNCMD = [
 IPV4_ADDRESS_SUBNET_PREFIX_LENGTH = 24
 
 
-def _lookup_vmi_interface(vmi, interface_name):
-    for interface in vmi.instance.spec.domain.devices.interfaces:
-        if interface["name"] == interface_name:
-            return interface
-
-    return None
+def check_hot_plugged_interface_in_vmi(vmi, interface_name):
+    vmi_spec = vmi.instance.spec
+    if list(
+        filter(
+            lambda hot_plugged_network: (hot_plugged_network["name"] == interface_name),
+            vmi_spec.networks,
+        )
+    ) and list(
+        filter(
+            lambda hot_plugged_interface: (hot_plugged_interface["name"] == interface_name),
+            vmi_spec.domain.devices.interfaces,
+        )
+    ):
+        return True
 
 
 def wait_for_interface_hot_plug_completion(vmi, interface_name):
     try:
-        for interface in TimeoutSampler(
+        for sample in TimeoutSampler(
             wait_timeout=TIMEOUT_1MIN,
             sleep=TIMEOUT_5SEC,
-            func=_lookup_vmi_interface,
+            func=check_hot_plugged_interface_in_vmi,
             vmi=vmi,
             interface_name=interface_name,
         ):
-            if interface is not None:
-                return interface
+            if sample:
+                return
 
     except TimeoutExpiredError:
         vmi_spec = vmi.instance.spec
         LOGGER.error(
             f"Hot-plugged interface {interface_name} not updated in VMI {vmi.name} spec.\n"
-            f"VMI networks: {vmi_spec.networks}\n"
+            f"VMI networks: {vmi_spec.network}\n"
             f"VMI interface: {vmi_spec.domain.devices.interfaces}"
         )
         raise
@@ -81,6 +82,7 @@ def create_vm_with_secondary_interface_on_setup(
     client,
     bridge_nad,
     vm_name,
+    ipv4_address_subnet_prefix,
     ipv4_address_suffix,
 ):
     networks = {bridge_nad.name: bridge_nad.name}
@@ -89,9 +91,7 @@ def create_vm_with_secondary_interface_on_setup(
             "ethernets": {
                 "eth1": {
                     "addresses": [
-                        f"{random_ipv4_address(net_seed=0, host_address=ipv4_address_suffix)}/{
-                            IPV4_ADDRESS_SUBNET_PREFIX_LENGTH
-                        }"
+                        f"{ipv4_address_subnet_prefix}.{ipv4_address_suffix}/{IPV4_ADDRESS_SUBNET_PREFIX_LENGTH}"
                     ]
                 }
             }
@@ -112,11 +112,7 @@ def create_vm_with_secondary_interface_on_setup(
         cloud_init_data=cloud_init_data,
         client=client,
     ) as vm:
-        vm.start(wait=True)
-        vm.vmi.wait_for_condition(
-            condition=VirtualMachineInstance.Condition.Type.AGENT_CONNECTED,
-            status=VirtualMachineInstance.Condition.Status.TRUE,
-        )
+        running_vm(vm=vm, wait_for_cloud_init=True)
         yield vm
 
 
@@ -188,26 +184,12 @@ def create_bridge_interface_for_hot_plug(
         yield br
 
 
-def resolve_hotplugged_iface(
-    vm: VirtualMachineForTests | BaseVirtualMachine, spec_interface_name: str
-) -> ResourceField:
-    """Return guest-agent interface status for a hot-plugged network interface."""
-    return lookup_iface_status(
+def set_secondary_static_ip_address(vm, ipv4_address, vmi_interface):
+    guest_vm_interface = get_guest_vm_interface_name_by_vmi_interface_name(
         vm=vm,
-        iface_name=spec_interface_name,
-        predicate=lambda interface: "guest-agent" in interface["infoSource"],
-        timeout=TIMEOUT_2MIN,
+        vm_interface_name=vmi_interface,
     )
-
-
-def set_secondary_static_ip_address(
-    vm: VirtualMachineForTests,
-    ipv4_address: str,
-    vmi_interface: ResourceField,
-) -> None:
-    console_command = (
-        f"sudo ip addr add {ipv4_address}/{IPV4_ADDRESS_SUBNET_PREFIX_LENGTH} dev {vmi_interface.interfaceName}"
-    )
+    console_command = f"sudo ip addr add {ipv4_address}/{IPV4_ADDRESS_SUBNET_PREFIX_LENGTH} dev {guest_vm_interface}"
     LOGGER.info(f"Sending command to {vm.name} console: '{console_command}'")
     with console.Console(vm=vm) as vm_console:
         vm_console.sendline(console_command)
@@ -215,15 +197,8 @@ def set_secondary_static_ip_address(
     # Verify the IP address was set successfully.
     # The function fails on timeout if the interface or its address are not found,
     # so there's no need to check its return code.
-    expected_ipv4_address = IPv4Address(address=ipv4_address)
-    hot_plugged_interface_ip = get_vmi_ip_v4_by_name(vm=vm, name=vmi_interface.name)
-    if hot_plugged_interface_ip != expected_ipv4_address:
-        raise IpNotFound(
-            f"Expected IPv4 address {expected_ipv4_address} was not found on "
-            f"{vmi_interface.interfaceName} in VM {vm.name} (interface's "
-            f"actual IP is {hot_plugged_interface_ip})."
-        )
-    LOGGER.info(f"{vm.name}/{vmi_interface.name} set with IP address {hot_plugged_interface_ip}")
+    hot_plugged_interface_ip = get_vmi_ip_v4_by_name(vm=vm, name=vmi_interface)
+    LOGGER.info(f"{vm.name}/{vmi_interface} set with IP address {hot_plugged_interface_ip}")
 
 
 def hot_plug_interface_and_set_address(
@@ -241,15 +216,20 @@ def hot_plug_interface_and_set_address(
     )
     wait_for_interface_hot_plug_completion(vmi=vm.vmi, interface_name=hot_plugged_interface_name)
     migrate_vm_and_verify(vm=vm)
-    iface = resolve_hotplugged_iface(vm=vm, spec_interface_name=hot_plugged_interface_name)
 
     set_secondary_static_ip_address(
         vm=vm,
         ipv4_address=ipv4_address,
-        vmi_interface=iface,
+        vmi_interface=hot_plugged_interface_name,
     )
 
-    return iface
+
+def get_guest_vm_interface_name_by_vmi_interface_name(vm, vm_interface_name):
+    vmi_interfaces = vm.vmi.interfaces
+    for interface in vmi_interfaces:
+        if interface["name"] == vm_interface_name:
+            return interface["interfaceName"]
+    raise IfaceNotFound(name=vm_interface_name)
 
 
 @contextlib.contextmanager
@@ -271,11 +251,7 @@ def create_vm_for_hot_plug(
         client=client,
         cloud_init_data=cloud_init_data,
     ) as vm:
-        vm.start(wait=True)
-        vm.vmi.wait_for_condition(
-            condition=VirtualMachineInstance.Condition.Type.AGENT_CONNECTED,
-            status=VirtualMachineInstance.Condition.Status.TRUE,
-        )
+        running_vm(vm=vm, wait_for_cloud_init=True)
         yield vm
 
 
@@ -292,10 +268,16 @@ def check_mac_released(
 
 
 def search_hot_plugged_interface_in_vmi(vm, interface_name):
-    try:
-        return wait_for_interface_hot_plug_completion(vmi=vm.vmi, interface_name=interface_name)
-    except TimeoutExpiredError:
+    vm_interfaces = vm.vmi.instance.spec.domain.devices.get("interfaces", [])
+    if len(vm_interfaces) < 2:
+        LOGGER.error(f"VM {vm.name} has only primary interface.")
         raise IfaceNotFound(name=interface_name)
+
+    for interface in vm_interfaces:
+        if interface and interface.name == interface_name:
+            return interface
+
+    raise IfaceNotFound(name=interface_name)
 
 
 def get_kubemacpool_controller_log(

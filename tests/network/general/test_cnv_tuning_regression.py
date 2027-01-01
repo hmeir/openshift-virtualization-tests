@@ -1,10 +1,9 @@
 import pytest
 
-from libs.net.ip import random_ipv4_address
 from utilities.constants import LINUX_BRIDGE
 from utilities.infra import get_node_selector_dict
 from utilities.network import compose_cloud_init_data_dict, network_device, network_nad
-from utilities.virt import VirtualMachineForTests, fedora_vm_body
+from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 
 @pytest.fixture()
@@ -34,9 +33,7 @@ def linux_bridge_device(worker_node1, linux_bridge_nad):
 def cnv_tuning_vm(unprivileged_client, worker_node1, linux_bridge_nad, linux_bridge_device):
     name = "tuning-vma"
     networks = {"net1": linux_bridge_nad.name}
-    network_data_data = {
-        "ethernets": {"eth1": {"addresses": [f"{random_ipv4_address(net_seed=0, host_address=1)}/24"]}}
-    }
+    network_data_data = {"ethernets": {"eth1": {"addresses": ["10.200.0.1/24"]}}}
 
     with VirtualMachineForTests(
         namespace=linux_bridge_nad.namespace,
@@ -56,5 +53,4 @@ def cnv_tuning_vm(unprivileged_client, worker_node1, linux_bridge_nad, linux_bri
 @pytest.mark.polarion("CNV-7287")
 @pytest.mark.ipv4
 def test_vm_cnv_tuning_regression(cnv_tuning_vm):
-    cnv_tuning_vm.start(wait=True)
-    cnv_tuning_vm.wait_for_agent_connected()
+    running_vm(vm=cnv_tuning_vm, wait_for_cloud_init=True)

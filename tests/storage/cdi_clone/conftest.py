@@ -1,9 +1,11 @@
 import pytest
 from ocp_resources.datavolume import DataVolume
 
-from tests.storage.constants import QUAY_FEDORA_CONTAINER_IMAGE
-from utilities.constants import REGISTRY_STR, Images
+from tests.storage.constants import REGISTRY_STR
+from utilities.constants import Images
 from utilities.storage import create_dv, data_volume
+
+QUAY_FEDORA_CONTAINER_IMAGE = f"docker://{Images.Fedora.FEDORA_CONTAINER_IMAGE}"
 
 
 @pytest.fixture()

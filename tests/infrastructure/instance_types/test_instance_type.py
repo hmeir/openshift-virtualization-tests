@@ -23,6 +23,12 @@ def created_cluster_instance_type_for_test_scope_function(cluster_instance_type_
     [
         pytest.param(
             {
+                **{"name": "basic"},
+                **MEMORY_REQUESTS_FOR_TEST,
+            },
+        ),
+        pytest.param(
+            {
                 **{
                     "name": "all-options-instance-type",
                     "cpu_isolate_emulator_thread": False,

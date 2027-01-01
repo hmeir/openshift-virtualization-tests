@@ -29,6 +29,7 @@ class TestCreateHCOWithNodePlacement:
     @pytest.mark.dependency(name="test_hco_cr_with_node_placement")
     def test_hco_cr_with_node_placement(
         self,
+        skip_on_rosa_cluster,
         admin_client,
         hco_namespace,
         hco_pods_per_nodes,
@@ -105,9 +106,9 @@ class TestCreateHCOWithNodePlacement:
             if node_placement_value != NODE_PLACEMENT_WORKLOADS["nodePlacement"]["nodeSelector"]["work-comp"]
         }
 
-        assert not daemonsets_mismatch, (
-            f"For following daemonsets workload change did not get propagated: {daemonsets_mismatch}"
-        )
+        assert (
+            not daemonsets_mismatch
+        ), f"For following daemonsets workload change did not get propagated: {daemonsets_mismatch}"
 
         # Verify that node placement configuration has been correctly
         # propagated to network related deployments
@@ -117,9 +118,9 @@ class TestCreateHCOWithNodePlacement:
             if node_placement_value != NODE_PLACEMENT_INFRA["nodePlacement"]["nodeSelector"]["infra-comp"]
         }
 
-        assert not deployment_mismatch, (
-            f"For following deployment workload change did not get propagated: {daemonsets_mismatch}"
-        )
+        assert (
+            not deployment_mismatch
+        ), f"For following deployment workload change did not get propagated: {daemonsets_mismatch}"
 
     @pytest.mark.polarion("CNV-5383")
     @pytest.mark.dependency(depends=["test_hco_cr_with_node_placement"])

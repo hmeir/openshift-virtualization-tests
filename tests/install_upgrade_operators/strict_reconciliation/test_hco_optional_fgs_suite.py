@@ -2,6 +2,10 @@ import logging
 
 import pytest
 
+from tests.install_upgrade_operators.strict_reconciliation.constants import (
+    KV_WITH_HOST_PASSTHROUGH_CPU_FG,
+    WITH_HOST_PASSTHROUGH_CPU,
+)
 from tests.install_upgrade_operators.strict_reconciliation.utils import (
     validate_featuregates_not_in_cdi_cr,
     wait_for_fg_update,
@@ -63,9 +67,9 @@ class TestNegativeFeatureGates:
     ):
         default_hco_fg = hco_spec_scope_module[FEATURE_GATES]
         updated_hco_fg = get_hco_spec(admin_client=admin_client, hco_namespace=hco_namespace)[FEATURE_GATES]
-        assert updated_hco_fg == default_hco_fg, (
-            f"HCO featuregates: {default_hco_fg} got updated with invalid featuregates {updated_hco_fg}"
-        )
+        assert (
+            updated_hco_fg == default_hco_fg
+        ), f"HCO featuregates: {default_hco_fg} got updated with invalid featuregates {updated_hco_fg}"
 
         kv_current_fg = get_kubevirt_hyperconverged_spec(admin_client=admin_client, hco_namespace=hco_namespace)[
             "configuration"
@@ -78,6 +82,18 @@ class TestNegativeFeatureGates:
     @pytest.mark.parametrize(
         ("updated_kv_with_feature_gates"),
         [
+            pytest.param(
+                [
+                    WITH_HOST_PASSTHROUGH_CPU,
+                ],
+                marks=(pytest.mark.polarion("CNV-6269")),
+                id="kubevirt_cr_reconciles_on_modifcation",
+            ),
+            pytest.param(
+                [WITH_HOST_PASSTHROUGH_CPU],
+                marks=(pytest.mark.polarion("CNV-6270")),
+                id="kubevirt_cr_reconciles_on_modifcation_with_host_passthrough_cpu",
+            ),
             pytest.param(
                 ["fakeGate", "Sidecar"],
                 marks=(pytest.mark.polarion("CNV-6272")),
@@ -112,6 +128,59 @@ class TestNegativeFeatureGates:
 
 
 class TestHCOOptionalFeatureGatesSuite:
+    @pytest.mark.polarion("CNV-6268")
+    def test_with_host_passthrough_cpu_not_exist_in_kubevirt_cr(self, kubevirt_feature_gates):
+        assert WITH_HOST_PASSTHROUGH_CPU not in kubevirt_feature_gates, (
+            f"{WITH_HOST_PASSTHROUGH_CPU} is present in" " KubeVirt's feature gate list:" f" {kubevirt_feature_gates}"
+        )
+
+    @pytest.mark.parametrize(
+        (
+            "hco_with_non_default_feature_gates",
+            "expected_hco_feature_gates",
+            "expected_kv_feature_gates",
+        ),
+        [
+            pytest.param(
+                {
+                    "fgs": [
+                        WITH_HOST_PASSTHROUGH_CPU,
+                    ],
+                },
+                [WITH_HOST_PASSTHROUGH_CPU],
+                [KV_WITH_HOST_PASSTHROUGH_CPU_FG],
+                marks=(pytest.mark.polarion("CNV-6280")),
+                id="modify_hco_cr_feature_gates",
+            ),
+            pytest.param(
+                {
+                    "fgs": [WITH_HOST_PASSTHROUGH_CPU],
+                },
+                [WITH_HOST_PASSTHROUGH_CPU],
+                [KV_WITH_HOST_PASSTHROUGH_CPU_FG],
+                marks=(pytest.mark.polarion("CNV-6281")),
+                id="modify_hco_cr_feature_gates_with_host_passthrough_cpu",
+            ),
+        ],
+        indirect=["hco_with_non_default_feature_gates"],
+    )
+    def test_optional_featuregates_in_hco_cr(
+        self,
+        admin_client,
+        hco_namespace,
+        hco_with_non_default_feature_gates,
+        hco_spec,
+        kubevirt_feature_gates,
+        expected_hco_feature_gates,
+        expected_kv_feature_gates,
+    ):
+        hco_fg = hco_spec[FEATURE_GATES]
+        hco_fg_not_enabled = [fg for fg in expected_hco_feature_gates if not hco_fg[fg]]
+        assert not hco_fg_not_enabled, f"{hco_fg_not_enabled} were not enabled {hco_fg}"
+
+        kv_not_found_fg = [fg for fg in expected_kv_feature_gates if fg not in kubevirt_feature_gates]
+        assert not kv_not_found_fg, f"{kv_not_found_fg} were not enabled {kubevirt_feature_gates}"
+
     @pytest.mark.polarion("CNV-6277")
     @pytest.mark.parametrize(
         "updated_cdi_with_feature_gates",

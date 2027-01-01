@@ -37,17 +37,16 @@ from tests.storage.constants import (
 from tests.storage.utils import (
     HttpService,
     check_snapshot_indication,
+    create_cirros_vm,
     get_hpp_daemonset,
     hpp_cr_suffix,
     is_hpp_cr_legacy,
 )
-from tests.utils import create_cirros_vm
 from utilities.constants import (
     CDI_OPERATOR,
     CDI_UPLOADPROXY,
     CNV_TEST_SERVICE_ACCOUNT,
     CNV_TESTS_CONTAINER,
-    OS_FLAVOR_FEDORA,
     OS_FLAVOR_RHEL,
     RHEL10_PREFERENCE,
     SECURITY_CONTEXT,
@@ -62,7 +61,12 @@ from utilities.infra import (
     INTERNAL_HTTP_SERVER_ADDRESS,
     ExecCommandOnPod,
 )
-from utilities.storage import data_volume_template_with_source_ref_dict, get_downloaded_artifact, write_file_via_ssh
+from utilities.storage import (
+    data_volume_template_with_source_ref_dict,
+    get_downloaded_artifact,
+    sc_volume_binding_mode_is_wffc,
+    write_file_via_ssh,
+)
 from utilities.virt import VirtualMachineForTests, running_vm
 
 LOGGER = logging.getLogger(__name__)
@@ -310,13 +314,13 @@ def temp_router_cert(tmpdir, router_cert_secret):
 
 
 @pytest.fixture()
-def xfail_if_running_from_container():
+def skip_from_container():
     if os.environ.get(CNV_TESTS_CONTAINER):
-        pytest.xfail("Skipping the test because it's running from the container")
+        pytest.skip("Skipping the test because it's running from the container")
 
 
 @pytest.fixture()
-def enabled_ca(xfail_if_running_from_container, temp_router_cert):
+def enabled_ca(skip_from_container, temp_router_cert):
     update_ca_trust_command = "sudo update-ca-trust"
     ca_path = "/etc/pki/ca-trust/source/anchors/"
     # copy to the trusted secure list and update
@@ -358,6 +362,17 @@ def hpp_daemonset_scope_module(hco_namespace, hpp_cr_suffix_scope_module):
 
 
 @pytest.fixture()
+def skip_if_sc_volume_binding_mode_is_wffc(storage_class_name_scope_module):
+    if sc_volume_binding_mode_is_wffc(sc=storage_class_name_scope_module):
+        pytest.skip("Test does not support storage class with WaitForFirstConsumer binding mode")
+
+
+@pytest.fixture()
+def cirros_vm_name(request):
+    return request.param["vm_name"]
+
+
+@pytest.fixture()
 def rhel_vm_name(request):
     return request.param["vm_name"]
 
@@ -388,7 +403,7 @@ def rhel_vm_for_snapshot(
 
 
 @pytest.fixture()
-def snapshot_with_content(
+def snapshots_with_content(
     request,
     namespace,
     admin_client,
@@ -460,14 +475,14 @@ def data_volume_template_metadata(multi_storage_cirros_vm):
     return multi_storage_cirros_vm.data_volume_template["metadata"]
 
 
+@pytest.fixture()
+def storage_class_name_scope_function(storage_class_matrix__function__):
+    return [*storage_class_matrix__function__][0]
+
+
 @pytest.fixture(scope="module")
 def storage_class_name_scope_module(storage_class_matrix__module__):
     return [*storage_class_matrix__module__][0]
-
-
-@pytest.fixture(scope="module")
-def storage_class_name_immediate_binding_scope_module(storage_class_matrix_immediate_matrix__module__):
-    return [*storage_class_matrix_immediate_matrix__module__][0]
 
 
 @pytest.fixture(scope="session")
@@ -475,28 +490,8 @@ def cluster_csi_drivers_names():
     yield [csi_driver.name for csi_driver in list(CSIDriver.get())]
 
 
-@pytest.fixture(scope="module")
-def fedora_data_source_scope_module(golden_images_namespace):
-    return DataSource(
-        namespace=golden_images_namespace.name,
-        name=OS_FLAVOR_FEDORA,
-        client=golden_images_namespace.client,
-        ensure_exists=True,
-    )
-
-
 @pytest.fixture(scope="session")
 def rhel10_data_source_scope_session(golden_images_namespace):
-    return DataSource(
-        namespace=golden_images_namespace.name,
-        name="rhel10",
-        client=golden_images_namespace.client,
-        ensure_exists=True,
-    )
-
-
-@pytest.fixture(scope="module")
-def rhel10_data_source_scope_module(golden_images_namespace):
     return DataSource(
         namespace=golden_images_namespace.name,
         name="rhel10",

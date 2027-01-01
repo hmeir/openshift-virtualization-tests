@@ -16,18 +16,18 @@ def assert_pod_cpu_request_value(vmi_cpu_allocation_from_kubevirt, vm):
     number_of_vcpus = cpu.cores * cpu.sockets * cpu.threads
     actual_pod_cpu_request = vm.vmi.virt_launcher_pod.instance.spec.containers[0].resources.requests.cpu
     expected_pod_cpu_request = int(number_of_vcpus * 1000 / vmi_cpu_allocation_from_kubevirt)
-    assert actual_pod_cpu_request == f"{expected_pod_cpu_request}m", (
-        f"expected_pod_cpu_request:{expected_pod_cpu_request} != actual_pod_cpu_request:{actual_pod_cpu_request}"
-    )
+    assert (
+        actual_pod_cpu_request == f"{expected_pod_cpu_request}m"
+    ), f"expected_pod_cpu_request:{expected_pod_cpu_request} != actual_pod_cpu_request:{actual_pod_cpu_request}"
 
 
 def assert_vmi_cpu_allocation_ratio(vmi_cpu_allocation_from_kubevirt, cpu_allocation_ratio_from_hco):
-    assert VMI_CPU_ALLOCATION_RATIO == cpu_allocation_ratio_from_hco, (
-        f"cpuAllocationRatio:{VMI_CPU_ALLOCATION_RATIO}!=cpuAllocationSetInHco{cpu_allocation_ratio_from_hco}"
-    )
-    assert vmi_cpu_allocation_from_kubevirt == cpu_allocation_ratio_from_hco, (
-        f"cpuAllocationKubevirt:{vmi_cpu_allocation_from_kubevirt}!=cpuAllocationHco:{cpu_allocation_ratio_from_hco}"
-    )
+    assert (
+        VMI_CPU_ALLOCATION_RATIO == cpu_allocation_ratio_from_hco
+    ), f"cpuAllocationRatio:{VMI_CPU_ALLOCATION_RATIO}!=cpuAllocationSetInHco{cpu_allocation_ratio_from_hco}"
+    assert (
+        vmi_cpu_allocation_from_kubevirt == cpu_allocation_ratio_from_hco
+    ), f"cpuAllocationKubevirt:{vmi_cpu_allocation_from_kubevirt}!=cpuAllocationHco:{cpu_allocation_ratio_from_hco}"
 
 
 @pytest.fixture()

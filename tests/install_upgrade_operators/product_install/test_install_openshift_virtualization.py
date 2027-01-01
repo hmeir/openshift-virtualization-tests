@@ -1,3 +1,5 @@
+import logging
+
 import pytest
 
 from tests.install_upgrade_operators.product_install.constants import (
@@ -8,7 +10,7 @@ from tests.install_upgrade_operators.product_install.utils import (
 )
 from utilities.constants import (
     KUBEVIRT_HCO_HYPERCONVERGED_CR_EXISTS,
-    PENDING_STR,
+    PENDING_STATE,
     TIMEOUT_10MIN,
 )
 from utilities.hco import wait_for_hco_conditions
@@ -21,10 +23,12 @@ from utilities.monitoring import (
 
 CNV_INSTALLATION_TEST = "test_cnv_installation"
 CNV_ALERT_CLEANUP_TEST = "test_cnv_installation_alert_cleanup"
+LOGGER = logging.getLogger(__name__)
 
 pytestmark = [pytest.mark.install]
 
 
+@pytest.mark.install
 @pytest.mark.polarion("CNV-10072")
 @pytest.mark.order(before=CNV_INSTALLATION_TEST)
 def test_cnv_installation_without_hco_cr_alert(
@@ -36,7 +40,7 @@ def test_cnv_installation_without_hco_cr_alert(
     validate_alerts(
         prometheus=prometheus,
         alert_dict=alert_dictionary_hco_not_installed,
-        state=PENDING_STR,
+        state=PENDING_STATE,
         timeout=TIMEOUT_10MIN,
     )
 
@@ -53,15 +57,16 @@ def test_cnv_installation_without_hco_cr_metrics(
     )
 
 
+@pytest.mark.install
 @pytest.mark.polarion("CNV-9311")
 @pytest.mark.dependency(name=CNV_INSTALLATION_TEST)
 def test_cnv_installation(admin_client, cnv_version_to_install_info, created_cnv_namespace, created_hco_cr):
     wait_for_hco_conditions(admin_client=admin_client, hco_namespace=created_cnv_namespace)
     current_hco_version = created_hco_cr.instance.status.versions[0]["version"]
     version_to_install = cnv_version_to_install_info["version"]
-    assert version_to_install == current_hco_version, (
-        f"Expected hco version: {version_to_install}. Actual version: {current_hco_version}"
-    )
+    assert (
+        version_to_install == current_hco_version
+    ), f"Expected hco version: {version_to_install}. Actual version: {current_hco_version}"
     wait_for_pods_running(admin_client=admin_client, namespace=created_cnv_namespace)
 
 

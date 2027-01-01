@@ -22,12 +22,12 @@ class TestImageGathering:
                 marks=(pytest.mark.polarion("CNV-9234")),
             ),
             pytest.param(
-                f"namespaces/{NamespacesNames.OPENSHIFT}/imagestreams/{{name}}.yaml",
+                f"namespaces/{NamespacesNames.OPENSHIFT}/imagestreams/" "{name}.yaml",
                 ImageStream,
                 marks=(pytest.mark.polarion("CNV-9235")),
             ),
             pytest.param(
-                f"namespaces/{NamespacesNames.OPENSHIFT}/imagestreamtags/{{name}}.yaml",
+                f"namespaces/{NamespacesNames.OPENSHIFT}/imagestreamtags/" "{name}.yaml",
                 ImageStreamTag,
                 marks=(pytest.mark.polarion("CNV-9236")),
             ),

@@ -1,7 +1,6 @@
 import pytest
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.priority_class import PriorityClass
-from ocp_resources.virtual_machine import VirtualMachine
 from pytest_testconfig import config as py_config
 
 from tests.os_params import RHEL_LATEST
@@ -63,7 +62,7 @@ def vm_with_priority_class(
         memory_guest=Images.Rhel.DEFAULT_MEMORY_SIZE,
         priority_class_name=vm_priority_class.name,
         body=fedora_vm_body(name=vm_name),
-        run_strategy=VirtualMachine.RunStrategy.ALWAYS,
+        running=True,
     ) as vm:
         yield vm
 

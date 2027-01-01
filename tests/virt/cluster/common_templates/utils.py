@@ -30,13 +30,14 @@ from utilities.infra import (
 from utilities.ssp import get_windows_os_info
 from utilities.virt import restart_vm_wait_for_running_vm
 
+HVINFO_PATH = "C:\\\\hvinfo\\\\hvinfo.exe"
 LOGGER = logging.getLogger(__name__)
 
 
-def xfail_old_guest_agent_version(vm, ga_version):
+def skip_on_guest_agent_version(vm, ga_version):
     qemu_guest_agent_version = get_linux_guest_agent_version(ssh_exec=vm.ssh_exec)
     if version.parse(qemu_guest_agent_version.split()[0]) < version.parse(ga_version):
-        pytest.xfail(reason=f"Bug in old guest agent version {qemu_guest_agent_version}")
+        pytest.skip(f"Skipping on guest agent version {qemu_guest_agent_version}")
 
 
 def vm_os_version(vm):
@@ -51,8 +52,11 @@ def vm_os_version(vm):
 
 
 def restart_qemu_guest_agent_service(vm):
-    qemu_kvm_version = vm.privileged_vmi.virt_launcher_pod.execute(
-        command=shlex.split("/usr/libexec/qemu-kvm --version | grep kvm"),
+    # Service restart is needed because of bugs 1910326 and 1845127
+    # TODO: remove restart_qemu_guest_agent_service when tested opering systems are updated with newer qemu KVM
+    # and qemu guest agent versions.
+    qemu_kvm_version = vm.vmi.virt_launcher_pod.execute(
+        command=["/usr/libexec/qemu-kvm", "--version", "|", "grep", "kvm"],
         container="compute",
     )
     qemu_guest_agent_version = get_linux_guest_agent_version(ssh_exec=vm.ssh_exec)
@@ -191,7 +195,7 @@ def validate_user_info_virtctl_vs_windows_os(vm):
         vm_timezone_diff = get_virtctl_os_info(vm=vm)["timezone"]
         # Get timezone diff from UTC
         # For example: 'Pacific Standard Time, -28800' -> return 28800
-        return int(re.search(r".*, [-]?(\d+)", vm_timezone_diff).group(1))
+        return int(re.search(r".*, -(\d+)", vm_timezone_diff).group(1))
 
     def _get_user_info_win(_vm):
         virtctl_info = get_virtctl_user_info(vm=vm)
@@ -487,8 +491,8 @@ def windows_disk_space_parser(fsinfo_list):
     #  'Total bytes             : 249,381,777,408 (232.3 GB)',
     #  'Total quota free bytes  :  81,103,310,848 ( 75.5 GB)']
     disk_space = {
-        "total": re.sub(",", "", re.search(r":\s+([\d,]+)", fsinfo_list[1]).group(1)),
-        "free": re.sub(",", "", re.search(r":\s+([\d,]+)", fsinfo_list[0]).group(1)),
+        "total": re.sub(",", "", re.search(r": (\S*)", fsinfo_list[1]).group(1)),
+        "free": re.sub(",", "", re.search(r": (\S*)", fsinfo_list[0]).group(1)),
     }
     used = round((int(disk_space["total"]) - int(disk_space["free"])) / 1000**3)
     total = round(int(disk_space["total"]) / 1000**3)
@@ -497,7 +501,7 @@ def windows_disk_space_parser(fsinfo_list):
 
 def execute_virsh_qemu_agent_command(vm, command):
     domain = f"{vm.namespace}_{vm.vmi.name}"
-    output = vm.privileged_vmi.virt_launcher_pod.execute(
+    output = vm.vmi.virt_launcher_pod.execute(
         command=["virsh", "qemu-agent-command", domain, f'{{"execute":"{command}"}}'],
         container="compute",
     )
@@ -523,6 +527,11 @@ def check_guest_agent_sampler_data(sampler):
         )
 
 
+def check_qemu_guest_agent_installed(ssh_exec):
+    ssh_exec.sudo = True
+    return ssh_exec.package_manager.exist(package="qemu-guest-agent")
+
+
 def delete_guestosinfo_keys(data):
     """
     supportedCommands - removed as the data is used for internal guest agent validations
@@ -541,17 +550,22 @@ def check_machine_type(vm):
     vm_machine_type = vm.instance.spec.template.spec.domain.machine.type
     vmi_machine_type = vm.vmi.instance.spec.domain.machine.type
 
-    assert vm_machine_type == vmi_machine_type, (
-        f"VM and VMI machine type do not match. VM: {vm_machine_type}, VMI: {vmi_machine_type}"
-    )
+    assert (
+        vm_machine_type == vmi_machine_type
+    ), f"VM and VMI machine type do not match. VM: {vm_machine_type}, VMI: {vmi_machine_type}"
 
     assert vm_machine_type != "", f"Machine type does not exist in VM: {vm_machine_type}"
+
+
+def validate_libvirt_persistent_domain(vm):
+    domain = vm.vmi.virt_launcher_pod.execute(command=shlex.split("virsh list --persistent"), container="compute")
+    assert vm.vmi.Status.RUNNING.lower() in domain
 
 
 def check_vm_xml_hyperv(vm):
     """Verify HyperV values in VMI"""
 
-    hyperv_features = vm.privileged_vmi.xml_dict["domain"]["features"]["hyperv"]
+    hyperv_features = vm.vmi.xml_dict["domain"]["features"]["hyperv"]
     failed_hyperv_features = [
         hyperv_features[feature]
         for feature in HYPERV_FEATURES_LABELS_DOM_XML
@@ -574,7 +588,7 @@ def check_vm_xml_hyperv(vm):
 def check_vm_xml_clock(vm):
     """Verify clock values in VMI"""
 
-    clock_timer_list = vm.privileged_vmi.xml_dict["domain"]["clock"]["timer"]
+    clock_timer_list = vm.vmi.xml_dict["domain"]["clock"]["timer"]
     assert [i for i in clock_timer_list if i["@name"] == "hpet"][0]["@present"] == "no"
     assert [i for i in clock_timer_list if i["@name"] == "hypervclock"][0]["@present"] == "yes"
 
@@ -626,7 +640,7 @@ def check_windows_vm_hvinfo(vm):
         sleep=TIMEOUT_15SEC,
         func=run_ssh_commands,
         host=vm.ssh_exec,
-        commands=["C:\\\\hvinfo\\\\hvinfo.exe"],
+        commands=[HVINFO_PATH],
         tcp_timeout=TCP_TIMEOUT_30SEC,
     )
     for sample in sampler:
@@ -663,9 +677,7 @@ def check_vm_xml_tablet_device(vm):
 
     vm_instance_tablet_device_dict = vm.instance["spec"]["template"]["spec"]["domain"]["devices"]["inputs"][0]
 
-    tablet_dict_from_xml = [
-        i for i in vm.privileged_vmi.xml_dict["domain"]["devices"]["input"] if i["@type"] == "tablet"
-    ][0]
+    tablet_dict_from_xml = [i for i in vm.vmi.xml_dict["domain"]["devices"]["input"] if i["@type"] == "tablet"][0]
 
     assert tablet_dict_from_xml["@type"] == vm_instance_tablet_device_dict["type"], "Wrong device type"
 
@@ -677,7 +689,7 @@ def check_vm_xml_tablet_device(vm):
 
 def assert_vm_xml_efi(vm, secure_boot_enabled=True):
     LOGGER.info("Verify VM XML - EFI secureBoot values.")
-    xml_dict_os = vm.privileged_vmi.xml_dict["domain"]["os"]
+    xml_dict_os = vm.vmi.xml_dict["domain"]["os"]
     ovmf_path = "/usr/share/OVMF"
     efi_path = f"{ovmf_path}/OVMF_CODE.secboot.fd"
     # efi vars path when secure boot is enabled: /usr/share/OVMF/OVMF_VARS.secboot.fd
@@ -688,12 +700,12 @@ def assert_vm_xml_efi(vm, secure_boot_enabled=True):
     vmi_xml_os_secure = xml_dict_os["loader"]["@secure"]
     os_secure = "yes" if secure_boot_enabled else "no"
     assert vmi_xml_efi_path == efi_path, f"EFIPath value {vmi_xml_efi_path} does not match expected {efi_path} value"
-    assert vmi_xml_os_secure == os_secure, (
-        f"EFI secure value {vmi_xml_os_secure} does not seem to be set as {os_secure}"
-    )
-    assert vmi_xml_efi_vars_path == efi_vars_path, (
-        f"EFIVarsPath value {vmi_xml_efi_vars_path} does not match expected {efi_vars_path} value"
-    )
+    assert (
+        vmi_xml_os_secure == os_secure
+    ), f"EFI secure value {vmi_xml_os_secure} does not seem to be set as {os_secure}"
+    assert (
+        vmi_xml_efi_vars_path == efi_vars_path
+    ), f"EFIVarsPath value {vmi_xml_efi_vars_path} does not match expected {efi_vars_path} value"
 
 
 def assert_linux_efi(vm):
