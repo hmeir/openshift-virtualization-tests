@@ -14,6 +14,7 @@ from ocp_resources.image_content_source_policy import ImageContentSourcePolicy
 from ocp_resources.installplan import InstallPlan
 from ocp_resources.machine_config_pool import MachineConfigPool
 from ocp_resources.namespace import Namespace
+from ocp_resources.node import Node
 from ocp_resources.operator_group import OperatorGroup
 from ocp_resources.operator_hub import OperatorHub
 from ocp_resources.pod import Pod
@@ -21,7 +22,9 @@ from ocp_resources.resource import Resource, ResourceEditor
 from ocp_resources.subscription import Subscription
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_utilities.infra import cluster_resource
+from ocp_wrapper_data_collector.data_collector import collect_resources_yaml_instance
 from openshift.dynamic.exceptions import ResourceNotFoundError
+from pyhelper_utils.shell import run_command
 from pytest_testconfig import config as py_config
 
 import utilities.infra
@@ -43,6 +46,7 @@ from utilities.data_collector import (
     collect_cnv_information,
     collect_mcp_information,
     collect_virt_launcher_pod_data,
+    get_data_collector_dict,
 )
 
 
@@ -89,13 +93,16 @@ def create_icsp_command(
     return base_command
 
 
-def generate_icsp_file(folder_name, command):
-    rc, _, _ = utilities.infra.run_command(
-        command=shlex.split(command), verify_stderr=False, check=False
+def generate_icsp_file(command, folder_name=None, file_name=ICSP_FILE):
+    rc, _, _ = run_command(
+        command=shlex.split(command),
+        verify_stderr=False,
     )
     assert rc
-
-    icsp_file_path = os.path.join(folder_name, ICSP_FILE)
+    if not folder_name:
+        folder_name = os.path.abspath(os.getcwd())
+    icsp_file_path = os.path.join(folder_name, file_name)
+    LOGGER.info(f"Path: {icsp_file_path}")
     assert os.path.isfile(
         icsp_file_path
     ), f"ICSP file does not exist in path {icsp_file_path}"
@@ -105,10 +112,8 @@ def generate_icsp_file(folder_name, command):
 
 def create_icsp_from_file(icsp_file_path):
     LOGGER.info(f"Creating icsp using file: {icsp_file_path}")
-    rc, _, _ = utilities.infra.run_command(
-        command=shlex.split(f"oc create -f {icsp_file_path}"),
-        verify_stderr=False,
-        check=False,
+    rc, _, _ = run_command(
+        command=shlex.split(f"oc create -f {icsp_file_path}"), verify_stderr=False
     )
     assert rc
 
@@ -218,7 +223,7 @@ def wait_for_mcp_updated_condition_true(
 def wait_for_mcp_ready_machine_count(machine_config_pools_list):
     LOGGER.info("Waiting for MCPs to have all machines ready.")
     sampler = TimeoutSampler(
-        wait_timeout=TIMEOUT_10MIN,
+        wait_timeout=TIMEOUT_20MIN,
         sleep=TIMEOUT_5SEC,
         func=get_mcps_with_all_machines_ready,
         exceptions_dict=BASE_EXCEPTIONS_DICT,
@@ -254,9 +259,10 @@ def consecutive_checks_for_mcp_condition(mcp_sampler, machine_config_pools_list)
         raise
 
 
-def wait_for_mcp_update_end(machine_config_pools_list):
+def wait_for_mcp_update_end(machine_config_pools_list, timeout=TIMEOUT_75MIN):
     wait_for_mcp_updated_condition_true(
-        machine_config_pools_list=machine_config_pools_list
+        machine_config_pools_list=machine_config_pools_list,
+        timeout=timeout,
     )
     wait_for_mcp_ready_machine_count(
         machine_config_pools_list=machine_config_pools_list
@@ -317,6 +323,11 @@ def collect_mcp_data_on_update_timeout(
         f"Current MCP status={{mcp.name: mcp.instance.status.conditions for mcp in machine_config_pools_list}}"
     )
     if py_config.get("data_collector"):
+        data_collector_dict = get_data_collector_dict()
+        collect_resources_yaml_instance(
+            resources_to_collect=[MachineConfigPool, Node],
+            base_directory=data_collector_dict["data_collector_base_directory"],
+        )
         collect_mcp_information()
 
 
@@ -556,7 +567,10 @@ def wait_for_csv_successful_state(admin_client, namespace_name, subscription_nam
 
 
 def wait_for_mcp_update_completion(
-    machine_config_pools_list, initial_mcp_conditions, nodes
+    machine_config_pools_list,
+    initial_mcp_conditions,
+    nodes=None,
+    timeout=TIMEOUT_75MIN,
 ):
     initial_updating_transition_times = get_mcp_updating_transition_times(
         mcp_conditions=initial_mcp_conditions
@@ -568,15 +582,17 @@ def wait_for_mcp_update_completion(
     )
     wait_for_mcp_update_end(
         machine_config_pools_list=machine_config_pools_list,
+        timeout=timeout,
     )
-    wait_for_nodes_to_have_same_kubelet_version(nodes=nodes)
-    wait_for_all_nodes_ready(nodes=nodes)
+    if nodes:
+        wait_for_nodes_to_have_same_kubelet_version(nodes=nodes)
+        wait_for_all_nodes_ready(nodes=nodes)
 
 
 def wait_for_all_nodes_ready(nodes):
     nodes_not_ready = None
     sampler = TimeoutSampler(
-        wait_timeout=TIMEOUT_5MIN,
+        wait_timeout=TIMEOUT_15MIN,
         sleep=TIMEOUT_10SEC,
         func=get_nodes_not_ready,
         exceptions_dict=BASE_EXCEPTIONS_DICT,
@@ -606,7 +622,7 @@ def get_nodes_not_ready(nodes):
 def wait_for_nodes_to_have_same_kubelet_version(nodes):
     node_versions = None
     sampler = TimeoutSampler(
-        wait_timeout=TIMEOUT_5MIN,
+        wait_timeout=TIMEOUT_15MIN,
         sleep=TIMEOUT_10SEC,
         func=lambda: {
             node.name: node.instance.status.nodeInfo.kubeletVersion for node in nodes
@@ -703,16 +719,17 @@ def update_image_in_catalog_source(dyn_client, image, catalog_source_name, cr_na
         )
 
 
-def update_subscription_source(subscription, subscription_source):
+def update_subscription_source(subscription, subscription_source, subscription_channel):
     LOGGER.info(
-        f"Update subscription {subscription.name} source to {subscription_source}"
+        f"Update subscription {subscription.name} source to {subscription_source} on {subscription_channel} channel"
     )
     ResourceEditor(
         {
             subscription: {
                 "spec": {
-                    "source": subscription_source,
+                    "channel": subscription_channel,
                     "installPlanApproval": "Manual",
+                    "source": subscription_source,
                 }
             }
         }

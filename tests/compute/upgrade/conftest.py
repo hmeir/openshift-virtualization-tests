@@ -6,6 +6,7 @@ import pytest
 from ocp_resources.data_source import DataSource
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.infrastructure import Infrastructure
+from ocp_resources.resource import ResourceEditor
 from ocp_resources.template import Template
 from ocp_resources.virtual_machine import VirtualMachine
 from pytest_testconfig import py_config
@@ -15,11 +16,14 @@ from tests.compute.upgrade.utils import (
     validate_vms_pod_updated,
     wait_for_automatic_vm_migrations,
 )
-from utilities.constants import TIMEOUT_30MIN, TIMEOUT_40MIN, TIMEOUT_90MIN
-from utilities.infra import (
-    check_pod_disruption_budget_for_completed_migrations,
-    cluster_resource,
+from tests.compute.utils import check_pod_disruption_budget_for_completed_migrations
+from utilities.constants import (
+    TIMEOUT_30MIN,
+    TIMEOUT_40MIN,
+    TIMEOUT_90MIN,
+    UpgradeStreams,
 )
+from utilities.infra import cluster_resource
 from utilities.storage import (
     create_dv,
     generate_data_source_dict,
@@ -58,7 +62,9 @@ def datasources_for_upgrade(admin_client, dvs_for_upgrade):
 def vms_for_upgrade(
     unprivileged_client,
     upgrade_namespace_scope_session,
+    vm_bridge_networks,
     datasources_for_upgrade,
+    upgrade_br1test_nad,
     nodes_common_cpu_model,
     rhel_latest_os_params,
     sno_cluster,
@@ -73,7 +79,9 @@ def vms_for_upgrade(
                 **rhel_latest_os_params["rhel_template_labels"]
             ),
             data_source=data_source,
+            networks=vm_bridge_networks,
             cpu_model=nodes_common_cpu_model,
+            interfaces=sorted(vm_bridge_networks.keys()),
             sno_cluster=sno_cluster,
         )
         vm.deploy()
@@ -113,7 +121,11 @@ def migratable_vms(admin_client, hco_namespace, upgrade_namespaces):
 
 @pytest.fixture()
 def unupdated_vmi_pods_names(
-    admin_client, hco_namespace, hco_target_version, upgrade_namespaces, migratable_vms
+    admin_client,
+    hco_namespace,
+    hco_target_version,
+    upgrade_namespaces,
+    migratable_vms,
 ):
     wait_for_automatic_vm_migrations(admin_client=admin_client, vm_list=migratable_vms)
 
@@ -149,8 +161,8 @@ def vm_from_template(
     vm_name,
     data_source,
     cpu_model,
+    networks,
     template_labels,
-    networks=None,
     memory_requests=None,
     run_strategy=None,
 ):
@@ -164,7 +176,7 @@ def vm_from_template(
         memory_requests=memory_requests,
         run_strategy=run_strategy,
         networks=networks,
-        interfaces=sorted(networks.keys()) if networks else None,
+        interfaces=sorted(networks.keys()),
     ) as vm:
         yield vm
 
@@ -173,6 +185,7 @@ def vm_from_template(
 def manual_run_strategy_vm(
     unprivileged_client,
     upgrade_namespace_scope_session,
+    vm_bridge_networks,
     run_strategy_golden_image_data_source,
     nodes_common_cpu_model,
     rhel_latest_os_params,
@@ -185,6 +198,7 @@ def manual_run_strategy_vm(
         data_source=run_strategy_golden_image_data_source,
         run_strategy=VirtualMachine.RunStrategy.MANUAL,
         cpu_model=nodes_common_cpu_model,
+        networks=vm_bridge_networks,
     ) as vm:
         vm.start()
         yield vm
@@ -194,6 +208,8 @@ def manual_run_strategy_vm(
 def always_run_strategy_vm(
     unprivileged_client,
     upgrade_namespace_scope_session,
+    vm_bridge_networks,
+    upgrade_br1test_nad,
     run_strategy_golden_image_data_source,
     nodes_common_cpu_model,
     rhel_latest_os_params,
@@ -206,6 +222,7 @@ def always_run_strategy_vm(
         data_source=run_strategy_golden_image_data_source,
         run_strategy=VirtualMachine.RunStrategy.ALWAYS,
         cpu_model=nodes_common_cpu_model,
+        networks=vm_bridge_networks,
     ) as vm:
         # No need to start the VM as the VM will be automatically started (RunStrategy Always)
         yield vm
@@ -226,7 +243,9 @@ def windows_vm(
     admin_client,
     unprivileged_client,
     upgrade_namespace_scope_session,
-    nodes_common_modern_cpu_models,
+    vm_bridge_networks,
+    upgrade_br1test_nad,
+    nodes_common_cpu_model,
 ):
     latest_windows_dict = py_config["latest_windows_os_dict"]
     with create_dv(
@@ -252,8 +271,9 @@ def windows_vm(
                 client=unprivileged_client,
                 template_labels=latest_windows_dict["template_labels"],
                 data_source=ds,
-                cpu_model=nodes_common_modern_cpu_models,
+                cpu_model=nodes_common_cpu_model,
                 memory_requests="6Gi",
+                networks=vm_bridge_networks,
             ) as vm:
                 running_vm(vm=vm, check_ssh_connectivity=False)
                 yield vm
@@ -273,6 +293,35 @@ def run_strategy_golden_image_data_source(admin_client, run_strategy_golden_imag
         source=generate_data_source_dict(dv=run_strategy_golden_image_dv),
     ) as ds:
         yield ds
+
+
+@pytest.fixture(scope="session")
+def skip_on_zstream(cnv_upgrade_stream):
+    if cnv_upgrade_stream and cnv_upgrade_stream == UpgradeStreams.Z_STREAM:
+        pytest.skip("This test is not supported for z-stream upgrade")
+
+
+@pytest.fixture()
+def vm_with_updated_machine_type(vms_for_upgrade, machine_type_from_kubevirt_config):
+    vm = vms_for_upgrade[0]
+    vm.stop(wait=True)
+    ResourceEditor(
+        patches={
+            vm: {
+                "spec": {
+                    "template": {
+                        "spec": {
+                            "domain": {
+                                "machine": {"type": machine_type_from_kubevirt_config}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    ).update()
+    running_vm(vm=vm)
+    yield vm
 
 
 @pytest.fixture(scope="session")

@@ -3,8 +3,8 @@ from contextlib import contextmanager
 
 import pytest
 from kubernetes.client import ApiException
-from ocp_utilities.infra import cluster_resource
 
+from utilities.infra import cluster_resource
 from utilities.network import LINUX_BRIDGE, network_device, network_nad
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 

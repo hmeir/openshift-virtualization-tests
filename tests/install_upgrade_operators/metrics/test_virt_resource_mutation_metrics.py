@@ -15,7 +15,7 @@ from ocp_resources.ssp import SSP
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 
 from tests.install_upgrade_operators.metrics.utils import (
-    KUBEVIRT_CR_ALERT_NAME,
+    get_all_hco_cr_modification_alert,
     get_changed_mutation_component_value,
     get_hco_cr_modification_alert_state,
     wait_for_summary_count_to_be_expected,
@@ -420,8 +420,8 @@ def test_check_no_single_alert_remain(prometheus):
     samples = TimeoutSampler(
         wait_timeout=630,
         sleep=10,
-        func=prometheus.get_all_alerts_by_alert_name,
-        alert_name=KUBEVIRT_CR_ALERT_NAME,
+        func=get_all_hco_cr_modification_alert,
+        prometheus=prometheus,
     )
     alerts_present = []
     try:

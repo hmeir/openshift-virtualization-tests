@@ -1,10 +1,13 @@
 import json
 import logging
+import re
 from multiprocessing import Process
 from pprint import pformat
 
+import requests
 from deepdiff import DeepDiff
 from ocp_resources.cluster_operator import ClusterOperator
+from ocp_resources.cluster_service_version import ClusterServiceVersion
 from ocp_resources.cluster_version import ClusterVersion
 from ocp_resources.pod import Pod
 from ocp_resources.resource import Resource
@@ -14,33 +17,54 @@ from ocp_wrapper_data_collector.data_collector import (
     write_to_file,
 )
 from openshift.dynamic.exceptions import NotFoundError, ResourceNotFoundError
+from packaging.version import Version
+from pyhelper_utils.shell import run_command
+from pytest_testconfig import py_config
+from requests import HTTPError, Timeout, TooManyRedirects
 
+from tests.install_upgrade_operators.constants import CNV_VERSION_EXPLORER_URL
 from tests.install_upgrade_operators.utils import wait_for_install_plan
+from tests.upgrade_params import EUS
+from tests.utils import get_hco_version_name
 from utilities.constants import (
     BASE_EXCEPTIONS_DICT,
+    BREW_REGISTERY_SOURCE,
+    HCO_CATALOG_SOURCE,
     IMAGE_CRON_STR,
+    TIMEOUT_2MIN,
+    TIMEOUT_5SEC,
     TIMEOUT_10MIN,
     TIMEOUT_10SEC,
     TIMEOUT_20MIN,
     TIMEOUT_30MIN,
+    TIMEOUT_30SEC,
     TIMEOUT_180MIN,
     TSC_FREQUENCY,
+    NamespacesNames,
 )
 from utilities.data_collector import get_data_collector_dict
 from utilities.hco import wait_for_hco_conditions, wait_for_hco_version
 from utilities.infra import (
+    cluster_resource,
     get_clusterversion,
+    get_csv_by_name,
     get_deployments,
     get_pod_by_name_prefix,
     get_pods,
     wait_for_consistent_resource_conditions,
 )
-from utilities.operator import approve_install_plan, wait_for_mcp_update_completion
+from utilities.operator import (
+    approve_install_plan,
+    update_image_in_catalog_source,
+    update_subscription_source,
+    wait_for_mcp_update_completion,
+)
 
 
 LOGGER = logging.getLogger(__name__)
 TIER_2_PODS_TYPE = "tier-2"
 FIRING_STATE = "firing"
+EUS_TO_EUS_EXCEPTIONS = (ValueError, TimeoutExpiredError, ResourceNotFoundError)
 
 
 def wait_for_pod_replacement(dyn_client, hco_namespace, pod_name, related_images):
@@ -373,6 +397,12 @@ def wait_for_post_upgrade_deployments_replicas(dyn_client, hco_namespace):
 
 
 def verify_upgrade_cnv(dyn_client, hco_namespace, expected_images):
+    LOGGER.info("Wait for HCO stable conditions after upgrade")
+    wait_for_hco_conditions(
+        admin_client=dyn_client,
+        hco_namespace=hco_namespace,
+        wait_timeout=TIMEOUT_30MIN,
+    )
     wait_for_post_upgrade_deployments_replicas(
         dyn_client=dyn_client, hco_namespace=hco_namespace
     )
@@ -388,6 +418,7 @@ def approve_cnv_upgrade_install_plan(
     dyn_client, hco_namespace, hco_target_version, is_production_source
 ):
     LOGGER.info("Get the upgrade install plan.")
+    LOGGER.info(f"HCO TARGET VERSION: {hco_target_version}")
     install_plan = wait_for_install_plan(
         dyn_client=dyn_client,
         hco_namespace=hco_namespace,
@@ -469,6 +500,7 @@ def verify_upgrade_ocp(
         machine_config_pools_list=machine_config_pools_list,
         initial_mcp_conditions=initial_mcp_conditions,
         nodes=nodes,
+        timeout=TIMEOUT_180MIN,
     )
 
     wait_for_cluster_version_stable_conditions(
@@ -478,8 +510,8 @@ def verify_upgrade_ocp(
 
 def get_all_cnv_alerts(prometheus, file_name, base_directory):
     cnv_alerts = []
-    alerts_fired = prometheus.alerts()
-    for alert in alerts_fired["data"].get("alerts"):
+    alerts_fired = prometheus.alerts["data"].get("alerts")
+    for alert in alerts_fired:
         if (
             alert["labels"].get("kubernetes_operator_part_of")
             and alert["labels"]["kubernetes_operator_part_of"] == "kubevirt"
@@ -531,11 +563,10 @@ def process_alerts_fired_during_upgrade(prometheus, fired_alerts_during_upgrade)
 
 
 def wait_for_pending_alerts_to_fire(pending_alerts, prometheus):
-    def _get_fired_alerts(_prometheus, _alert_list):
-        _all_alerts = _prometheus.alerts()
+    def _get_fired_alerts(_all_alerts, _alert_list):
         current_firing_alerts = []
         current_pending_alerts = []
-        for _alert in _all_alerts["data"].get("alerts"):
+        for _alert in _all_alerts:
             if (
                 not _alert["labels"].get("kubernetes_operator_part_of")
                 or _alert["labels"]["kubernetes_operator_part_of"] != "kubevirt"
@@ -560,7 +591,7 @@ def wait_for_pending_alerts_to_fire(pending_alerts, prometheus):
         wait_timeout=TIMEOUT_10MIN,
         sleep=2,
         func=_get_fired_alerts,
-        _prometheus=prometheus,
+        _all_alerts=prometheus.alerts["data"].get("alerts"),
         _alert_list=_pending_alerts,
     )
     try:
@@ -573,3 +604,405 @@ def wait_for_pending_alerts_to_fire(pending_alerts, prometheus):
         LOGGER.error(
             f"Out of {pending_alerts}, following alerts did not get to {FIRING_STATE}: {_pending_alerts}"
         )
+
+
+def query_version_explorer(api_end_point, query_string):
+    try:
+        response = requests.get(
+            url=f"{CNV_VERSION_EXPLORER_URL}/{api_end_point}?{query_string}",
+            verify=False,
+            timeout=TIMEOUT_30SEC,
+        )
+        response.raise_for_status()
+    except (HTTPError, ConnectionError, Timeout, TooManyRedirects) as ex:
+        LOGGER.error(f"Error occurred: {ex}")
+        return None
+    return response.json()
+
+
+def wait_for_version_explorer_response(api_end_point, query_string):
+    version_explorer_sampler = TimeoutSampler(
+        wait_timeout=TIMEOUT_2MIN,
+        sleep=TIMEOUT_30SEC,
+        func=query_version_explorer,
+        api_end_point=api_end_point,
+        query_string=query_string,
+    )
+    for sample in version_explorer_sampler:
+        if sample:
+            return sample
+
+
+def stable_channel_released_to_prod(channels):
+    """Check if any channel entry is stable and released to prod."""
+    return any(
+        item.get("channel") == "stable" and item.get("released_to_prod")
+        for item in channels
+    )
+
+
+def get_upgrade_path(target_version, channel="stable"):
+    return wait_for_version_explorer_response(
+        api_end_point="GetUpgradePath",
+        query_string=f"targetVersion={target_version}&channel={channel}",
+    )
+
+
+def find_path_with_start_version(paths, start_version):
+    """Find an upgrade path entry matching start_version."""
+    for path in paths:
+        if str(path["startVersion"]).lstrip("v") == start_version:
+            return path
+    return None
+
+
+def get_stable_released_builds(minor_version):
+    """Return stable released builds for a minor version, sorted newest-first."""
+    builds = wait_for_version_explorer_response(
+        api_end_point="GetReleasedBuilds",
+        query_string=f"minor_version={minor_version}&stage=false",
+    )["builds"]
+    stable_builds = sorted(
+        [
+            build
+            for build in builds
+            if stable_channel_released_to_prod(channels=build["channels"])
+        ],
+        key=lambda build: Version(version=build["csv_version"]),
+        reverse=True,
+    )
+    assert stable_builds, f"No stable released builds for {minor_version}"
+    return stable_builds
+
+
+def convert_iib_to_brew_registry(iib_url):
+    """Convert any IIB URL to use brew.registry.redhat.io."""
+    iib_number = iib_url.split(":")[-1]
+    return f"{BREW_REGISTERY_SOURCE}/rh-osbs/iib:{iib_number}"
+
+
+def get_stable_channel_iib(build):
+    """Extract the released-to-prod stable channel IIB URL from a build, using brew registry."""
+    stable_entry = next(
+        (
+            item
+            for item in build["channels"]
+            if item.get("channel") == "stable" and item.get("released_to_prod")
+        ),
+        None,
+    )
+    if not stable_entry:
+        raise ValueError(f"No stable released channel entry in build: {build}")
+    return convert_iib_to_brew_registry(iib_url=stable_entry["iib"])
+
+
+def build_version_images(
+    versions, target_version, target_cnv_image_url, released_builds, channel="stable"
+):
+    """Build a {version: {"cnv_image_url": ..., "channel": ...}} dict for each version in the upgrade path.
+
+    Resolves IIB URLs from released_builds (GetReleasedBuilds API) for hop versions.
+    All IIB URLs are converted to brew.registry.redhat.io.
+    """
+    builds_by_version = {
+        build["csv_version"].lstrip("v"): build for build in released_builds
+    }
+    images = {}
+    for raw_version in versions:
+        version = raw_version.lstrip("v")
+        if version == target_version:
+            images[version] = {
+                "cnv_image_url": convert_iib_to_brew_registry(
+                    iib_url=target_cnv_image_url
+                ),
+                "channel": channel,
+            }
+        else:
+            build = builds_by_version.get(version)
+            assert build, (
+                f"No released build found for hop version {version}. "
+                f"Available released versions: {list(builds_by_version.keys())}"
+            )
+            images[version] = {
+                "cnv_image_url": get_stable_channel_iib(build=build),
+                "channel": channel,
+            }
+    return images
+
+
+def find_intermediate_cnv_versions(
+    current_version, target_version, target_channel="stable"
+):
+    """Find the intermediate CNV versions for an EUS-to-EUS upgrade.
+
+    Walks stable z-streams for the intermediate minor (current+1) from latest to oldest,
+    picks the first valid startVersion in the target's upgrade path, then resolves the
+    hop versions required to reach the intermediate version (independent of the exact
+    current z-stream, since running builds may not be individually listed).
+
+    Returns:
+        Tuple of (non_eus_images, target_step).
+    """
+    target_paths = get_upgrade_path(
+        target_version=target_version, channel=target_channel
+    )["path"]
+    assert (
+        target_paths
+    ), f"No upgrade paths for {target_version} on {target_channel} channel"
+
+    current = Version(version=current_version)
+    intermediate_minor = f"{current.major}.{current.minor + 1}"
+    stable_builds = get_stable_released_builds(minor_version=intermediate_minor)
+
+    for build in stable_builds:
+        intermediate_version = build["csv_version"].lstrip("v")
+        target_step = find_path_with_start_version(
+            paths=target_paths, start_version=intermediate_version
+        )
+        if not target_step:
+            continue
+
+        LOGGER.info(
+            f"Using {intermediate_version} as intermediate version for EUS upgrade to {target_version}"
+        )
+        intermediate_iib = get_stable_channel_iib(build=build)
+
+        # The required hop versions towards `intermediate_version` are the same regardless of
+        # the exact starting z-stream, so we don't look up `current_version` here; some running
+        # z-streams (e.g. custom/unlisted builds) may not have their own entry in the response.
+        intermediate_paths = get_upgrade_path(
+            target_version=intermediate_version, channel="stable"
+        )["path"]
+        assert (
+            intermediate_paths
+        ), f"No upgrade paths for {intermediate_version} on stable channel"
+        non_eus_images = build_version_images(
+            versions=intermediate_paths[0]["versions"],
+            target_version=intermediate_version,
+            target_cnv_image_url=intermediate_iib,
+            released_builds=stable_builds,
+        )
+
+        return non_eus_images, target_step
+
+    raise AssertionError(
+        f"No valid intermediate in {intermediate_minor} for upgrade to {target_version}"
+    )
+
+
+def build_eus_upgrade_path_dict(
+    current_cnv_version,
+    target_cnv_version,
+    target_channel="stable",
+    target_cnv_image_url=None,
+):
+    """Build the EUS-to-EUS upgrade path with IIB images for each phase."""
+    assert target_cnv_image_url, "target_cnv_image_url is required for EUS upgrade path"
+    non_eus_images, target_step = find_intermediate_cnv_versions(
+        current_version=current_cnv_version,
+        target_version=target_cnv_version,
+        target_channel=target_channel,
+    )
+    target_version_parsed = Version(version=target_cnv_version)
+    target_released_builds = get_stable_released_builds(
+        minor_version=f"{target_version_parsed.major}.{target_version_parsed.minor}"
+    )
+    eus_images = build_version_images(
+        versions=target_step["versions"],
+        target_version=target_cnv_version,
+        target_cnv_image_url=target_cnv_image_url,
+        released_builds=target_released_builds,
+        channel=target_channel,
+    )
+    upgrade_path = {"non-eus": non_eus_images, EUS: eus_images}
+    LOGGER.info(f"Upgrade path for EUS-to-EUS upgrade: {upgrade_path}")
+    return upgrade_path
+
+
+def extract_ocp_version_from_ocp_image(ocp_image_url):
+    """
+    Extract the OCP version from the OCP URL input.
+
+    Expected inputs / output examples:
+      quay.io/openshift-release-dev/ocp-release:4.10.9-x86_64 -> 4.10.9
+      quay.io/openshift-release-dev/ocp-release:4.10.0-rc.6-x86_64 -> 4.10.0-rc.6
+      registry.ci.openshift.org/ocp/release:4.11.0-0.nightly-2022-04-01-172551 -> 4.11.0-0.nightly-2022-04-01-172551
+      registry.ci.openshift.org/ocp/release:4.11.0-0.ci-2022-04-06-165430 -> 4.11.0-0.ci-2022-04-06-165430
+    """
+    ocp_version_match = re.search(r"release:(.*?)(?:-x86_64$|$)", ocp_image_url)
+    ocp_version = ocp_version_match.group(1) if ocp_version_match else None
+    assert (
+        ocp_version
+    ), f"Cannot extract OCP version. OCP image url: {ocp_image_url} is invalid"
+    LOGGER.info(f"OCP version {ocp_version} extracted from ocp image: {ocp_version}")
+    return ocp_version
+
+
+def run_ocp_upgrade_command(ocp_image_url):
+    LOGGER.info(f"Executing OCP upgrade command to image {ocp_image_url}")
+    rc, out, err = run_command(
+        command=[
+            "oc",
+            "adm",
+            "upgrade",
+            "--force=true",
+            "--allow-explicit-upgrade",
+            "--allow-upgrade-with-warnings",
+            "--to-image",
+            ocp_image_url,
+        ],
+        verify_stderr=False,
+    )
+    assert rc, f"OCP upgrade command failed. out: {out}. err: {err}"
+
+
+def perform_cnv_upgrade(
+    admin_client,
+    cnv_image_url,
+    cr_name,
+    hco_namespace,
+    cnv_target_version,
+    subscription=None,
+    subscription_source=None,
+    subscription_channel=None,
+):
+    hco_version = get_hco_version_name(cnv_target_version=cnv_target_version)
+
+    if subscription or subscription_source or subscription_channel:
+        assert (
+            subscription and subscription_source and subscription_channel
+        ), "subscription, subscription_source, and subscription_channel must all be provided together"
+        update_subscription_source(
+            subscription=subscription,
+            subscription_source=subscription_source,
+            subscription_channel=subscription_channel,
+        )
+
+    LOGGER.info("Updating image in CatalogSource")
+    update_image_in_catalog_source(
+        dyn_client=admin_client,
+        image=cnv_image_url,
+        catalog_source_name=HCO_CATALOG_SOURCE,
+        cr_name=cr_name,
+    )
+    LOGGER.info("Approving CNV InstallPlan")
+    approve_cnv_upgrade_install_plan(
+        dyn_client=admin_client,
+        hco_namespace=hco_namespace.name,
+        hco_target_version=hco_version,
+        is_production_source=False,
+    )
+    LOGGER.info("Waiting for target CSV")
+    target_csv = wait_for_target_csv(
+        admin_client=admin_client,
+        hco_target_version=hco_version,
+        hco_namespace=hco_namespace,
+    )
+    LOGGER.info("Waiting for CSV status to be SUCCEEDED")
+    target_csv.wait_for_status(
+        status=target_csv.Status.SUCCEEDED,
+        timeout=TIMEOUT_10MIN,
+        stop_status="fakestatus",
+    )
+    LOGGER.info(f"Wait for HCO version to be updated to {cnv_target_version}.")
+    wait_for_hco_version(
+        client=admin_client,
+        hco_ns_name=hco_namespace.name,
+        cnv_version=cnv_target_version,
+    )
+    LOGGER.info("Wait for HCO stable conditions after upgrade")
+    wait_for_hco_conditions(
+        admin_client=admin_client,
+        hco_namespace=hco_namespace,
+        wait_timeout=TIMEOUT_20MIN,
+    )
+
+
+def wait_for_target_csv(admin_client, hco_namespace, hco_target_version):
+    LOGGER.info(f"Wait for new CSV: {hco_target_version}")
+    csv_sampler = TimeoutSampler(
+        wait_timeout=TIMEOUT_10MIN,
+        sleep=TIMEOUT_5SEC,
+        func=get_csv_by_name,
+        admin_client=admin_client,
+        namespace=hco_namespace.name,
+        csv_name=hco_target_version,
+    )
+    try:
+        for csv in csv_sampler:
+            if csv:
+                return csv
+    except TimeoutExpiredError:
+        data_collector_dict = get_data_collector_dict()
+        collect_resources_yaml_instance(
+            resources_to_collect=[ClusterServiceVersion],
+            base_directory=data_collector_dict["data_collector_base_directory"],
+        )
+        raise
+
+
+def wait_for_hco_csv_creation(admin_client, hco_namespace, hco_target_version):
+    LOGGER.info(f"Wait for new CSV {hco_target_version} to be created")
+    csv_sampler = TimeoutSampler(
+        wait_timeout=TIMEOUT_10MIN,
+        sleep=TIMEOUT_5SEC,
+        func=get_csv_by_name,
+        admin_client=admin_client,
+        namespace=hco_namespace.name,
+        csv_name=hco_target_version,
+    )
+    try:
+        for csv in csv_sampler:
+            if csv:
+                return csv
+    except TimeoutExpiredError:
+        LOGGER.error(
+            f"timeout waiting for target cluster service version: {hco_target_version}"
+        )
+        if py_config.get("data_collector"):
+            data_collector_dict = get_data_collector_dict()
+            collect_resources_yaml_instance(
+                resources_to_collect=[ClusterServiceVersion],
+                base_directory=data_collector_dict["data_collector_base_directory"],
+            )
+        raise
+
+
+def wait_for_odf_update(target_version):
+    def _get_updated_odf_csv(_target_version):
+        csv_list = []
+        for csv in cluster_resource(ClusterServiceVersion).get(
+            namespace=NamespacesNames.OPENSHIFT_STORAGE
+        ):
+            if any(
+                csv_name in csv.name
+                for csv_name in [
+                    "mcg-operator",
+                    "ocs-operator",
+                    "odf-csi-addons-operator",
+                    "odf-operator",
+                ]
+            ):
+                csv_instance = csv.instance
+                phase = csv_instance.status.phase
+                current_version = csv_instance.spec.version
+                if (
+                    phase != csv.Status.SUCCEEDED
+                    or _target_version not in current_version
+                ):
+                    csv_list.append(
+                        f"{csv.name} with status: {phase}, version: {csv_instance.spec.version}"
+                    )
+        return csv_list
+
+    upgrade_sampler = TimeoutSampler(
+        wait_timeout=TIMEOUT_20MIN,
+        sleep=TIMEOUT_30SEC,
+        func=_get_updated_odf_csv,
+        _target_version=target_version,
+    )
+
+    for sample in upgrade_sampler:
+        if not sample:
+            return
+        LOGGER.info(f"Following odf csvs are not updated: {','.join(sample)}")

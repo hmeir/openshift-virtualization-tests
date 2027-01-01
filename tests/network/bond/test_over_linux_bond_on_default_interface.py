@@ -118,7 +118,6 @@ class TestBondConnectivityWithNodesDefaultInterface:
         # Check connectivity
         assert subprocess.check_output(["ping", "-c", "1", bond_ip])
 
-    @pytest.mark.gating
     @pytest.mark.polarion("CNV-3433")
     def test_vm_connectivity_over_linux_bond(
         self,

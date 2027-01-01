@@ -5,7 +5,6 @@ from kubernetes.client.rest import ApiException
 from ocp_resources.pod import Pod
 from ocp_resources.resource import ResourceEditor
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
-from ocp_utilities.infra import cluster_resource
 from openshift.dynamic.exceptions import NotFoundError, ResourceNotFoundError
 
 from utilities.constants import (
@@ -30,6 +29,7 @@ from utilities.constants import (
     WORKER_NODE_LABEL_KEY,
 )
 from utilities.hco import wait_for_hco_post_update_stable_state
+from utilities.infra import cluster_resource
 
 
 LOGGER = logging.getLogger(__name__)

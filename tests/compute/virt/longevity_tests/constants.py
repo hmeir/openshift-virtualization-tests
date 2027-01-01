@@ -1,18 +1,8 @@
-import os
-
-from ocp_resources.template import Template
-
-from tests.compute.contants import REGEDIT_PROC_NAME
 from tests.compute.utils import (
-    fetch_pid_from_windows_vm,
-    generate_attached_rhsm_secret_dict,
-    generate_rhsm_cloud_init_data,
-    start_and_fetch_processid_on_windows_vm,
-)
-from utilities.constants import AMD, INTEL, Images, StorageClassNames
-from utilities.virt import (
     fetch_pid_from_linux_vm,
+    fetch_pid_from_windows_vm,
     start_and_fetch_processid_on_linux_vm,
+    start_and_fetch_processid_on_windows_vm,
 )
 
 
@@ -27,153 +17,8 @@ PROC_PER_OS_DICT = {
         "create_proc": start_and_fetch_processid_on_linux_vm,
     },
     WINDOWS_OS_PREFIX: {
-        "proc_name": REGEDIT_PROC_NAME,
+        "proc_name": "notepad",
         "fetch_pid": fetch_pid_from_windows_vm,
         "create_proc": start_and_fetch_processid_on_windows_vm,
     },
 }
-
-
-LINUX_DV_PARAMS = [
-    {
-        "dv-ocs-lin": {
-            "image_path": os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL8_7_IMG),
-            "dv_size": Images.Rhel.DEFAULT_DV_SIZE,
-            "storage_class": StorageClassNames.CEPH_RBD,
-        }
-    },
-    {
-        "dv-nfs-lin": {
-            "image_path": os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL8_7_IMG),
-            "dv_size": Images.Rhel.DEFAULT_DV_SIZE,
-            "storage_class": StorageClassNames.NFS,
-        }
-    },
-]
-
-WINDOWS_DV_PARAMS = [
-    {
-        "dv-ocs-win": {
-            "image_path": os.path.join(Images.Windows.DIR, Images.Windows.WIN10_IMG),
-            "dv_size": Images.Windows.DEFAULT_DV_SIZE,
-            "storage_class": StorageClassNames.CEPH_RBD,
-        }
-    },
-    {
-        "dv-nfs-win": {
-            "image_path": os.path.join(Images.Windows.DIR, Images.Windows.WIN10_IMG),
-            "dv_size": Images.Windows.DEFAULT_DV_SIZE,
-            "storage_class": StorageClassNames.NFS,
-        }
-    },
-]
-
-WSL2_DV_PARAMS = [
-    {
-        "dv-win10-wsl2-win": {
-            "image_path": os.path.join(
-                Images.Windows.DIR, Images.Windows.WIN10_WSL2_IMG
-            ),
-            "dv_size": Images.Windows.WSL2_DV_SIZE,
-            "storage_class": StorageClassNames.CEPH_RBD,
-        }
-    },
-    {
-        "dv-win11-wsl2-win": {
-            "image_path": os.path.join(
-                Images.Windows.DIR, Images.Windows.WIN11_WSL2_IMG
-            ),
-            "dv_size": Images.Windows.DEFAULT_DV_SIZE,
-            "storage_class": StorageClassNames.CEPH_RBD,
-        }
-    },
-]
-
-LINUX_VM_PARAMS = [
-    {
-        "linux-multi-mig-ocsdisk-vm": {
-            "os_labels": {
-                "os": "rhel8.7",
-                "workload": Template.Workload.SERVER,
-                "flavor": Template.Flavor.TINY,
-            },
-            "datasource_name": "dv-ocs-lin",
-        }
-    },
-    {
-        "linux-multi-mig-nfsdisk-vm": {
-            "os_labels": {
-                "os": "rhel8.7",
-                "workload": Template.Workload.SERVER,
-                "flavor": Template.Flavor.TINY,
-            },
-            "datasource_name": "dv-nfs-lin",
-        }
-    },
-    {
-        "linux-multi-mig-secret-vm": {
-            "os_labels": {
-                "os": "rhel8.7",
-                "workload": Template.Workload.SERVER,
-                "flavor": Template.Flavor.TINY,
-            },
-            "datasource_name": "dv-ocs-lin",
-            "cloud_init_data": generate_rhsm_cloud_init_data(),
-            "attached_secret": generate_attached_rhsm_secret_dict(),
-        },
-    },
-]
-
-WINDOWS_VM_PARAMS = [
-    {
-        "windows-multi-mig-ocsdisk-vm": {
-            "os_labels": {
-                "os": "win10",
-                "workload": Template.Workload.DESKTOP,
-                "flavor": Template.Flavor.MEDIUM,
-            },
-            "datasource_name": "dv-ocs-win",
-        }
-    },
-    {
-        "windows-multi-mig-nfsdisk-vm": {
-            "os_labels": {
-                "os": "win10",
-                "workload": Template.Workload.DESKTOP,
-                "flavor": Template.Flavor.MEDIUM,
-            },
-            "datasource_name": "dv-nfs-win",
-        }
-    },
-]
-
-WSL2_VM_PARAMS = [
-    {
-        "windows-multi-mig-win10-wsl2-vm": {
-            "os_labels": {
-                "os": "win10",
-                "workload": Template.Workload.DESKTOP,
-                "flavor": Template.Flavor.MEDIUM,
-            },
-            "datasource_name": "dv-win10-wsl2-win",
-            "memory_requests": "12Gi",
-            "cpu_cores": 16,
-            "cpu_threads": 1,
-            "cpu_features": {INTEL: "vmx", AMD: "svm"},
-        }
-    },
-    {
-        "windows-multi-mig-win11-wsl2-vm": {
-            "os_labels": {
-                "os": "win11",
-                "workload": Template.Workload.DESKTOP,
-                "flavor": Template.Flavor.MEDIUM,
-            },
-            "datasource_name": "dv-win11-wsl2-win",
-            "memory_requests": "12Gi",
-            "cpu_cores": 16,
-            "cpu_threads": 1,
-            "cpu_features": {INTEL: "vmx", AMD: "svm"},
-        }
-    },
-]

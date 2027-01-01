@@ -8,23 +8,17 @@ from ocp_resources.deployment import Deployment
 from ocp_resources.kubevirt import KubeVirt
 from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.storage_class import StorageClass
-from ocp_utilities.infra import cluster_resource
 from openshift.dynamic.exceptions import ResourceNotFoundError
 from pytest_testconfig import py_config
 
-from tests.install_upgrade_operators.constants import (
-    RESOURCE_NAME_STR,
-    RESOURCE_NAMESPACE_STR,
-    RESOURCE_TYPE_STR,
-)
 from tests.install_upgrade_operators.utils import (
+    get_machine_config_pools_conditions,
     get_network_addon_config,
-    get_resource_by_name,
     get_resource_from_module_name,
 )
-from utilities.constants import HPP_POOL
+from utilities.constants import HOTFIX_STR, HPP_POOL
 from utilities.hco import ResourceEditorValidateHCOReconcile, get_hco_version
-from utilities.infra import get_deployment_by_name
+from utilities.infra import cluster_resource, get_deployment_by_name
 from utilities.operator import disable_default_sources_in_operatorhub
 from utilities.storage import get_hyperconverged_cdi
 from utilities.virt import get_hyperconverged_kubevirt
@@ -153,8 +147,8 @@ def hco_version_scope_class(admin_client, hco_namespace):
 
 
 @pytest.fixture()
-def disabled_default_sources_in_operatorhub(admin_client, installing_cnv):
-    if installing_cnv:
+def disabled_default_sources_in_operatorhub(admin_client, installing_cnv, cnv_source):
+    if installing_cnv or cnv_source in ["production", HOTFIX_STR]:
         yield
     else:
         with disable_default_sources_in_operatorhub(admin_client=admin_client):
@@ -167,8 +161,24 @@ def cnv_image_url(pytestconfig):
 
 
 @pytest.fixture()
-def machine_config_pools_conditions(machine_config_pools):
-    return {mcp.name: mcp.instance.status.conditions for mcp in machine_config_pools}
+def machine_config_pools_conditions_scope_function(machine_config_pools):
+    return get_machine_config_pools_conditions(
+        machine_config_pools=machine_config_pools
+    )
+
+
+@pytest.fixture(scope="module")
+def machine_config_pools_conditions_scope_module(machine_config_pools):
+    return get_machine_config_pools_conditions(
+        machine_config_pools=machine_config_pools
+    )
+
+
+@pytest.fixture(scope="module")
+def worker_machine_config_pools_conditions(worker_machine_config_pools):
+    return get_machine_config_pools_conditions(
+        machine_config_pools=worker_machine_config_pools
+    )
 
 
 @pytest.fixture()
@@ -197,22 +207,3 @@ def related_object_from_hco_status(
         f"Related object {related_object_name}, kind {kind_name} not found in "
         f"hco.status.relatedObjects: {hco_status_related_objects}"
     )
-
-
-@pytest.fixture()
-def updated_resource(
-    request,
-):
-    cr_kind = request.param.get(RESOURCE_TYPE_STR)
-    cr = get_resource_by_name(
-        resource_kind=cr_kind,
-        name=request.param.get(RESOURCE_NAME_STR),
-        namespace=request.param.get(RESOURCE_NAMESPACE_STR),
-    )
-    with ResourceEditorValidateHCOReconcile(
-        patches={cr: request.param["patch"]},
-        action="replace",
-        list_resource_reconcile=request.param.get("list_resource_reconcile", [cr_kind]),
-        wait_for_reconcile_post_update=True,
-    ):
-        yield cr

@@ -3,7 +3,6 @@ import logging
 from ocp_resources.resource import Resource
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 
-from tests.install_upgrade_operators.json_patch.constants import DISABLE_TLS, PATH_CDI
 from utilities.constants import TIMEOUT_5MIN, TIMEOUT_30SEC
 from utilities.hco import HCO_JSONPATCH_ANNOTATION_COMPONENT_DICT
 
@@ -18,12 +17,22 @@ def get_annotation_name_for_component(component_name):
     )
 
 
+def get_firing_alerts(prometheus, alert_name):
+    firing_alerts = []
+    all_alerts = prometheus.alerts["data"].get("alerts")
+    for alert in all_alerts:
+        if alert_name == alert["labels"]["alertname"] and alert["state"] == "firing":
+            firing_alerts.append(alert)
+    return firing_alerts
+
+
 def wait_for_alert(prometheus, alert_name, component_name):
     annotation_name = get_annotation_name_for_component(component_name=component_name)
     samples = TimeoutSampler(
         wait_timeout=TIMEOUT_5MIN,
         sleep=TIMEOUT_30SEC,
-        func=prometheus.get_firing_alerts,
+        func=get_firing_alerts,
+        prometheus=prometheus,
         alert_name=alert_name,
     )
     sample = None
@@ -43,7 +52,8 @@ def wait_for_firing_alert_clean_up(prometheus, alert_name):
     samples = TimeoutSampler(
         wait_timeout=TIMEOUT_5MIN,
         sleep=TIMEOUT_30SEC,
-        func=prometheus.get_firing_alerts,
+        func=get_firing_alerts,
+        prometheus=prometheus,
         alert_name=alert_name,
     )
     try:
@@ -93,20 +103,3 @@ def wait_for_metrics_value_update(
             f"Query string: {query_string} for component: {component_name}, previous value: {previous_value}."
         )
         raise
-
-
-def validate_kubevirt_json_patch(kubevirt_resource):
-    migration_current_value = kubevirt_resource.instance.spec.configuration.migrations
-    assert migration_current_value.get(DISABLE_TLS), (
-        f"Unable to json patch kubevirt to set {DISABLE_TLS}. "
-        f"Current Value: {migration_current_value}."
-    )
-
-
-def validate_cdi_json_patch(cdi_resource, before_value):
-    cdi_current_feature_gates = cdi_resource.instance.spec.config.get(
-        "featureGates", []
-    )
-    assert (
-        len(before_value) - len(cdi_current_feature_gates) == 1
-    ), f"Json patch to remove {PATH_CDI} from CDI was unsuccessful. Current value: {cdi_current_feature_gates}"

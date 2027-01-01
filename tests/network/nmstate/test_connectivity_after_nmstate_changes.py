@@ -4,7 +4,6 @@ from collections import OrderedDict
 import pytest
 from ocp_resources.resource import ResourceEditor
 from ocp_resources.utils import TimeoutSampler
-from ocp_utilities.infra import cluster_resource
 
 from tests.network.utils import (
     assert_nncp_successfully_configured,
@@ -17,7 +16,7 @@ from utilities.constants import (
     TIMEOUT_1MIN,
     TIMEOUT_5SEC,
 )
-from utilities.infra import get_pod_by_name_prefix, name_prefix
+from utilities.infra import cluster_resource, get_pod_by_name_prefix, name_prefix
 from utilities.network import (
     assert_ping_successful,
     compose_cloud_init_data_dict,
@@ -306,7 +305,6 @@ class TestConnectivityAfterNmstateChanged:
             ssh_vm=nmstate_linux_bridge_attached_running_vmb, src_ip=vma_src_ip
         )
 
-    @pytest.mark.gating
     @pytest.mark.polarion("CNV-5839")
     def test_connectivity_after_nncp_change(
         self,

@@ -14,7 +14,6 @@ import tempfile
 import time
 import zipfile
 from contextlib import contextmanager
-from subprocess import PIPE, CalledProcessError, Popen
 
 import netaddr
 import paramiko
@@ -34,7 +33,6 @@ from ocp_resources.namespace import Namespace
 from ocp_resources.node import Node
 from ocp_resources.package_manifest import PackageManifest
 from ocp_resources.pod import Pod
-from ocp_resources.pod_disruption_budget import PodDisruptionBudget
 from ocp_resources.project import Project, ProjectRequest
 from ocp_resources.resource import ResourceEditor, get_client
 from ocp_resources.secret import Secret
@@ -65,11 +63,8 @@ from utilities.constants import (
     SANITY_TESTS_FAILURE,
     TIMEOUT_1MIN,
     TIMEOUT_2MIN,
-    TIMEOUT_5MIN,
-    TIMEOUT_5SEC,
     TIMEOUT_6MIN,
     TIMEOUT_10MIN,
-    TIMEOUT_10SEC,
     NamespacesNames,
 )
 from utilities.data_collector import collect_cnv_information, get_data_collector_dict
@@ -81,7 +76,6 @@ JIRA_STATUS_CLOSED = ("on_qa", "verified", "release pending", "closed")
 NON_EXIST_URL = "https://noneexist.test"  # Use 'test' domain rfc6761
 EXCLUDED_FROM_URL_VALIDATION = ("", NON_EXIST_URL)
 INTERNAL_HTTP_SERVER_ADDRESS = "internal-http.cnv-tests-utilities"
-PROMETHEUS_K8S = "prometheus-k8s"
 
 LOGGER = logging.getLogger(__name__)
 
@@ -775,7 +769,7 @@ def get_csv_by_name(csv_name, admin_client, namespace):
     Raises:
         NotFoundError: when a given csv is not found in a given namespace
     """
-    csv = utilities.infra.cluster_resource(ClusterServiceVersion)(
+    csv = cluster_resource(ClusterServiceVersion)(
         client=admin_client, namespace=namespace, name=csv_name
     )
     if csv.exists:
@@ -793,6 +787,7 @@ def get_deployments(admin_client, namespace):
 
 
 def get_related_images_name_and_version(csv):
+    LOGGER.info(f"Get all related images names and versions from target CSV {csv.name}")
     related_images = {}
     for item in csv.instance.spec.relatedImages:
         # Example: 'registry.redhat.io/container-native-virtualization/node-maintenance-operator:v2.6.3-1'
@@ -810,8 +805,8 @@ def run_virtctl_command(command, virtctl_binary="virtctl", namespace=None, check
     Run virtctl command
 
     Args:
-        virtctl_binary (str): virtctl binary including full path to binary
         command (list): Command to run
+        virtctl_binary (str): virtctl binary including full path to binary
         namespace (str, default:None): Namespace to send to virtctl command
         check (bool, default:False): If check is True and the exit code was non-zero, it raises a
             CalledProcessError
@@ -1101,187 +1096,6 @@ def wait_for_node_status(node, status=True, wait_timeout=TIMEOUT_1MIN):
             return
 
 
-def utility_daemonset_for_custom_tests(
-    is_upstream_distribution,
-    generated_pulled_secret,
-    cnv_tests_utilities_service_account,
-    label,
-    node_selector_label=None,
-    delete_pod_resources_limit=False,
-):
-    """
-    Deploy modified utility daemonset into the kube-system namespace.
-
-    Args:
-        is_upstream_distribution (bool): fixture that indicates whether the distribution is upstream or not.
-        generated_pulled_secret (str): fixture that contains the generated pulled secret.
-        cnv_tests_utilities_service_account (ServiceAccount): fixture that contains the service account
-        for CNV tests utilities.
-        label (str): string that is used as a label for the daemonset.
-        node_selector_label (dict):  dictionary that contains the node selector for the daemonset. This is an optional
-        parameter and if not provided, no node selector will be set.
-        delete_pod_resources_limit (bool): boolean that indicates whether the pod resources
-        limit should be deleted or not.
-
-    Returns:
-        DaemonSet: DaemonSet object.
-    """
-    ds_yaml_file = get_daemonset_yaml_file_with_image_hash(
-        is_upstream_distribution=is_upstream_distribution,
-        generated_pulled_secret=generated_pulled_secret,
-        service_account=cnv_tests_utilities_service_account,
-    )
-
-    ds_yaml = yaml.safe_load(ds_yaml_file.read())
-    ds_yaml_spec = ds_yaml["spec"]
-    ds_yaml_metadata = ds_yaml["metadata"]
-
-    if node_selector_label:
-        ds_yaml_spec["template"]["spec"]["nodeSelector"] = node_selector_label
-    if delete_pod_resources_limit:
-        del ds_yaml["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]
-
-    ds_yaml_metadata["labels"]["cnv-test"] = label
-    ds_yaml_metadata["name"] = label
-
-    ds_yaml_spec["selector"]["matchLabels"]["cnv-test"] = label
-    ds_yaml_spec["template"]["metadata"]["labels"]["cnv-test"] = label
-    ds_yaml_spec["template"]["spec"]["containers"][0]["name"] = label
-
-    ds_yaml_file = io.StringIO(yaml.dump(ds_yaml))
-
-    with cluster_resource(DaemonSet)(yaml_file=ds_yaml_file) as ds:
-        ds.wait_until_deployed()
-        yield ds
-
-
-def wait_for_firing_alert_clean_up(prometheus, alert_name):
-    samples = TimeoutSampler(
-        wait_timeout=TIMEOUT_5MIN,
-        sleep=TIMEOUT_5SEC,
-        func=prometheus.get_firing_alerts,
-        alert_name=alert_name,
-    )
-    try:
-        for sample in samples:
-            if not sample:
-                return
-    except TimeoutExpiredError:
-        LOGGER.error(
-            f"Alert: {alert_name} did not get clear in {TIMEOUT_5MIN} seconds."
-        )
-        raise
-
-
-def has_kubevirt_owner(resource):
-    return any(
-        [
-            owner_reference.apiVersion.startswith(f"{resource.ApiGroup.KUBEVIRT_IO}/")
-            for owner_reference in resource.instance.metadata.get("ownerReferences", [])
-        ]
-    )
-
-
-def get_pod_disruption_budget(admin_client, namespace_name):
-    return list(
-        PodDisruptionBudget.get(
-            dyn_client=admin_client,
-            namespace=namespace_name,
-        )
-    )
-
-
-def check_pod_disruption_budget_for_completed_migrations(
-    admin_client, namespace, timeout=TIMEOUT_5MIN
-):
-    samples = TimeoutSampler(
-        wait_timeout=timeout,
-        sleep=TIMEOUT_10SEC,
-        func=utilities.infra.get_pod_disruption_budget,
-        admin_client=admin_client,
-        namespace_name=namespace,
-    )
-    pod_disruption_budget_desired_states = None
-    try:
-        for sample in samples:
-            pod_disruption_budget_desired_states = {
-                pdb.name: pdb.instance.spec.minAvailable
-                for pdb in sample
-                if utilities.infra.has_kubevirt_owner(resource=pdb)
-                and pdb.instance.spec.minAvailable > 1
-            }
-            # Return if there are no more required migrations
-            if not pod_disruption_budget_desired_states:
-                return
-    except TimeoutExpiredError:
-        LOGGER.error(
-            f"Some migrations are still created: {pod_disruption_budget_desired_states}"
-        )
-        raise
-
-
-def wait_for_alert(prometheus, alert):
-    sampler = TimeoutSampler(
-        wait_timeout=TIMEOUT_10MIN,
-        sleep=TIMEOUT_5SEC,
-        func=prometheus.get_all_alerts_by_alert_name,
-        alert_name=alert,
-    )
-    sample = None
-    try:
-        for sample in sampler:
-            if sample:
-                return
-    except TimeoutExpiredError:
-        LOGGER.error(f"Failed to get successful alert {alert}. Current data: {sample}")
-        raise
-
-
-def login_to_account(api_address, user, password=None):
-    """
-    Helper function for login. Raise exception if login failed
-    """
-    stop_errors = [
-        "connect: no route to host",
-        "x509: certificate signed by unknown authority",
-    ]
-    login_command = f"oc login {api_address} -u {user}"
-    if password:
-        login_command += f" -p {password}"
-
-    samples = TimeoutSampler(
-        wait_timeout=60,
-        sleep=3,
-        exceptions_dict={CalledProcessError: []},
-        func=Popen,
-        args=login_command,
-        shell=True,
-        stdout=PIPE,
-        stderr=PIPE,
-    )
-    login_result = None
-    try:
-        LOGGER.info(
-            f"Trying to login to {user} user shell. Login command: {login_command}"
-        )
-        for sample in samples:
-            login_result = sample.communicate()
-            if sample.returncode == 0:
-                LOGGER.info(f"Login to {user} user shell - success")
-                return True
-
-            if [err for err in stop_errors if err in login_result[1].decode("utf-8")]:
-                break
-
-    except TimeoutExpiredError:
-        if login_result:
-            LOGGER.warning(
-                f"Login to unprivileged user - failed due to the following error: "
-                f"{login_result[0].decode('utf-8')} {login_result[1].decode('utf-8')}"
-            )
-        return False
-
-
 def get_deployment_by_name(namespace_name, deployment_name):
     """
     Gets a deployment object by name
@@ -1302,15 +1116,6 @@ def get_deployment_by_name(namespace_name, deployment_name):
     raise ResourceNotFoundError(
         f"Deployment: {deployment_name} is not found in namespace: {namespace_name}"
     )
-
-
-def get_prometheus_k8s_token(duration="1800s"):
-    token_command = f"oc create token {PROMETHEUS_K8S} -n {NamespacesNames.OPENSHIFT_MONITORING} --duration={duration}"
-    command_success, out, err = run_command(
-        command=shlex.split(token_command), verify_stderr=False
-    )
-    assert command_success, f"Command {token_command} failed to execute"
-    return out
 
 
 def get_artifactory_header():

@@ -7,9 +7,9 @@ from ocp_resources.utils import TimeoutSampler
 from ocp_resources.virtual_machine_instance_migration import (
     VirtualMachineInstanceMigration,
 )
-from ocp_utilities.infra import cluster_resource
 
 from utilities.constants import TIMEOUT_12MIN
+from utilities.infra import cluster_resource
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 
@@ -43,7 +43,6 @@ def test_report_masquerade_ip(report_masquerade_ip_vmi):
     assert_ip_mismatch(vm=report_masquerade_ip_vmi)
 
 
-@pytest.mark.gating
 @pytest.mark.polarion("CNV-4153")
 def test_report_masquerade_ip_after_migration(report_masquerade_ip_vmi):
     src_node = report_masquerade_ip_vmi.instance.status.nodeName

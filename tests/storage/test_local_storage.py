@@ -8,7 +8,8 @@ import pytest
 from ocp_resources.persistent_volume import PersistentVolume
 from ocp_resources.storage_class import StorageClass
 from ocp_resources.storage_profile import StorageProfile
-from ocp_utilities.infra import cluster_resource
+
+from utilities.infra import cluster_resource
 
 
 PV_LABEL_PREFIX = "storage.openshift.com/local-volume-owner-name"

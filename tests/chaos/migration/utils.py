@@ -10,10 +10,10 @@ from utilities.virt import taint_node_no_schedule
 LOGGER = logging.getLogger(__name__)
 
 
-def verify_vmi_was_migrated(initial_node, vm, timeout=TIMEOUT_5MIN):
+def verify_vmi_was_migrated(initial_node, vm):
     try:
         for sample in TimeoutSampler(
-            wait_timeout=timeout,
+            wait_timeout=TIMEOUT_5MIN,
             sleep=TIMEOUT_5SEC,
             func=lambda: vm.vmi.node.name != initial_node.name
             and vm.vmi.status == VirtualMachineInstance.Status.RUNNING,
@@ -29,21 +29,6 @@ def verify_vmi_was_migrated(initial_node, vm, timeout=TIMEOUT_5MIN):
             f"The VMI on {initial_node.name} has not been migrated to a different node."
         )
         raise
-
-
-def assert_migration_result_and_cleanup(
-    initial_node,
-    vm,
-    chaos_worker_background_process,
-):
-    verify_vmi_was_migrated(
-        vm=vm,
-        initial_node=initial_node,
-    )
-    chaos_worker_background_process.join()
-    assert (
-        chaos_worker_background_process.exitcode == 0
-    ), "Background process execution failed"
 
 
 def taint_node_for_migration(initial_node):

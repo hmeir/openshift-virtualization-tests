@@ -10,12 +10,12 @@ import pytest
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.route import Route
-from ocp_utilities.infra import cluster_resource
 from openshift.dynamic.exceptions import NotFoundError
 from pytest_testconfig import config as py_config
 
 import tests.storage.utils as storage_utils
 from utilities.constants import CDI_UPLOADPROXY, OS_FLAVOR_CIRROS, TIMEOUT_1MIN, Images
+from utilities.infra import cluster_resource
 from utilities.storage import (
     ErrorMsg,
     check_upload_virtctl_result,
@@ -194,6 +194,7 @@ def test_virtctl_image_upload_dv(
     indirect=True,
 )
 def test_virtctl_image_upload_with_exist_dv_image(
+    disabled_cdi_garbage_collector,
     data_volume_multi_storage_scope_function,
     download_image,
     namespace,
@@ -213,15 +214,12 @@ def test_virtctl_image_upload_with_exist_dv_image(
         check_upload_virtctl_result(
             result=res,
             expected_success=False,
-            expected_output=ErrorMsg.ASSUMING_PVC_SUCCESSFULLY_POPULATED.format(
-                pvc_namespace=namespace.name,
-                pvc_name=data_volume_multi_storage_scope_function.name,
-            ),
+            expected_output=f"PVC {data_volume_multi_storage_scope_function.name} already successfully "
+            "imported/cloned/updated",
         )
 
 
 @pytest.mark.sno
-@pytest.mark.gating
 @pytest.mark.polarion("CNV-3728")
 def test_virtctl_image_upload_pvc(
     download_image, namespace, storage_class_matrix__module__
@@ -339,6 +337,7 @@ def test_virtctl_image_upload_with_exist_pvc(
 
 @pytest.mark.polarion("CNV-3729")
 def test_virtctl_image_upload_with_exist_pvc_image(
+    disabled_cdi_garbage_collector,
     download_image,
     namespace,
     storage_class_matrix__module__,
@@ -369,9 +368,7 @@ def test_virtctl_image_upload_with_exist_pvc_image(
             check_upload_virtctl_result(
                 result=res_new,
                 expected_success=False,
-                expected_output=ErrorMsg.ASSUMING_PVC_SUCCESSFULLY_POPULATED.format(
-                    pvc_namespace=namespace.name, pvc_name=pvc_name
-                ),
+                expected_output=f"PVC {pvc_name} already successfully imported/cloned/updated",
             )
 
 

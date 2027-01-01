@@ -1,114 +1,9 @@
-from datetime import datetime, timezone
-
 import pytest
-from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
-from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
-from ocp_resources.virtual_machine import VirtualMachine
+from ocp_resources.utils import TimeoutSampler
 from ocp_resources.virtual_machine_instance import VirtualMachineInstance
-from ocp_resources.virtual_machine_instance_migration import (
-    VirtualMachineInstanceMigration,
-)
 from ocp_utilities.infra import cluster_resource
 
-from utilities.constants import (
-    MIGRATION_POLICY_VM_LABEL,
-    TIMEOUT_2MIN,
-    TIMEOUT_3MIN,
-    TIMEOUT_30SEC,
-)
 from utilities.virt import LOGGER, VirtualMachineForTests, fedora_vm_body, running_vm
-
-
-pytestmark = pytest.mark.gating
-
-
-def get_vm_metric_value(prometheus, metric, vm):
-    query = f"{metric}{{name='{vm.name}'}}"
-    metric_results = prometheus.query(query=query)["data"]["result"]
-    return int(metric_results[0]["value"][1]) if metric_results else 0
-
-
-def get_last_transition_time(vm):
-    for condition in vm.instance.get("status", {}).get("conditions"):
-        if condition.get("type") == vm.Condition.READY:
-            last_transition_time = condition.get("lastTransitionTime")
-            return int(
-                (
-                    datetime.strptime(
-                        last_transition_time, "%Y-%m-%dT%H:%M:%SZ"
-                    ).replace(tzinfo=timezone.utc)
-                ).timestamp()
-            )
-
-
-def check_vm_last_transition_metric_value(prometheus, metric, vm):
-    samples = TimeoutSampler(
-        wait_timeout=TIMEOUT_2MIN,
-        sleep=TIMEOUT_30SEC,
-        func=get_vm_metric_value,
-        prometheus=prometheus,
-        metric=metric,
-        vm=vm,
-    )
-    sample, last_transition_time = None, None
-    try:
-        for sample in samples:
-            if sample:
-                last_transition_time = get_last_transition_time(vm=vm)
-                if sample == last_transition_time:
-                    break
-    except TimeoutExpiredError:
-        LOGGER.error(
-            f"Metric value: {sample} does not match vm's last transition timestamp: {last_transition_time}"
-        )
-        raise
-
-
-@pytest.fixture()
-def stopped_vm_metric_1(vm_metric_1):
-    vm_metric_1.stop(wait=True)
-
-
-@pytest.fixture()
-def vm_in_error_state(namespace, masters):
-    vm_name = "vm-in-error-state"
-    with cluster_resource(VirtualMachineForTests)(
-        name=vm_name,
-        namespace=namespace.name,
-        body=fedora_vm_body(name=vm_name),
-        node_selector="non-existent-node",
-    ) as vm:
-        vm.start()
-        vm.wait_for_specific_status(status=VirtualMachine.Status.ERROR_UNSCHEDULABLE)
-        yield vm
-
-
-@pytest.fixture()
-def pvc_for_vm_in_starting_state(namespace):
-    with cluster_resource(PersistentVolumeClaim)(
-        name="vm-in-starting-state-pvc",
-        namespace=namespace.name,
-        accessmodes=PersistentVolumeClaim.AccessMode.RWX,
-        size="1Gi",
-        pvlabel="non-existent-pv",
-    ) as pvc:
-        yield pvc
-
-
-@pytest.fixture()
-def vm_in_starting_state(namespace, pvc_for_vm_in_starting_state):
-    vm_name = "vm-in-starting-state"
-    with cluster_resource(VirtualMachineForTests)(
-        name=vm_name,
-        namespace=namespace.name,
-        body=fedora_vm_body(name=vm_name),
-        pvc=pvc_for_vm_in_starting_state,
-    ) as vm:
-        vm.start()
-        vm.wait_for_specific_status(
-            status=VirtualMachine.Status.WAITING_FOR_VOLUME_BINDING
-        )
-        yield vm
 
 
 @pytest.fixture(scope="class")
@@ -119,21 +14,9 @@ def vm_metric_1(namespace, unprivileged_client):
         namespace=namespace.name,
         body=fedora_vm_body(name=vm_name),
         client=unprivileged_client,
-        additional_labels=MIGRATION_POLICY_VM_LABEL,
     ) as vm:
         running_vm(vm=vm, wait_for_interfaces=False, check_ssh_connectivity=False)
         yield vm
-
-
-@pytest.fixture()
-def vm_metric_1_vmim(vm_metric_1):
-    with cluster_resource(VirtualMachineInstanceMigration)(
-        name="vm-metric-1-vmim",
-        namespace=vm_metric_1.namespace,
-        vmi=vm_metric_1.vmi,
-    ) as vmim:
-        vmim.wait_for_status(status=vmim.Status.RUNNING, timeout=TIMEOUT_3MIN)
-        yield
 
 
 @pytest.fixture(scope="class")
@@ -196,49 +79,3 @@ class TestVMICountMetric:
     ):
         vm_metric_2.stop(wait=True)
         assert check_vmi_count_metric(number_of_running_vmis + 1, prometheus)
-
-
-class TestVMStatusLastTransitionMetrics:
-    @pytest.mark.polarion("CNV-9661")
-    def test_vm_running_status_metrics(self, prometheus, vm_metric_1):
-        check_vm_last_transition_metric_value(
-            prometheus=prometheus,
-            metric="kubevirt_vm_running_status_last_transition_timestamp_seconds",
-            vm=vm_metric_1,
-        )
-
-    @pytest.mark.polarion("CNV-9662")
-    def test_vm_error_status_metrics(self, prometheus, vm_in_error_state):
-        check_vm_last_transition_metric_value(
-            prometheus=prometheus,
-            metric="kubevirt_vm_error_status_last_transition_timestamp_seconds",
-            vm=vm_in_error_state,
-        )
-
-    @pytest.mark.polarion("CNV-9665")
-    def test_vm_migrating_status_metrics(
-        self, prometheus, vm_metric_1, migration_policy_with_bandwidth, vm_metric_1_vmim
-    ):
-        check_vm_last_transition_metric_value(
-            prometheus=prometheus,
-            metric="kubevirt_vm_migrating_status_last_transition_timestamp_seconds",
-            vm=vm_metric_1,
-        )
-
-    @pytest.mark.polarion("CNV-9664")
-    def test_vm_non_running_status_metrics(
-        self, prometheus, vm_metric_1, stopped_vm_metric_1
-    ):
-        check_vm_last_transition_metric_value(
-            prometheus=prometheus,
-            metric="kubevirt_vm_non_running_status_last_transition_timestamp_seconds",
-            vm=vm_metric_1,
-        )
-
-    @pytest.mark.polarion("CNV-9751")
-    def test_vm_starting_status_metrics(self, prometheus, vm_in_starting_state):
-        check_vm_last_transition_metric_value(
-            prometheus=prometheus,
-            metric="kubevirt_vm_starting_status_last_transition_timestamp_seconds",
-            vm=vm_in_starting_state,
-        )

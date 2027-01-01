@@ -12,11 +12,11 @@ from ocp_resources.datavolume import DataVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_resources.virtual_machine import VirtualMachine
-from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 
 from tests.os_params import WINDOWS_LATEST, WINDOWS_LATEST_LABELS
 from utilities.constants import TIMEOUT_2MIN, Images
+from utilities.infra import cluster_resource
 from utilities.storage import PodWithPVC, virtctl_memory_dump
 from utilities.virt import running_vm, vm_instance_from_template
 

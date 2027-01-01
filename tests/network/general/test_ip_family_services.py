@@ -19,21 +19,14 @@ SERVICE_IP_FAMILY_POLICY_PREFER_DUAL_STACK = "PreferDualStack"
 SERVICE_IP_FAMILY_POLICY_REQUIRE_DUAL_STACK = "RequireDualStack"
 
 
-def basic_expose_command(
-    resource_name,
-    svc_name,
-    resource_type_name="vm",
-    port=27017,
-    target_port=SSH_PORT_22,
-    service_type="NodePort",
-):
+def basic_expose_command(vm, svc_name):
     return [
         "expose",
-        resource_type_name,
-        resource_name,
-        f"--port={port}",
-        f"--target-port={target_port}",
-        f"--type={service_type}",
+        "vm",
+        vm,
+        "--port=27017",
+        f"--target-port={SSH_PORT_22}",
+        "--type=NodePort",
         f"--name={svc_name}",
     ]
 
@@ -119,7 +112,7 @@ def virtctl_expose_service(
 
     svc_name = f"ssh-{ip_family_policy.lower()}-svc"
     expose_command = basic_expose_command(
-        resource_name=running_vm_for_exposure.name, svc_name=svc_name
+        vm=running_vm_for_exposure.name, svc_name=svc_name
     )
     expose_command += [f"--ip-family-policy={ip_family_policy}"]
     res, output, err = run_virtctl_command(

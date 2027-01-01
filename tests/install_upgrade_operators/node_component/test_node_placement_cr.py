@@ -2,7 +2,6 @@ import logging
 
 import pytest
 
-from tests.install_upgrade_operators.constants import TEMPLATE_VALIDATOR
 from tests.install_upgrade_operators.node_component.utils import (
     CNV_INFRA_PODS_COMPONENTS,
     CNV_WORKLOADS_PODS_COMPONENTS,
@@ -12,7 +11,7 @@ from tests.install_upgrade_operators.node_component.utils import (
 )
 
 
-pytestmark = [pytest.mark.post_upgrade, pytest.mark.gating]
+pytestmark = pytest.mark.post_upgrade
 
 LOGGER = logging.getLogger(__name__)
 
@@ -75,7 +74,7 @@ class TestCreateHCOWithNodePlacement:
         """
 
         assert (
-            ssp_cr_spec[TEMPLATE_VALIDATOR]["placement"]
+            ssp_cr_spec["templateValidator"]["placement"]
             == NODE_PLACEMENT_INFRA["nodePlacement"]
         )
 

@@ -3,10 +3,10 @@ from ocp_resources.kubevirt import KubeVirt
 from ocp_resources.resource import ResourceEditor
 from ocp_resources.utils import TimeoutSampler
 from ocp_resources.virtual_machine import VirtualMachine
-from ocp_utilities.infra import cluster_resource
 from openshift.dynamic.exceptions import BadRequestError
 
 from utilities.constants import TIMEOUT_3MIN, TIMEOUT_4MIN
+from utilities.infra import cluster_resource
 from utilities.virt import VirtualMachineForTests, fedora_vm_body
 
 

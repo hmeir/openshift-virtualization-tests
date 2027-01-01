@@ -1,3 +1,4 @@
+import json
 import logging
 
 import pytest
@@ -8,11 +9,7 @@ from pytest_testconfig import py_config
 
 from tests.os_params import FEDORA_LATEST, FEDORA_LATEST_OS
 from utilities.constants import NamespacesNames
-from utilities.virt import (
-    VirtualMachineForTestsFromTemplate,
-    add_validation_rule_to_annotation,
-    running_vm,
-)
+from utilities.virt import VirtualMachineForTestsFromTemplate, running_vm
 
 
 LOGGER = logging.getLogger(__name__)
@@ -61,10 +58,12 @@ class CustomTemplate(Template):
 
     def get_template_dict_with_added_vm_validation_rule(self, template_dict):
         modified_template_dict = template_dict.copy()
+        kubevirt_validation = f"{self.ApiGroup.VM_KUBEVIRT_IO}/validations"
         vm_annotation = modified_template_dict["objects"][0]["metadata"]["annotations"]
-        add_validation_rule_to_annotation(
-            vm_annotation=vm_annotation, vm_validation_rule=self.vm_validation_rule
-        )
+        validation_list_string = vm_annotation[kubevirt_validation]
+        validation_list = json.loads(validation_list_string)
+        validation_list.append(self.vm_validation_rule)
+        vm_annotation[kubevirt_validation] = json.dumps(validation_list)
         return modified_template_dict
 
     @staticmethod

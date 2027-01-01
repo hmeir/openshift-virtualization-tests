@@ -64,12 +64,6 @@ def deteled_hostpath_provisioner_cr(
         )
         recreated_hpp_cr.yaml_file = yaml_object
         recreated_hpp_cr.deploy()
-        verify_hpp_cr_installed_successfully(
-            hco_namespace=hco_namespace,
-            schedulable_nodes=schedulable_nodes,
-            client=admin_client,
-            hpp_custom_resource=recreated_hpp_cr,
-        )
     else:
         yield
 
@@ -224,14 +218,8 @@ def test_install_and_delete_hpp_csi_cr_basic(
     [
         pytest.param(
             "hpp-cr-pvc_template_ocs_fs.yaml",
-            [
-                HppCsiStorageClass.Name.HOSTPATH_CSI_BASIC,
-                HppCsiStorageClass.Name.HOSTPATH_CSI_PVC_TEMPLATE_OCS_FS,
-            ],
-            [
-                HppCsiStorageClass.Name.HOSTPATH_CSI_BASIC,
-                HppCsiStorageClass.Name.HOSTPATH_CSI_PVC_TEMPLATE_OCS_FS,
-            ],
+            [HppCsiStorageClass.Name.HOSTPATH_CSI_PVC_TEMPLATE_OCS_FS],
+            [HppCsiStorageClass.Name.HOSTPATH_CSI_PVC_TEMPLATE_OCS_FS],
             {
                 "dv_name": "dv-cnv-7967-pvc-ocs-fs",
                 "storage_class": HppCsiStorageClass.Name.HOSTPATH_CSI_PVC_TEMPLATE_OCS_FS,
@@ -240,14 +228,8 @@ def test_install_and_delete_hpp_csi_cr_basic(
         ),
         pytest.param(
             "hpp-cr-pvc_template_ocs_block.yaml",
-            [
-                HppCsiStorageClass.Name.HOSTPATH_CSI_BASIC,
-                HppCsiStorageClass.Name.HOSTPATH_CSI_PVC_TEMPLATE_OCS_BLOCK,
-            ],
-            [
-                HppCsiStorageClass.Name.HOSTPATH_CSI_BASIC,
-                HppCsiStorageClass.Name.HOSTPATH_CSI_PVC_TEMPLATE_OCS_BLOCK,
-            ],
+            [HppCsiStorageClass.Name.HOSTPATH_CSI_PVC_TEMPLATE_OCS_BLOCK],
+            [HppCsiStorageClass.Name.HOSTPATH_CSI_PVC_TEMPLATE_OCS_BLOCK],
             {
                 "dv_name": "dv-cnv-8899-pvc-ocs-block",
                 "storage_class": HppCsiStorageClass.Name.HOSTPATH_CSI_PVC_TEMPLATE_OCS_BLOCK,

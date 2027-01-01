@@ -61,7 +61,6 @@ def vm_with_ssh_secret(
         yield vm
 
 
-@pytest.mark.gating
 @pytest.mark.parametrize(
     "data_volume_scope_class",
     [

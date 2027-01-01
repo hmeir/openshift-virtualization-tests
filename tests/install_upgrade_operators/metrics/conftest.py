@@ -4,12 +4,9 @@ import pytest
 from ocp_resources.pod import Pod
 from ocp_resources.resource import ResourceEditor
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
-from ocp_resources.virtual_machine import VirtualMachine
-from ocp_utilities.infra import cluster_resource
 
 from tests.install_upgrade_operators.metrics.utils import (
     SINGLE_VM,
-    ZERO_CPU_CORES,
     enable_swap_fedora_vm,
     get_mutation_component_value_from_prometheus,
     get_not_running_prometheus_pods,
@@ -20,18 +17,12 @@ from tests.install_upgrade_operators.metrics.utils import (
     pause_unpause_dommemstat,
     run_node_command,
     run_vm_commands,
-    wait_for_metric_vmi_request_cpu_cores_output,
 )
 from tests.install_upgrade_operators.utils import create_vms, wait_for_cr_labels_change
 from utilities.constants import TIMEOUT_2MIN, TIMEOUT_10MIN
 from utilities.hco import wait_for_hco_conditions
-from utilities.infra import create_ns, unique_name
-from utilities.virt import (
-    VirtualMachineForTests,
-    fedora_vm_body,
-    running_vm,
-    vm_instance_from_template,
-)
+from utilities.infra import cluster_resource, create_ns, unique_name
+from utilities.virt import Prometheus, running_vm, vm_instance_from_template
 
 
 LOGGER = logging.getLogger(__name__)
@@ -72,6 +63,7 @@ def wait_for_component_value_to_be_expected(prometheus, component_name, expected
 def updated_resource_with_invalid_label(
     request, admin_client, hco_namespace, hco_status_related_objects
 ):
+
     resource_name = request.param["name"]
     resource = get_resource_object(
         related_objects=hco_status_related_objects,
@@ -172,59 +164,6 @@ def unique_namespace(unprivileged_client):
     """
     namespace_name = unique_name(name="key-metrics")
     yield from create_ns(unprivileged_client=unprivileged_client, name=namespace_name)
-
-
-@pytest.fixture()
-def stopped_metrics_vm(running_metric_vm):
-    running_metric_vm.stop(wait=True)
-    yield
-
-
-@pytest.fixture()
-def starting_metrics_vm(running_metric_vm):
-    running_metric_vm.start(wait=True)
-    yield
-
-
-@pytest.fixture()
-def paused_metrics_vm(running_metric_vm):
-    running_metric_vm.vmi.pause(wait=True)
-    yield
-
-
-@pytest.fixture(scope="module")
-def initial_metric_cpu_value_zero(prometheus):
-    wait_for_metric_vmi_request_cpu_cores_output(
-        prometheus=prometheus, expected_cpu=ZERO_CPU_CORES
-    )
-
-
-@pytest.fixture(scope="class")
-def error_state_vm(unique_namespace, unprivileged_client):
-    vm_name = "vm-in-error-state"
-    with cluster_resource(VirtualMachineForTests)(
-        name=vm_name,
-        namespace=unique_namespace.name,
-        body=fedora_vm_body(name=vm_name),
-        client=unprivileged_client,
-        node_selector="non-existent-node",
-    ) as vm:
-        vm.start()
-        vm.wait_for_specific_status(status=VirtualMachine.Status.ERROR_UNSCHEDULABLE)
-        yield
-
-
-@pytest.fixture(scope="class")
-def running_metric_vm(unique_namespace, unprivileged_client):
-    name = "running-metrics-vm"
-    with cluster_resource(VirtualMachineForTests)(
-        name=name,
-        namespace=unique_namespace.name,
-        body=fedora_vm_body(name=name),
-        client=unprivileged_client,
-    ) as vm:
-        running_vm(vm=vm)
-        yield vm
 
 
 @pytest.fixture(scope="module")
@@ -338,8 +277,13 @@ def vmi_phase_count_before(request, prometheus):
     )
 
 
+@pytest.fixture(scope="module")
+def prometheus_module():
+    return Prometheus()
+
+
 @pytest.fixture(scope="module", autouse=True)
-def metrics_sanity(admin_client):
+def metrics_sanity(admin_client, prometheus_module):
     """
     Perform verification in order to ensure that the cluster is ready for metrics-related tests
     """

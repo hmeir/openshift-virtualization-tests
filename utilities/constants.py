@@ -32,15 +32,16 @@ class Images:
         DEFAULT_MEMORY_SIZE = "64M"
 
     class Rhel:
+        RHEL6_IMG = "rhel-610.qcow2"
         RHEL7_8_IMG = "rhel-78.qcow2"
         RHEL7_9_IMG = "rhel-79.qcow2"
         RHEL8_0_IMG = "rhel-8.qcow2"
         RHEL8_2_IMG = "rhel-82.qcow2"
         RHEL8_2_EFI_IMG = "rhel-82-efi.qcow2"
+        RHEL8_6_IMG = "rhel-86.qcow2"
         RHEL8_7_IMG = "rhel-87.qcow2"
-        RHEL8_8_IMG = "rhel-88.qcow2"
+        RHEL9_0_IMG = "rhel-90.qcow2"
         RHEL9_1_IMG = "rhel-91.qcow2"
-        RHEL9_2_IMG = "rhel-92.qcow2"
         RHEL8_REGISTRY_GUEST_IMG = "registry.redhat.io/rhel8/rhel-guest-image"
         RHEL9_REGISTRY_GUEST_IMG = "registry.redhat.io/rhel9/rhel-guest-image"
         DIR = f"{BASE_IMAGES_DIR}/rhel-images"
@@ -55,7 +56,6 @@ class Images:
         WIN16_IMG = "win_16.qcow2"
         WIN19_IMG = "win_19.qcow2"
         WIN11_IMG = "win_11.qcow2"
-        WIN11_WSL2_IMG = "win_11_wsl2.qcow2"
         WIN19_RAW = "win19.raw"
         WIN2022_IMG = "win_2022.qcow2"
         DIR = f"{BASE_IMAGES_DIR}/windows-images"
@@ -68,6 +68,7 @@ class Images:
 
     class Fedora:
         FEDORA37_IMG = "Fedora-Cloud-Base-37-1.7.x86_64.qcow2"
+        FEDORA_CONTAINER_IMAGE = "quay.io/openshift-cnv/qe-cnv-tests-fedora:37"
         DISK_DEMO = "fedora-cloud-registry-disk-demo"
         DIR = f"{BASE_IMAGES_DIR}/fedora-images"
         DEFAULT_DV_SIZE = "10Gi"
@@ -199,7 +200,7 @@ MANAGED_BY_LABEL_VALUE_OLM = "olm"
 HPP_POOL = "hpp-pool"
 HCO_CATALOG_SOURCE = "hco-catalogsource"
 TEKTON_TASK_OPERATOR = "tekton-tasks-operator"
-KUBEVIRT_CONSOLE_PLUGIN = "kubevirt-console-plugin"
+KUBEVIRT_PLUGIN = "kubevirt-plugin"
 CNAO_OPERATOR = "cnao-operator"
 HYPERCONVERGED_CLUSTER = "hyperconverged-cluster"
 
@@ -312,15 +313,13 @@ HCO_SUBSCRIPTION = "hco-operatorhub"
 
 # VM configuration
 LIVE_MIGRATE = "LiveMigrate"
-MIGRATION_POLICY_VM_LABEL = {"vm-label": "test-vm"}
 ROOTDISK = "rootdisk"
-DV_DISK = "dv-disk"
 
 # Upgrade tests configuration
 DEPENDENCY_SCOPE_SESSION = "session"
 
 # Feature gates
-ENABLE_COMMON_BOOT_IMAGE_IMPORT = "enableCommonBootImageImport"
+ENABLE_COMMON_BOOT_IMAGE_IMPORT_FEATURE_GATE = "enableCommonBootImageImport"
 
 # Common templates constants
 DATA_SOURCE_NAME = "DATA_SOURCE_NAME"
@@ -339,7 +338,7 @@ TTO_KUBEVIRT_HYPERCONVERGED = "tto-kubevirt-hyperconverged"
 VIRTCTL_CLIDOWNLOADS_KUBEVIRT_HYPERCONVERGED = (
     "virtctl-clidownloads-kubevirt-hyperconverged"
 )
-KUBEVIRT_CONSOLE_PLUGIN_SERVICE = "kubevirt-console-plugin-service"
+KUBEVIRT_PLUGIN_SERVICE = "kubevirt-plugin-service"
 CREATING_VIRTUAL_MACHINE = "creating-virtual-machine"
 UPLOAD_BOOT_SOURCE = "upload-boot-source"
 GRAFANA_DASHBOARD_KUBEVIRT_TOP_CONSUMERS = "grafana-dashboard-kubevirt-top-consumers"
@@ -385,7 +384,7 @@ ALL_HCO_RELATED_OBJECTS = [
     {VIRTCTL_CLIDOWNLOADS_KUBEVIRT_HYPERCONVERGED: CONSOLECLIDOWNLOAD_STR},
     {HYPERCONVERGED_CLUSTER_CLI_DOWNLOAD: ROUTE_STR},
     {HYPERCONVERGED_CLUSTER_CLI_DOWNLOAD: SERVICE_STR},
-    {KUBEVIRT_CONSOLE_PLUGIN_SERVICE: SERVICE_STR},
+    {KUBEVIRT_PLUGIN_SERVICE: SERVICE_STR},
     {CREATING_VIRTUAL_MACHINE: CONSOLEQUICKSTART_STR},
     {UPLOAD_BOOT_SOURCE: CONSOLEQUICKSTART_STR},
     {GRAFANA_DASHBOARD_KUBEVIRT_TOP_CONSUMERS: CONFIGMAP_STR},
@@ -394,7 +393,7 @@ ALL_HCO_RELATED_OBJECTS = [
     {VIRTIO_WIN: CONFIGMAP_STR},
     {VIRTIO_WIN: ROLE_STR},
     {VIRTIO_WIN: ROLEBINDING_STR},
-    {KUBEVIRT_CONSOLE_PLUGIN: DEPLOYMENT_STR},
+    {KUBEVIRT_PLUGIN: DEPLOYMENT_STR},
     {NGINX_CONF: CONFIGMAP_STR},
     {KUBEVIRT_PLUGIN: CONSOLE_PLUGIN_STR},
 ]
@@ -414,7 +413,7 @@ ALL_CNV_PODS = [
     KUBE_CNI_LINUX_BRIDGE_PLUGIN,
     KUBEMACPOOL_CERT_MANAGER,
     KUBEMACPOOL_MAC_CONTROLLER_MANAGER,
-    KUBEVIRT_CONSOLE_PLUGIN,
+    KUBEVIRT_PLUGIN,
     SSP_OPERATOR,
     VIRT_API,
     VIRT_CONTROLLER,
@@ -437,7 +436,7 @@ ALL_CNV_DEPLOYMENTS = [
     HYPERCONVERGED_CLUSTER_CLI_DOWNLOAD,
     KUBEMACPOOL_CERT_MANAGER,
     KUBEMACPOOL_MAC_CONTROLLER_MANAGER,
-    KUBEVIRT_CONSOLE_PLUGIN,
+    KUBEVIRT_PLUGIN,
     SSP_OPERATOR,
     VIRT_API,
     VIRT_CONTROLLER,
@@ -451,16 +450,6 @@ ALL_CNV_DAEMONSETS = [
     KUBE_CNI_LINUX_BRIDGE_PLUGIN,
     HOSTPATH_PROVISIONER_CSI,
     VIRT_HANDLER,
-]
-
-CNV_OPERATORS = [
-    CDI_OPERATOR,
-    CLUSTER_NETWORK_ADDONS_OPERATOR,
-    HOSTPATH_PROVISIONER_OPERATOR,
-    "hyperconverged-cluster-operator",
-    "kubevirt-operator",
-    SSP_OPERATOR,
-    TEKTON_TASK_OPERATOR,
 ]
 # Node labels
 NODE_TYPE_WORKER_LABEL = {"node-type": "worker"}
@@ -514,13 +503,10 @@ BASE_EXCEPTIONS_DICT = {
     InternalServerError: [],
     ConnectionResetError: [],
 }
-
 OC_ADM_LOGS_COMMAND = "oc adm node-logs"
 AUDIT_LOGS_PATH = "--path=kube-apiserver"
 CNV_TEST_SERVICE_ACCOUNT = "cnv-tests-sa"
 VM_CRD = f"virtualmachines.{Resource.ApiGroup.KUBEVIRT_IO}"
-VM_CLONE_CRD = f"virtualmachineclones.clone.{Resource.ApiGroup.KUBEVIRT_IO}"
-VM_EXPORT_CRD = f"virtualmachineexports.export.{Resource.ApiGroup.KUBEVIRT_IO}"
 ALL_CNV_CRDS = [
     f"cdiconfigs.{Resource.ApiGroup.CDI_KUBEVIRT_IO}",
     f"cdis.{Resource.ApiGroup.CDI_KUBEVIRT_IO}",
@@ -547,27 +533,18 @@ ALL_CNV_CRDS = [
     VM_CRD,
     f"virtualmachinesnapshotcontents.{Resource.ApiGroup.SNAPSHOT_KUBEVIRT_IO}",
     f"virtualmachinesnapshots.{Resource.ApiGroup.SNAPSHOT_KUBEVIRT_IO}",
-    VM_CLONE_CRD,
+    f"virtualmachineclones.clone.{Resource.ApiGroup.KUBEVIRT_IO}",
     f"virtualmachineclusterpreferences.{Resource.ApiGroup.INSTANCETYPE_KUBEVIRT_IO}",
-    VM_EXPORT_CRD,
+    f"virtualmachineexports.export.{Resource.ApiGroup.KUBEVIRT_IO}",
     f"virtualmachinepreferences.{Resource.ApiGroup.INSTANCETYPE_KUBEVIRT_IO}",
 ]
 PRODUCTION_CATALOG_SOURCE = "redhat-operators"
-CLUSTER_RESOURCE_NAME = "cluster"
 TLS_OLD_POLICY = "old"
 TLS_CUSTOM_POLICY = "custom"
-HOTFIX_STR = "hotfix"
-
-
-class UpgradeStreams:
-    X_STREAM = "x-stream"
-    Y_STREAM = "y-stream"
-    Z_STREAM = "z-stream"
-
-
 IMAGE_CRON_STR = "image-cron"
 TLS_SECURITY_PROFILE = "tlsSecurityProfile"
 KUBELET_READY_CONDITION = {"KubeletReady": "True"}
+ICSP_FILTER_BY_OS_LINUX_AMD64 = "filter-by-os=linux/amd64"
 
 
 class StorageClassNames:
@@ -581,7 +558,6 @@ class StorageClassNames:
 # Namespace constants
 class NamespacesNames:
     OPENSHIFT = "openshift"
-    OPENSHIFT_MONITORING = "openshift-monitoring"
     OPENSHIFT_CONFIG = "openshift-config"
     OPENSHIFT_APISERVER = "openshift-apiserver"
     OPENSHIFT_STORAGE = "openshift-storage"
@@ -591,12 +567,17 @@ class NamespacesNames:
     NVIDIA_GPU_OPERATOR = "nvidia-gpu-operator"
 
 
-# CNV supplemental-templates
-CNV_SUPPLEMENTAL_TEMPLATES_URL = "https://raw.githubusercontent.com/RHsyseng/cnv-supplemental-templates/main/templates"
-LINUX_AMD_64 = "linux/amd64"
-ICSP_FILTER_BY_OS_LINUX_AMD64 = f"filter-by-os={LINUX_AMD_64}"
-EVICTION_STRATEGY = "evictionStrategy"
+HOTFIX_STR = "hotfix"
 
+
+class UpgradeStreams:
+    X_STREAM = "x-stream"
+    Y_STREAM = "y-stream"
+    Z_STREAM = "z-stream"
+
+
+EUS_ERROR_CODE = 98
+EVICTION_STRATEGY = "evictionStrategy"
 POD_SECURITY_NAMESPACE_LABELS = {
     "pod-security.kubernetes.io/enforce": "privileged",
     "security.openshift.io/scc.podSecurityLabelSync": "false",

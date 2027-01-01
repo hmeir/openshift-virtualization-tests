@@ -3,8 +3,8 @@ VM to VM connectivity
 """
 
 import pytest
-from ocp_utilities.infra import cluster_resource
 
+from utilities.infra import cluster_resource
 from utilities.network import (
     assert_ping_successful,
     compose_cloud_init_data_dict,
@@ -74,7 +74,6 @@ def cloud_init_ipv6_network_data(dual_stack_network_data):
     return compose_cloud_init_data_dict(ipv6_network_data=dual_stack_network_data)
 
 
-@pytest.mark.gating
 @pytest.mark.polarion("CNV-2332")
 def test_connectivity_over_pod_network(
     ip_stack_version_matrix__module__,

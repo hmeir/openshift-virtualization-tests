@@ -6,6 +6,7 @@ from ocp_resources.virtual_machine_instance_migration import (
     VirtualMachineInstanceMigration,
 )
 
+from tests.compute.utils import get_pod_disruption_budget
 from utilities.constants import (
     DATA_SOURCE_NAME,
     TIMEOUT_3MIN,
@@ -13,11 +14,7 @@ from utilities.constants import (
     TIMEOUT_180MIN,
 )
 from utilities.exceptions import ResourceMissingFieldError
-from utilities.infra import (
-    get_csv_by_name,
-    get_pod_disruption_budget,
-    get_related_images_name_and_version,
-)
+from utilities.infra import get_csv_by_name, get_related_images_name_and_version
 from utilities.virt import wait_for_ssh_connectivity
 
 

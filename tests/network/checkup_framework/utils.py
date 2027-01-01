@@ -63,7 +63,6 @@ def create_latency_job(
         restart_policy="Never",
         backoff_limit=0,
         containers=containers,
-        background_propagation_policy="Background",
     ) as job:
         yield job
 
@@ -73,14 +72,13 @@ def create_latency_configmap(
     network_attachment_definition_namespace,
     network_attachment_definition_name,
     namespace_name,
-    timeout="5m",
     max_desired_latency_milliseconds=MAX_DESIRED_LATENCY_MILLISECONDS,
     source_node=None,
     target_node=None,
     configmap_name="latency-configmap",
 ):
     data = compose_configmap_data(
-        timeout=timeout,
+        timeout="5m",
         network_attachment_definition_namespace=network_attachment_definition_namespace,
         network_attachment_definition_name=network_attachment_definition_name,
         max_desired_latency_milliseconds=max_desired_latency_milliseconds,
@@ -121,15 +119,15 @@ def compose_configmap_data(
     """
     data_dict = {
         "spec.timeout": timeout,
-        "spec.param.networkAttachmentDefinitionNamespace": network_attachment_definition_namespace,
-        "spec.param.networkAttachmentDefinitionName": network_attachment_definition_name,
-        "spec.param.maxDesiredLatencyMilliseconds": max_desired_latency_milliseconds,
-        "spec.param.sampleDurationSeconds": sample_duration_seconds,
+        "spec.param.network_attachment_definition_namespace": network_attachment_definition_namespace,
+        "spec.param.network_attachment_definition_name": network_attachment_definition_name,
+        "spec.param.max_desired_latency_milliseconds": max_desired_latency_milliseconds,
+        "spec.param.sample_duration_seconds": sample_duration_seconds,
     }
     if source_node:
-        data_dict["spec.param.sourceNode"] = source_node
+        data_dict["spec.param.source_node"] = source_node
     if target_node:
-        data_dict["spec.param.targetNode"] = target_node
+        data_dict["spec.param.target_node"] = target_node
 
     return data_dict
 
@@ -143,12 +141,12 @@ def assert_successful_checkup(unprivileged_client, configmap, job, checkup_ns):
         assert (
             configmap_data["status.succeeded"] == "true"
         ), f"Checkup failed. Reported reason - {configmap_data['status.failureReason']}"
-        # Make sure the result parameter are valid:
+        # Make sure the result parameters are valid:
         assert (
             int(configmap_data["status.result.avgLatencyNanoSec"]) > 0
         ), f"avgLatencyNanoSec is not valid: {configmap_data['status.result.avgLatencyNanoSec']}"
         assert int(configmap_data["status.result.maxLatencyNanoSec"]) > 0, (
-            f"maxLatencyNanoSec is not valid:"
+            "maxLatencyNanoSec is not valid:"
             f" {configmap_data['status.result.maxLatencyNanoSec']}"
         )
         assert int(configmap_data["status.result.maxLatencyNanoSec"]) / 1000000 < int(
@@ -157,9 +155,6 @@ def assert_successful_checkup(unprivileged_client, configmap, job, checkup_ns):
         assert (
             int(configmap_data["status.result.minLatencyNanoSec"]) > 0
         ), f"minLatencyNanoSec is not valid: {configmap_data['status.result.minLatencyNanoSec']}"
-
-        LOGGER.info(f"VM latency checkup {configmap.name} finished successfully")
-
     except TimeoutExpiredError:
         pod_last_log_line = get_pod_last_log_line(
             unprivileged_client=unprivileged_client,
@@ -178,7 +173,7 @@ def wait_for_job_failure(job):
         timeout = TIMEOUT_11MIN
     else:
         timeout = TIMEOUT_4MIN
-    sample = None
+    job_status = ["not available"]
     try:
         job_status = TimeoutSampler(
             wait_timeout=timeout,
@@ -194,9 +189,10 @@ def wait_for_job_failure(job):
                         f"Job {job.name} has succeeded and should have failed."
                     )
     except TimeoutExpiredError:
-        LOGGER.error(
-            f"Job {job.name} current status is {sample} and not {job.Status.FAILED} as expected."
-        )
+        for status in job_status:
+            LOGGER.error(
+                f"Job {job.name} current status is {status} and not {job.Status.FAILED} as expected."
+            )
         raise
 
 

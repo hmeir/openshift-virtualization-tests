@@ -17,11 +17,9 @@ from ocp_resources.pod import Pod
 from ocp_resources.resource import Resource
 from ocp_resources.template import Template
 from ocp_resources.validating_webhook_config import ValidatingWebhookConfiguration
-from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 
 from tests.install_upgrade_operators.must_gather.utils import (
-    VALIDATE_FIELDS,
     VALIDATE_UID_NAME,
     check_list_of_resources,
     check_logs,
@@ -40,10 +38,13 @@ from utilities.constants import (
     VM_CRD,
     NamespacesNames,
 )
+from utilities.infra import cluster_resource
 
 
-pytestmark = [pytest.mark.sno, pytest.mark.post_upgrade]
+pytestmark = pytest.mark.sno
 LOGGER = logging.getLogger(__name__)
+
+VALIDATE_FIELDS = (("spec",),) + VALIDATE_UID_NAME
 
 
 @pytest.mark.usefixtures("collected_cluster_must_gather")
@@ -266,7 +267,7 @@ class TestMustGatherCluster:
             ),
             pytest.param(
                 ["ip", "a"],
-                "ip.txt",
+                "ip_addr",
                 "not_empty",
                 marks=(pytest.mark.polarion("CNV-2732"),),
                 id="test_nodes_ip_data",
@@ -288,6 +289,22 @@ class TestMustGatherCluster:
                 utility_pod=pod,
                 results_file=results_file,
                 compare_method=compare_method,
+            )
+
+    @pytest.mark.polarion("CNV-3045")
+    def test_node_sriov_resource(
+        self,
+        skip_when_no_sriov,
+        collected_cluster_must_gather,
+        workers_utility_pods,
+    ):
+        for pod in workers_utility_pods:
+            check_node_resource(
+                temp_dir=collected_cluster_must_gather,
+                cmd=["ls", "-al", "/host/dev/vfio"],
+                utility_pod=pod,
+                results_file="dev_vfio",
+                compare_method="simple_compare",
             )
 
     @pytest.mark.polarion("CNV-2801")
@@ -478,32 +495,35 @@ class TestMustGatherCluster:
         )
 
 
-class TestSriovMustGather:
-    @pytest.mark.polarion("CNV-3045")
-    def test_node_sriov_resource(
+class TestInstanceTypesAndPreferencesCollected:
+    @pytest.mark.parametrize(
+        "common_instance_type_param_dict,common_vm_preference_param_dict",
+        [
+            pytest.param(
+                {
+                    "name": "basic",
+                    "cpu_cores": 1,
+                    "memory_requests": "2Gi",
+                },
+                {
+                    "name": "basic-preference",
+                },
+            ),
+        ],
+        indirect=True,
+    )
+    @pytest.mark.polarion("CNV-9648")
+    def test_instancestypes_collected(
         self,
-        skip_when_no_sriov,
-        collected_cluster_must_gather,
-        workers_utility_pods,
+        admin_client,
+        resource_types_and_pathes_dict,
+        gathered_instancetypes,
     ):
-        for pod in workers_utility_pods:
-            check_node_resource(
-                temp_dir=collected_cluster_must_gather,
-                cmd=["ls", "-al", "/host/dev/vfio"],
-                utility_pod=pod,
-                results_file="dev_vfio",
-                compare_method="simple_compare",
+        for resource_type in resource_types_and_pathes_dict:
+            check_list_of_resources(
+                dyn_client=admin_client,
+                resource_type=resource_type,
+                temp_dir=gathered_instancetypes,
+                resource_path=resource_types_and_pathes_dict[resource_type],
+                checks=(("metadata", "name"), ("metadata", "uid")),
             )
-
-
-class TestCNVCollectsLogs:
-    @pytest.mark.polarion("CNV-9906")
-    def test_kubevirt_logs_collected(
-        self, gathered_kubevirt_logs, running_hco_containers, hco_namespace
-    ):
-        LOGGER.info(f"Pod containers: {running_hco_containers}")
-        check_logs(
-            cnv_must_gather=gathered_kubevirt_logs,
-            running_hco_containers=running_hco_containers,
-            namespace=hco_namespace.name,
-        )

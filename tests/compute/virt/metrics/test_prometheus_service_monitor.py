@@ -1,8 +1,8 @@
 import pytest
 from ocp_resources.service_monitor import ServiceMonitor
-from ocp_utilities.infra import cluster_resource
 
 from utilities.constants import VIRT_OPERATOR
+from utilities.infra import cluster_resource
 
 
 @pytest.fixture()

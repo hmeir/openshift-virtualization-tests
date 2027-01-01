@@ -5,10 +5,10 @@ from ocp_resources.virtual_machine_instance import VirtualMachineInstance
 from ocp_resources.virtual_machine_instance_migration import (
     VirtualMachineInstanceMigration,
 )
-from ocp_utilities.infra import cluster_resource
 
-from utilities.constants import MIGRATION_POLICY_VM_LABEL, TIMEOUT_2MIN, TIMEOUT_3MIN
-from utilities.infra import get_pods
+from tests.compute.virt.constants import MIGRATION_POLICY_VM_LABEL
+from utilities.constants import TIMEOUT_2MIN, TIMEOUT_3MIN
+from utilities.infra import cluster_resource, get_pods
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 

@@ -15,7 +15,10 @@ TLS_MODERN_POLICY = "modern"
 TLS_INTERMEDIATE_POLICY = "intermediate"
 TLS_INTERMEDIATE_PROFILE = {TLS_INTERMEDIATE_POLICY: {}, "type": "Intermediate"}
 
+RESOURCE_TYPE_STR = "resource_type"
+RESOURCE_NAME_STR = "resource_name"
 EXPECTED_VALUE_STR = "expected_value"
+RESOURCE_NAMESPACE_STR = "resource_namespace"
 
 TLS_CUSTOM_CIPHERS = ["ECDHE-RSA-AES128-GCM-SHA256", "ECDHE-ECDSA-AES128-GCM-SHA256"]
 TLS_CUSTOM_VERSION = "VersionTLS12"
@@ -77,6 +80,8 @@ TLS_CUSTOM_PROFILE_KUBEVIRT[TLS_CUSTOM_POLICY]["ciphers"] = [
     if value == cipher
 ]
 
+
+KEY_NAME_STR = "key_name"
 CRYPTO_POLICY_EXPECTED_DICT = {
     TLS_INTERMEDIATE_POLICY: {
         KubeVirt: {

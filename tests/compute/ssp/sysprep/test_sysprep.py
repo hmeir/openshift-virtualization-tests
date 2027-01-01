@@ -7,24 +7,20 @@ import pytest
 from ocp_resources.configmap import ConfigMap
 from ocp_resources.resource import ResourceEditor
 from ocp_resources.secret import Secret
+from ocp_resources.template import Template
 from ocp_resources.utils import TimeoutSampler
-from ocp_resources.virtual_machine_cluster_preferences import (
-    VirtualMachineClusterPreference,
-)
 from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 from pytest_testconfig import py_config
 
-from tests.os_params import WINDOWS_2019, WINDOWS_2019_OS
-from utilities.constants import (
-    OS_FLAVOR_WINDOWS,
-    TCP_TIMEOUT_30SEC,
-    TIMEOUT_3MIN,
-    TIMEOUT_5MIN,
-)
+from tests.os_params import WINDOWS_2019, WINDOWS_2019_OS, WINDOWS_2019_TEMPLATE_LABELS
+from utilities.constants import TCP_TIMEOUT_30SEC, TIMEOUT_5MIN
 from utilities.ssp import get_windows_timezone
-from utilities.storage import data_volume_template_with_source_ref_dict
-from utilities.virt import VirtualMachineForTests, migrate_vm_and_verify, running_vm
+from utilities.virt import (
+    VirtualMachineForTestsFromTemplate,
+    migrate_vm_and_verify,
+    running_vm,
+)
 
 
 LOGGER = logging.getLogger(__name__)
@@ -137,24 +133,16 @@ def sysprep_vm(
     golden_image_data_source_scope_class,
     unprivileged_client,
     namespace,
-    instance_type_for_test_scope_class,
 ):
-    with instance_type_for_test_scope_class as vm_instance_type:
-        with cluster_resource(VirtualMachineForTests)(
-            name=f"sysprep-{sysprep_source_matrix__class__.lower()}-vm",
-            namespace=namespace.name,
-            client=unprivileged_client,
-            vm_instance_type=vm_instance_type,
-            vm_preference=VirtualMachineClusterPreference(name="windows.2k19"),
-            data_volume_template=data_volume_template_with_source_ref_dict(
-                data_source=golden_image_data_source_scope_class
-            ),
-            os_flavor=OS_FLAVOR_WINDOWS,
-            termination_grace_period=TIMEOUT_3MIN,
-            disk_type=None,
-        ) as vm:
-            running_vm(vm=vm)
-            yield vm
+    with VirtualMachineForTestsFromTemplate(
+        name=f"sysprep-{sysprep_source_matrix__class__.lower()}-vm",
+        namespace=namespace.name,
+        client=unprivileged_client,
+        data_source=golden_image_data_source_scope_class,
+        labels=Template.generate_template_labels(**WINDOWS_2019_TEMPLATE_LABELS),
+    ) as vm:
+        running_vm(vm=vm)
+        yield vm
 
 
 @pytest.fixture(scope="class")
@@ -270,21 +258,14 @@ def detached_sysprep_resource_and_restarted_vm(
 
 
 @pytest.mark.parametrize(
-    "golden_image_data_volume_scope_class, common_instance_type_param_dict",
+    "golden_image_data_volume_scope_class",
     [
-        pytest.param(
-            {
-                "dv_name": WINDOWS_2019_OS,
-                "image": WINDOWS_2019["image_path"],
-                "dv_size": WINDOWS_2019["dv_size"],
-                "storage_class": py_config["default_storage_class"],
-            },
-            {
-                "name": "basic",
-                "preferred_cpu_topology_value": 1,
-                "memory_requests": "8Gi",
-            },
-        )
+        {
+            "dv_name": WINDOWS_2019_OS,
+            "image": WINDOWS_2019["image_path"],
+            "dv_size": WINDOWS_2019["dv_size"],
+            "storage_class": py_config["default_storage_class"],
+        },
     ],
     indirect=True,
 )

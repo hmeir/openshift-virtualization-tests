@@ -2,19 +2,16 @@ import logging
 
 import pytest
 from ocp_resources.configmap import ConfigMap
-from ocp_resources.virtual_machine_cluster_instance_types import (
-    VirtualMachineClusterInstancetype,
-)
-from ocp_resources.virtual_machine_cluster_preferences import (
-    VirtualMachineClusterPreference,
-)
-from ocp_utilities.infra import cluster_resource
+from ocp_resources.template import Template
 from pytest_testconfig import py_config
 
 from tests.os_params import WINDOWS_10
-from utilities.constants import OS_FLAVOR_WINDOWS, TIMEOUT_3MIN, VIRTIO_WIN
-from utilities.storage import data_volume_template_with_source_ref_dict
-from utilities.virt import VirtualMachineForTests, migrate_vm_and_verify, running_vm
+from utilities.constants import VIRTIO_WIN
+from utilities.virt import (
+    VirtualMachineForTestsFromTemplate,
+    migrate_vm_and_verify,
+    running_vm,
+)
 
 
 pytestmark = pytest.mark.usefixtures("skip_upstream")
@@ -28,13 +25,14 @@ class MissingCDRomDeviceError(Exception):
     pass
 
 
-class WindowsVMWithGuestTools(VirtualMachineForTests):
-    def __init__(self, name, namespace, client, virtio_image, **kwargs):
+class WindowsVMWithGuestTools(VirtualMachineForTestsFromTemplate):
+    def __init__(self, name, namespace, client, data_source, virtio_image):
         super().__init__(
             name=name,
             namespace=namespace,
             client=client,
-            **kwargs,
+            data_source=data_source,
+            labels=Template.generate_template_labels(**WINDOWS_10["template_labels"]),
         )
         self.virtio_image = virtio_image
 
@@ -76,13 +74,6 @@ def virtio_win_image(hco_namespace):
     return virtio_win_cm.instance.data["virtio-win-image"]
 
 
-@pytest.fixture(scope="session")
-def hco_csv_win_virtio_image(csv_scope_session):
-    for image_dict in csv_scope_session.instance.spec.relatedImages:
-        if "virtio" in image_dict["name"]:
-            return image_dict["image"]
-
-
 @pytest.fixture(scope="class")
 def vm_with_guest_tools(
     cluster_cpu_model_scope_class,
@@ -92,18 +83,11 @@ def vm_with_guest_tools(
     virtio_win_image,
 ):
     """Create Windows with guest-tools cd-rom"""
-    with cluster_resource(WindowsVMWithGuestTools)(
+    with WindowsVMWithGuestTools(
         name="windows-vm-wth-guest-tools",
         namespace=namespace.name,
         client=unprivileged_client,
-        vm_instance_type=VirtualMachineClusterInstancetype(name="n1.large"),
-        vm_preference=VirtualMachineClusterPreference(name="windows.10"),
-        data_volume_template=data_volume_template_with_source_ref_dict(
-            data_source=golden_image_data_source_scope_class
-        ),
-        termination_grace_period=TIMEOUT_3MIN,
-        os_flavor=OS_FLAVOR_WINDOWS,
-        disk_type=None,
+        data_source=golden_image_data_source_scope_class,
         virtio_image=virtio_win_image,
     ) as vm:
         running_vm(vm=vm)
@@ -115,13 +99,6 @@ def migrated_vm_with_guest_tools(
     vm_with_guest_tools,
 ):
     migrate_vm_and_verify(vm=vm_with_guest_tools)
-
-
-@pytest.mark.polarion("CNV-9794")
-def test_win_virtio_image(virtio_win_image, hco_csv_win_virtio_image):
-    assert (
-        virtio_win_image == hco_csv_win_virtio_image
-    ), f"Mismatch between virtio images. CM image: {virtio_win_image}; CSV image: {hco_csv_win_virtio_image}"
 
 
 @pytest.mark.parametrize(

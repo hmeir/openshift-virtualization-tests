@@ -13,15 +13,14 @@ from ocp_resources.datavolume import DataVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.pod import Pod
 from ocp_resources.resource import Resource
+from ocp_resources.storage_profile import StorageProfile
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
-from ocp_utilities.infra import cluster_resource
 from openshift.dynamic.exceptions import UnprocessibleEntityError
 from pytest_testconfig import config as py_config
 
 from tests.os_params import FEDORA_LATEST
 from tests.storage import utils
 from tests.storage.utils import (
-    assert_disk_img,
     check_disk_count_in_vm,
     create_vm_from_dv,
     get_importer_pod,
@@ -35,13 +34,21 @@ from utilities.constants import (
     TIMEOUT_4MIN,
     TIMEOUT_5MIN,
     TIMEOUT_12MIN,
+    TIMEOUT_20SEC,
     TIMEOUT_30SEC,
     Images,
     StorageClassNames,
 )
-from utilities.infra import NON_EXIST_URL, get_http_image_url
+from utilities.infra import NON_EXIST_URL, cluster_resource, get_http_image_url
 from utilities.ssp import validate_os_info_vmi_vs_windows_os
-from utilities.storage import ErrorMsg, PodWithPVC, create_dv, get_images_server_url
+from utilities.storage import (
+    ErrorMsg,
+    PodWithPVC,
+    create_dummy_first_consumer_pod,
+    create_dv,
+    get_images_server_url,
+    sc_volume_binding_mode_is_wffc,
+)
 from utilities.virt import running_vm
 
 
@@ -56,6 +63,16 @@ TAR_IMG = "archive.tar"
 
 def get_file_url(url, file_name):
     return f"{url}{file_name}"
+
+
+def wait_for_pvc_recreate(pvc, pvc_original_timestamp):
+    for sample in TimeoutSampler(
+        wait_timeout=TIMEOUT_20SEC,
+        sleep=1,
+        func=lambda: pvc.instance.metadata.creationTimestamp != pvc_original_timestamp,
+    ):
+        if sample:
+            break
 
 
 @pytest.fixture()
@@ -78,12 +95,14 @@ def dv_with_annotation(skip_upstream, admin_client, namespace, linux_nad):
 
 @pytest.mark.sno
 @pytest.mark.parametrize(
-    "multi_storage_cirros_vm",
+    "data_volume_multi_storage_scope_function",
     [
         pytest.param(
             {
-                "dv_name": "dv-675",
-                "vm_name": "vm-675",
+                "dv_name": "import-http-dv",
+                "source": "http",
+                "image": f"{Images.Cirros.DIR}/{Images.Cirros.QCOW2_IMG}",
+                "dv_size": "500Mi",
             },
             marks=pytest.mark.polarion("CNV-675"),
         ),
@@ -92,10 +111,27 @@ def dv_with_annotation(skip_upstream, admin_client, namespace, linux_nad):
 )
 @pytest.mark.polarion("CNV-675")
 def test_delete_pvc_after_successful_import(
-    multi_storage_cirros_vm,
-    running_pod_with_cirros_pvc,
+    disabled_cdi_garbage_collector,
+    data_volume_multi_storage_scope_function,
 ):
-    assert_disk_img(pod=running_pod_with_cirros_pvc)
+    pvc = data_volume_multi_storage_scope_function.pvc
+    pvc_original_timestamp = pvc.instance.metadata.creationTimestamp
+    pvc.delete()
+    wait_for_pvc_recreate(pvc=pvc, pvc_original_timestamp=pvc_original_timestamp)
+    storage_class = data_volume_multi_storage_scope_function.storage_class
+    if sc_volume_binding_mode_is_wffc(sc=storage_class):
+        create_dummy_first_consumer_pod(pvc=pvc)
+    data_volume_multi_storage_scope_function.wait_for_dv_success()
+    with cluster_resource(PodWithPVC)(
+        namespace=pvc.namespace,
+        name=f"{data_volume_multi_storage_scope_function.name}-pod",
+        pvc_name=data_volume_multi_storage_scope_function.name,
+        volume_mode=StorageProfile(name=storage_class).instance.status[
+            "claimPropertySets"
+        ][0]["volumeMode"],
+    ) as pod:
+        pod.wait_for_status(status=pod.Status.RUNNING)
+        assert "disk.img" in pod.execute(command=["ls", "-1", "/pvc"])
 
 
 @pytest.mark.sno
@@ -177,7 +213,6 @@ def test_successful_import_archive(
 
 
 @pytest.mark.sno
-@pytest.mark.gating
 @pytest.mark.parametrize(
     "file_name, image_id",
     [
@@ -214,7 +249,7 @@ def test_successful_import_image(
             volume_mode=storage_class_matrix__module__[storage_class]["volume_mode"],
         ) as pod:
             pod.wait_for_status(status=pod.Status.RUNNING)
-            assert_disk_img(pod=pod)
+            assert "disk.img" in pod.execute(command=["ls", "-1", "/pvc"])
 
 
 @pytest.mark.sno
@@ -254,7 +289,6 @@ def test_successful_import_secure_archive(
 
 
 @pytest.mark.sno
-@pytest.mark.gating
 @pytest.mark.polarion("CNV-2719")
 def test_successful_import_secure_image(
     namespace,
@@ -285,7 +319,7 @@ def test_successful_import_secure_image(
             volume_mode=storage_class_matrix__module__[storage_class]["volume_mode"],
         ) as pod:
             pod.wait_for_status(status=pod.Status.RUNNING)
-            assert_disk_img(pod=pod)
+            assert "disk.img" in pod.execute(command=["ls", "-1", "/pvc"])
 
 
 @pytest.mark.sno

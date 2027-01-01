@@ -68,7 +68,6 @@ def disk_options_vm(
         yield vm
 
 
-@pytest.mark.gating
 @pytest.mark.parametrize(
     "golden_image_data_volume_scope_class,",
     [

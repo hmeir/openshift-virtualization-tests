@@ -1,7 +1,7 @@
 import pytest
-from ocp_utilities.infra import cluster_resource
 
 from utilities.constants import LINUX_BRIDGE
+from utilities.infra import cluster_resource
 from utilities.network import compose_cloud_init_data_dict, network_device, network_nad
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 

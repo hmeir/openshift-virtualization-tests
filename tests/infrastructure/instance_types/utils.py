@@ -17,7 +17,7 @@ class VirtualMachineClusterInstanceTypeForTest(
     def __init__(
         self,
         name,
-        preferred_cpu_topology_value,
+        cpu_cores,
         memory_requests,
         client=None,
         teardown=True,
@@ -34,7 +34,7 @@ class VirtualMachineClusterInstanceTypeForTest(
         memory_huge_pages=None,
         **kwargs,
     ):
-        self.preferred_cpu_topology_value = preferred_cpu_topology_value
+        self.cpu_cores = cpu_cores
         self.memory_requests = memory_requests
         self.dedicated_cpu_placement = dedicated_cpu_placement
         self.cpu_model = cpu_model

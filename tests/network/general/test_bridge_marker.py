@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 
+from contextlib import contextmanager
+
 import pytest
 from ocp_resources.utils import TimeoutExpiredError
-from ocp_utilities.infra import cluster_resource
 
 from utilities.constants import LINUX_BRIDGE, TIMEOUT_2MIN, TIMEOUT_30SEC
+from utilities.infra import cluster_resource
 from utilities.network import network_device, network_nad
-from utilities.virt import VirtualMachineForTests, fedora_vm_body
+from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 
 # todo: revisit the hardcoded value and consolidate it with default timeout
@@ -18,6 +20,20 @@ BRIDGEMARKER2 = "bridgemarker2"
 BRIDGEMARKER3 = "bridgemarker3"
 
 pytestmark = pytest.mark.sno
+
+
+@contextmanager
+def create_bridge_attached_vm_for_bridge_marker(bridge_marker_bridge_network):
+    networks = {bridge_marker_bridge_network.name: bridge_marker_bridge_network.name}
+    name = _get_name(suffix="bridge-vm")
+    with cluster_resource(VirtualMachineForTests)(
+        namespace=bridge_marker_bridge_network.namespace,
+        name=name,
+        networks=networks,
+        interfaces=sorted(networks.keys()),
+        body=fedora_vm_body(name=name),
+    ) as vm:
+        yield vm
 
 
 def _get_name(suffix):
@@ -53,17 +69,24 @@ def bridge_networks(namespace):
 
 
 @pytest.fixture()
-def bridge_attached_vmi(namespace, bridge_marker_bridge_network):
-    networks = {bridge_marker_bridge_network.name: bridge_marker_bridge_network.name}
-    name = _get_name(suffix="bridge-vm")
-    with cluster_resource(VirtualMachineForTests)(
-        namespace=namespace.name,
-        name=name,
-        networks=networks,
-        interfaces=sorted(networks.keys()),
-        body=fedora_vm_body(name=name),
+def bridge_attached_vmi_for_bridge_marker_no_device(
+    namespace, bridge_marker_bridge_network
+):
+    with create_bridge_attached_vm_for_bridge_marker(
+        bridge_marker_bridge_network=bridge_marker_bridge_network
     ) as vm:
         vm.start()
+        yield vm.vmi
+
+
+@pytest.fixture()
+def bridge_attached_vmi_for_bridge_marker_device_exists(
+    namespace, bridge_marker_bridge_network
+):
+    with create_bridge_attached_vm_for_bridge_marker(
+        bridge_marker_bridge_network=bridge_marker_bridge_network
+    ) as vm:
+        running_vm(vm=vm, wait_for_cloud_init=True)
         yield vm.vmi
 
 
@@ -118,15 +141,17 @@ def _assert_failure_reason_is_bridge_missing(pod, bridge):
 
 
 @pytest.mark.polarion("CNV-2234")
-def test_bridge_marker_no_device(bridge_marker_bridge_network, bridge_attached_vmi):
+def test_bridge_marker_no_device(
+    bridge_marker_bridge_network, bridge_attached_vmi_for_bridge_marker_no_device
+):
     """Check that VMI fails to start when bridge device is missing."""
     with pytest.raises(TimeoutExpiredError):
-        bridge_attached_vmi.wait_until_running(
+        bridge_attached_vmi_for_bridge_marker_no_device.wait_until_running(
             timeout=_VM_NOT_RUNNING_TIMEOUT, logs=False
         )
 
     # validate the exact reason for VMI startup failure is missing bridge
-    pod = bridge_attached_vmi.virt_launcher_pod
+    pod = bridge_attached_vmi_for_bridge_marker_no_device.virt_launcher_pod
     _assert_failure_reason_is_bridge_missing(
         pod=pod, bridge=bridge_marker_bridge_network
     )
@@ -134,11 +159,14 @@ def test_bridge_marker_no_device(bridge_marker_bridge_network, bridge_attached_v
 
 # note: the order of fixtures is important because we should first create the
 # device before attaching a VMI to it
-@pytest.mark.gating
 @pytest.mark.polarion("CNV-2235")
-def test_bridge_marker_device_exists(bridge_device_on_all_nodes, bridge_attached_vmi):
+def test_bridge_marker_device_exists(
+    bridge_device_on_all_nodes, bridge_attached_vmi_for_bridge_marker_device_exists
+):
     """Check that VMI successfully starts when bridge device is present."""
-    bridge_attached_vmi.wait_until_running(timeout=_VM_RUNNING_TIMEOUT)
+    bridge_attached_vmi_for_bridge_marker_device_exists.wait_until_running(
+        timeout=_VM_RUNNING_TIMEOUT
+    )
 
 
 @pytest.mark.polarion("CNV-2309")

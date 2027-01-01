@@ -49,11 +49,7 @@ def create_vm(client, namespace):
         client=client,
         running=True,
     ) as vm:
-        running_vm(
-            vm=vm,
-            wait_for_interfaces=False,
-            check_ssh_connectivity=False,
-        )
+        running_vm(vm=vm, check_ssh_connectivity=False)
         yield vm
 
 

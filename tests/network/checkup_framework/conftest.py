@@ -9,18 +9,15 @@ from ocp_resources.service_account import ServiceAccount
 from ocp_utilities.infra import cluster_resource
 
 from tests.network.checkup_framework.constants import (
-    CHECKUP_NAD,
     CHECKUP_NODE_LABEL,
     CREATE_STR,
     DELETE_STR,
     DISCONNECTED_STR,
     GET_STR,
     NONEXISTING_CONFIGMAP,
-    SRIOV_CHECKUP_NAD,
     UPDATE_STR,
 )
 from tests.network.checkup_framework.utils import (
-    MAX_DESIRED_LATENCY_MILLISECONDS,
     assert_successful_checkup,
     create_latency_configmap,
     create_latency_job,
@@ -32,7 +29,6 @@ from utilities.network import network_device, network_nad
 
 
 LOGGER = logging.getLogger(__name__)
-
 LATENCY_DISCONNECTED_CONFIGMAP = "latency-disconnected-configmap"
 
 
@@ -43,8 +39,8 @@ def checkup_ns(unprivileged_client):
     )
 
 
-@pytest.fixture(scope="module")
-def vm_latency_checkup_image_url(csv_scope_session):
+@pytest.fixture(scope="session")
+def vm_latency_checkup_image_url(csv_scope_session, cnv_current_version):
     latency_checkup_string = "vm-network-latency-checkup"
     for image in csv_scope_session.instance.spec.relatedImages:
         if latency_checkup_string in image["image"]:
@@ -178,24 +174,20 @@ def checkup_nad(
     with network_nad(
         namespace=checkup_ns,
         nad_type=checkup_linux_bridge_device.bridge_type,
-        nad_name=CHECKUP_NAD,
+        nad_name="checkup-nad",
         interface_name=checkup_linux_bridge_device.bridge_name,
     ) as nad:
         yield nad
 
 
 @pytest.fixture(scope="module")
-def checkup_sriov_network(
-    sriov_node_policy,
-    checkup_ns,
-    sriov_namespace,
-):
+def checkup_sriov_network(sriov_node_policy, checkup_ns, sriov_namespace):
     """
     Create a SR-IOV network linked to SR-IOV policy.
     """
     with network_nad(
         nad_type=SRIOV,
-        nad_name=SRIOV_CHECKUP_NAD,
+        nad_name="sriov-checkup-nad",
         sriov_resource_name=sriov_node_policy.resource_name,
         namespace=sriov_namespace,
         sriov_network_namespace=checkup_ns.name,
@@ -205,10 +197,7 @@ def checkup_sriov_network(
 
 @pytest.fixture(scope="module")
 def checkup_sriov_disconnected_network(
-    vlans_list,
-    sriov_node_policy,
-    checkup_ns,
-    sriov_namespace,
+    vlans_list, sriov_node_policy, checkup_ns, sriov_namespace
 ):
     """
     Create a SR-IOV disconnected network linked to a SR-IOV policy. This is created using a non-configured VLAN tag.
@@ -225,23 +214,21 @@ def checkup_sriov_disconnected_network(
 
 
 @pytest.fixture()
-def network_nad_name(request):
+def network_type(request):
     # This, combining with the lazy_fixture in the test, allows dynamic usage of different networks in the fixtures.
-    if SRIOV in request.node.name:
-        return SRIOV_CHECKUP_NAD
-    return CHECKUP_NAD
+    return request.param
 
 
 @pytest.fixture()
 def default_latency_configmap(
-    checkup_ns,
-    network_nad_name,
     index_number,
+    checkup_ns,
+    network_type,
 ):
     with create_latency_configmap(
         namespace_name=checkup_ns.name,
         network_attachment_definition_namespace=checkup_ns.name,
-        network_attachment_definition_name=network_nad_name,
+        network_attachment_definition_name=network_type.name,
         configmap_name=f"default-latency-configmap-{next(index_number)}",
     ) as configmap:
         yield configmap
@@ -264,6 +251,7 @@ def latency_concurrent_job(
     vm_latency_checkup_image_url,
     framework_service_account,
     default_latency_configmap,
+    cnv_current_version,
     first_latency_job_checkup_ready,
 ):
     # To prevent race condition we must first make sure the first job was configured successfully, and only then
@@ -309,6 +297,7 @@ def latency_disconnected_configmap_sriov(
 def latency_nonexistent_configmap_env_job(
     vm_latency_checkup_image_url,
     framework_service_account,
+    cnv_current_version,
 ):
     with create_latency_job(
         name=f"latency-{NONEXISTING_CONFIGMAP}-env-job",
@@ -323,6 +312,7 @@ def latency_nonexistent_configmap_env_job(
 def latency_no_env_variables_job(
     vm_latency_checkup_image_url,
     framework_service_account,
+    cnv_current_version,
 ):
     with create_latency_job(
         name="latency-no-env-variables-job",
@@ -338,12 +328,12 @@ def latency_no_env_variables_job(
 def latency_same_node_configmap(
     worker_node1,
     checkup_ns,
-    network_nad_name,
+    network_type,
 ):
     with create_latency_configmap(
         namespace_name=checkup_ns.name,
         network_attachment_definition_namespace=checkup_ns.name,
-        network_attachment_definition_name=network_nad_name,
+        network_attachment_definition_name=network_type.name,
         source_node=worker_node1.hostname,
         target_node=worker_node1.hostname,
         configmap_name="latency-same-node-configmap",
@@ -355,12 +345,12 @@ def latency_same_node_configmap(
 def latency_nonexistent_node_configmap(
     worker_node1,
     checkup_ns,
-    network_nad_name,
+    network_type,
 ):
     with create_latency_configmap(
         namespace_name=checkup_ns.name,
         network_attachment_definition_namespace=checkup_ns.name,
-        network_attachment_definition_name=network_nad_name,
+        network_attachment_definition_name=network_type.name,
         source_node=worker_node1.hostname,
         target_node="non-existent-node",
         configmap_name="latency-nonexistent-node-configmap",
@@ -384,43 +374,13 @@ def latency_nonexistent_nad_configmap(
 @pytest.fixture()
 def latency_nonexistent_namespace_configmap(
     checkup_ns,
-    network_nad_name,
+    network_type,
 ):
     with create_latency_configmap(
         namespace_name=checkup_ns.name,
         network_attachment_definition_namespace="non-existing-namespace",
-        network_attachment_definition_name=network_nad_name,
+        network_attachment_definition_name=network_type.name,
         configmap_name="latency-nonexistent-ns-configmap",
-    ) as configmap:
-        yield configmap
-
-
-@pytest.fixture()
-def latency_one_second_timeout_configmap(
-    checkup_ns,
-    checkup_nad,
-):
-    with create_latency_configmap(
-        configmap_name="latency-one-second-timeout-configmap",
-        network_attachment_definition_namespace=checkup_nad.namespace,
-        network_attachment_definition_name=checkup_nad.name,
-        namespace_name=checkup_ns.name,
-        timeout="1s",
-    ) as configmap:
-        yield configmap
-
-
-@pytest.fixture()
-def latency_zero_milliseconds_configmap(
-    checkup_ns,
-    checkup_nad,
-):
-    with create_latency_configmap(
-        configmap_name="latency-zero-milliseconds-configmap",
-        network_attachment_definition_namespace=checkup_nad.namespace,
-        network_attachment_definition_name=checkup_nad.name,
-        namespace_name=checkup_ns.name,
-        max_desired_latency_milliseconds="0",
     ) as configmap:
         yield configmap
 
@@ -429,6 +389,7 @@ def latency_zero_milliseconds_configmap(
 def latency_job(
     vm_latency_checkup_image_url,
     framework_service_account,
+    cnv_current_version,
     latency_configmap,
 ):
     configmap_name = latency_configmap.name
@@ -487,40 +448,3 @@ def latency_job_failure(latency_job):
 @pytest.fixture()
 def latency_concurrent_job_failure(latency_concurrent_job):
     wait_for_job_failure(job=latency_concurrent_job)
-
-
-@pytest.fixture()
-def latency_two_configmaps(checkup_ns, network_nad_name):
-    with create_latency_configmap(
-        namespace_name=checkup_ns.name,
-        network_attachment_definition_namespace=checkup_ns.name,
-        network_attachment_definition_name=network_nad_name,
-        configmap_name="latency-first-configmap",
-    ) as configmap1:
-        with create_latency_configmap(
-            namespace_name=checkup_ns.name,
-            network_attachment_definition_namespace=checkup_ns.name,
-            network_attachment_definition_name=network_nad_name,
-            configmap_name="latency-second-configmap",
-            max_desired_latency_milliseconds=MAX_DESIRED_LATENCY_MILLISECONDS,
-        ) as configmap2:
-            yield [configmap1, configmap2]
-
-
-@pytest.fixture()
-def latency_two_jobs(
-    vm_latency_checkup_image_url, framework_service_account, latency_two_configmaps
-):
-    with create_latency_job(
-        service_account=framework_service_account,
-        latency_configmap_name=latency_two_configmaps[0].name,
-        name="latency-first-job",
-        vm_latency_checkup_image=vm_latency_checkup_image_url,
-    ) as job1:
-        with create_latency_job(
-            service_account=framework_service_account,
-            latency_configmap_name=latency_two_configmaps[1].name,
-            name="latency-second-job",
-            vm_latency_checkup_image=vm_latency_checkup_image_url,
-        ) as job2:
-            yield [job1, job2]

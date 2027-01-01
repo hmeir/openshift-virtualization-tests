@@ -4,9 +4,9 @@ Connectivity over bond bridge on secondary interface
 from collections import OrderedDict
 
 import pytest
-from ocp_utilities.infra import cluster_resource
 
 import utilities.network
+from utilities.infra import cluster_resource
 from utilities.network import (
     BondNodeNetworkConfigurationPolicy,
     assert_ping_successful,
@@ -181,7 +181,6 @@ def ovs_linux_bond_bridge_attached_running_vmb(ovs_linux_bond_bridge_attached_vm
 
 
 class TestBondConnectivity:
-    @pytest.mark.gating
     @pytest.mark.polarion("CNV-3366")
     def test_bond(
         self,

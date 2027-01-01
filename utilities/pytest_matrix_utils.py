@@ -44,17 +44,11 @@ def online_resize_matrix(matrix):
 
 def hpp_matrix(matrix):
     matrix_to_return = []
-    hpp_sc_provisioners = [
-        StorageClass.Provisioner.HOSTPATH_CSI,
-        StorageClass.Provisioner.HOSTPATH,
-    ]
-
     for storage_class in matrix:
+        storage_class_object = cluster_resource(StorageClass)(name=[*storage_class][0])
         if (
-            cluster_resource(StorageClass)(
-                name=[*storage_class][0]
-            ).instance.provisioner
-            in hpp_sc_provisioners
+            storage_class_object.instance.provisioner
+            == cluster_resource(StorageClass).Provisioner.HOSTPATH_CSI
         ):
             matrix_to_return.append(storage_class)
     return matrix_to_return

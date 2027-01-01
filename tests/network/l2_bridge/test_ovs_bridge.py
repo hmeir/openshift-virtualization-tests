@@ -1,11 +1,11 @@
 from collections import OrderedDict
 
 import pytest
-from ocp_utilities.infra import cluster_resource
 
 from tests.network.constants import BRCNV
 from tests.network.utils import vm_for_brcnv_tests
 from utilities.constants import OVS_BRIDGE
+from utilities.infra import cluster_resource
 from utilities.network import (
     assert_ping_successful,
     compose_cloud_init_data_dict,

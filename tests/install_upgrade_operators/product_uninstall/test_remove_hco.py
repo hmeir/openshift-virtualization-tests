@@ -4,7 +4,6 @@ import pytest
 from ocp_resources.configmap import ConfigMap
 from ocp_resources.hyperconverged import HyperConverged
 from ocp_resources.secret import Secret
-from ocp_utilities.infra import cluster_resource
 from openshift.dynamic.exceptions import BadRequestError
 from pytest_testconfig import config as py_config
 
@@ -14,6 +13,7 @@ from utilities.hco import (
     get_hco_version,
     wait_for_hco_conditions,
 )
+from utilities.infra import cluster_resource
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 

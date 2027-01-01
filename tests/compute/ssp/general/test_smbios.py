@@ -5,13 +5,13 @@ Test SMBIOS values from kubevirt config are:
 """
 
 import pytest
-from ocp_utilities.infra import cluster_resource
 
 from tests.compute.ssp import utils as ssp_utils
+from utilities.infra import cluster_resource
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 
-pytestmark = [pytest.mark.post_upgrade, pytest.mark.gating]
+pytestmark = pytest.mark.post_upgrade
 
 
 @pytest.fixture()

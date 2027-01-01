@@ -19,10 +19,13 @@ from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.resource import ResourceEditor
 from ocp_resources.secret import Secret
 from ocp_resources.utils import TimeoutSampler
-from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 
-import tests.storage.utils as storage_utils
+from tests.storage.utils import (
+    check_disk_count_in_vm,
+    create_cirros_vm,
+    create_vm_from_dv,
+)
 from utilities.constants import (
     CDI_SECRETS,
     TIMEOUT_1MIN,
@@ -32,6 +35,7 @@ from utilities.constants import (
     Images,
 )
 from utilities.hco import ResourceEditorValidateHCOReconcile
+from utilities.infra import cluster_resource
 from utilities.storage import (
     check_upload_virtctl_result,
     create_dv,
@@ -171,6 +175,26 @@ def refresh_cdi_certificates(secrets):
 
 
 @pytest.fixture()
+def multi_storage_cirros_vm(
+    request, namespace, unprivileged_client, storage_class_matrix__function__
+):
+    storage_class = [*storage_class_matrix__function__][0]
+    with create_cirros_vm(
+        storage_class=storage_class,
+        namespace=namespace.name,
+        client=unprivileged_client,
+        dv_name=f"{request.param['dv_name']}-{storage_class}",
+        vm_name=f"{request.param['vm_name']}-{storage_class}",
+    ) as vm:
+        yield vm
+
+
+@pytest.fixture()
+def data_volume_template_metadata(multi_storage_cirros_vm):
+    return multi_storage_cirros_vm.data_volume_template["metadata"]
+
+
+@pytest.fixture()
 def dv_of_multi_storage_cirros_vm(
     data_volume_template_metadata,
 ):
@@ -207,7 +231,7 @@ def test_dv_delete_from_vm(
     dv_of_multi_storage_cirros_vm.delete(wait=True)
     # DV re-creation is triggered by VM
     running_vm(vm=multi_storage_cirros_vm, wait_for_interfaces=False)
-    storage_utils.check_disk_count_in_vm(vm=multi_storage_cirros_vm)
+    check_disk_count_in_vm(vm=multi_storage_cirros_vm)
 
 
 @pytest.mark.sno
@@ -234,8 +258,8 @@ def test_upload_after_certs_renewal(
         check_upload_virtctl_result(result=res)
         dv = DataVolume(namespace=namespace.name, name=dv_name)
         dv.wait_for_dv_success(timeout=TIMEOUT_1MIN)
-        with storage_utils.create_vm_from_dv(dv=dv, start=True) as vm:
-            storage_utils.check_disk_count_in_vm(vm=vm)
+        with create_vm_from_dv(dv=dv, start=True) as vm:
+            check_disk_count_in_vm(vm=vm)
 
 
 @pytest.mark.parametrize(
@@ -271,8 +295,8 @@ def test_import_clone_after_certs_renewal(
         storage_class=data_volume_multi_storage_scope_module.storage_class,
     ) as cdv:
         cdv.wait_for_dv_success(timeout=TIMEOUT_3MIN)
-        with storage_utils.create_vm_from_dv(dv=cdv, start=True) as vm:
-            storage_utils.check_disk_count_in_vm(vm=vm)
+        with create_vm_from_dv(dv=cdv, start=True) as vm:
+            check_disk_count_in_vm(vm=vm)
 
 
 @pytest.mark.sno
@@ -299,8 +323,8 @@ def test_upload_after_validate_aggregated_api_cert(
         check_upload_virtctl_result(result=res)
         dv = DataVolume(namespace=namespace.name, name=dv_name)
         dv.wait_for_dv_success(timeout=TIMEOUT_1MIN)
-        with storage_utils.create_vm_from_dv(dv=dv, start=True) as vm:
-            storage_utils.check_disk_count_in_vm(vm=vm)
+        with create_vm_from_dv(dv=dv, start=True) as vm:
+            check_disk_count_in_vm(vm=vm)
 
 
 @pytest.fixture()

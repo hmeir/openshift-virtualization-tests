@@ -1,6 +1,7 @@
 import pytest
+from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 
-from utilities.constants import TIMEOUT_8MIN
+from utilities.constants import TIMEOUT_2MIN, TIMEOUT_8MIN
 from utilities.virt import running_vm
 
 
@@ -26,3 +27,19 @@ def test_restore_multiple_ns(
     assert not imported_dv.exists
     assert pvc.status == pvc.Status.BOUND
     running_vm(vm=rhel_vm_for_backup)
+
+
+@pytest.mark.polarion("CNV-9078")
+def test_backup_exclude_pvc(
+    disabled_cdi_garbage_collector,
+    restore_exclude_pvc,
+    imported_dv,
+):
+    imported_dv.wait_for_status(
+        status=imported_dv.Status.PENDING,
+        timeout=TIMEOUT_2MIN,
+        stop_status=imported_dv.Status.SUCCEEDED,
+    )
+    assert not PersistentVolumeClaim(
+        namespace=imported_dv.namespace, name=imported_dv.name
+    ).exists

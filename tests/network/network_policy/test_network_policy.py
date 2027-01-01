@@ -5,12 +5,11 @@ import shlex
 
 import pytest
 from ocp_resources.network_policy import NetworkPolicy
-from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.exceptions import CommandExecFailed
 from pyhelper_utils.shell import run_ssh_commands
 
 from utilities.constants import PORT_80
-from utilities.infra import create_ns
+from utilities.infra import cluster_resource, create_ns
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 

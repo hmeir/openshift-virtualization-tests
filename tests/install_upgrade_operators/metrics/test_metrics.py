@@ -7,7 +7,7 @@ from tests.install_upgrade_operators.metrics.utils import (
 )
 
 
-pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno, pytest.mark.gating]
+pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 
 
 @pytest.mark.parametrize(

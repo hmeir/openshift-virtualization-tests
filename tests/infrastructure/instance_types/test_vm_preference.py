@@ -3,9 +3,6 @@ import pytest
 from tests.infrastructure.instance_types.constants import ALL_OPTIONS_VM_PREFERENCE_SPEC
 
 
-pytestmark = pytest.mark.gating
-
-
 class TestVmPreference:
     @pytest.mark.parametrize(
         "common_vm_preference_param_dict",

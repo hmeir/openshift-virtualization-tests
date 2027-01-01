@@ -1,18 +1,19 @@
 import logging
-import re
 import shlex
 from contextlib import contextmanager
 
-from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
+from ocp_resources.utils import TimeoutExpiredError
 from pyhelper_utils.shell import run_ssh_commands
 
-from tests.compute.utils import kill_processes_by_name_linux
-from utilities.constants import TCP_TIMEOUT_30SEC, TIMEOUT_1MIN, TIMEOUT_5SEC
+from tests.compute.utils import (
+    fetch_pid_from_linux_vm,
+    kill_processes_by_name_linux,
+    start_and_fetch_processid_on_linux_vm,
+)
+from utilities.constants import TCP_TIMEOUT_30SEC
 from utilities.hco import update_hco_annotations
 from utilities.virt import (
-    fetch_pid_from_linux_vm,
     migrate_vm_and_verify,
-    start_and_fetch_processid_on_linux_vm,
     verify_vm_migrated,
     wait_for_migration_finished,
     wait_for_updated_kv_value,
@@ -119,29 +120,6 @@ def verify_stress_ng_pid_not_changed(vm, initial_pid, windows=False):
     assert (
         initial_pid == current_stress_ng_pid
     ), f"stress-ng pid changed. Before: {initial_pid}. Current: {current_stress_ng_pid}"
-
-
-def verify_wsl2_guest_running(vm, timeout=TIMEOUT_1MIN):
-    def _get_wsl2_running_status():
-        guests_status = run_ssh_commands(
-            host=vm.ssh_exec,
-            commands=shlex.split("powershell.exe -command wsl -l -v"),
-            tcp_timeout=TCP_TIMEOUT_30SEC,
-        )[0]
-        guests_status = guests_status.replace("\x00", "")
-        LOGGER.info(guests_status)
-        return re.search(r".*(Running).*\n", guests_status) is not None
-
-    sampler = TimeoutSampler(
-        wait_timeout=timeout, sleep=TIMEOUT_5SEC, func=_get_wsl2_running_status
-    )
-    try:
-        for sample in sampler:
-            if sample:
-                return True
-    except TimeoutExpiredError:
-        LOGGER.error("WSL2 guest is not running in the VM!")
-        raise
 
 
 def start_stress_on_vm(vm, stress_command):

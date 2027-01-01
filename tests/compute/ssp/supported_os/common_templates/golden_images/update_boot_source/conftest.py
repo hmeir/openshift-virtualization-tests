@@ -4,6 +4,7 @@ import pytest
 from ocp_resources.cdi import CDI
 from ocp_resources.data_import_cron import DataImportCron
 from ocp_resources.data_source import DataSource
+from ocp_resources.datavolume import DataVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.ssp import SSP
 from ocp_resources.utils import TimeoutSampler
@@ -46,6 +47,17 @@ def enabled_common_boot_image_import_feature_gate_scope_class(
         hco_resource=hyperconverged_resource_scope_class,
         admin_client=admin_client,
         namespace=golden_images_namespace,
+    )
+
+
+@pytest.fixture()
+def golden_images_data_volumes_scope_function(admin_client, golden_images_namespace):
+    return list(
+        DataVolume.get(
+            dyn_client=admin_client,
+            namespace=golden_images_namespace.name,
+            label_selector=RESOURCE_MANAGED_BY_DATA_IMPORT_CRON_LABEL,
+        )
     )
 
 

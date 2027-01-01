@@ -2,7 +2,6 @@ import logging
 
 import pytest
 from ocp_resources.node import Node
-from ocp_utilities.infra import cluster_resource
 
 from tests.install_upgrade_operators.node_component.utils import (
     SELECTORS,
@@ -27,6 +26,7 @@ from utilities.constants import (
 )
 from utilities.hco import add_labels_to_nodes, apply_np_changes, wait_for_hco_conditions
 from utilities.infra import (
+    cluster_resource,
     get_daemonset_by_name,
     get_deployment_by_name,
     get_subscription,

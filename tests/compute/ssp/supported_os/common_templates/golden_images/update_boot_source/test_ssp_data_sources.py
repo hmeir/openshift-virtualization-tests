@@ -43,7 +43,6 @@ DATA_SOURCE_MANAGED_BY_CDI_LABEL = (
 pytestmark = pytest.mark.post_upgrade
 
 
-@contextmanager
 def dv_for_data_source(name, data_source, admin_client):
     artifactory_secret = get_artifactory_secret(namespace=data_source.namespace)
     artifactory_config_map = get_artifactory_config_map(namespace=data_source.namespace)
@@ -335,36 +334,33 @@ def uploaded_dv_for_dangling_data_source_scope_function(
     LOGGER.info(
         f"Create DV {expected_pvc_name} for dataSource {data_source_by_name_scope_function.name}"
     )
-    with dv_for_data_source(
+    yield from dv_for_data_source(
         name=expected_pvc_name,
         data_source=data_source_by_name_scope_function,
         admin_client=admin_client,
-    ) as dv:
-        yield dv
+    )
 
 
 @pytest.fixture()
 def created_dv_for_data_import_cron_managed_data_source_scope_function(
     admin_client, golden_images_namespace, data_source_by_name_scope_function
 ):
-    with dv_for_data_source(
+    yield from dv_for_data_source(
         name=data_source_by_name_scope_function.instance.spec.source.pvc.name,
         data_source=data_source_by_name_scope_function,
         admin_client=admin_client,
-    ) as dv:
-        yield dv
+    )
 
 
 @pytest.fixture(scope="class")
 def created_dv_for_data_import_cron_managed_data_source_scope_class(
     admin_client, golden_images_namespace, data_source_by_name_scope_class
 ):
-    with dv_for_data_source(
+    yield from dv_for_data_source(
         name=data_source_by_name_scope_class.instance.spec.source.pvc.name,
         data_source=data_source_by_name_scope_class,
         admin_client=admin_client,
-    ) as dv:
-        yield dv
+    )
 
 
 @pytest.fixture()

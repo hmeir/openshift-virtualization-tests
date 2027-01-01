@@ -6,9 +6,6 @@ from utilities.constants import (
 )
 
 
-pytestmark = pytest.mark.gating
-
-
 @pytest.mark.usefixtures("disabled_common_boot_image_import_feature_gate_scope_class")
 class TestDisableCommonBootImageImport:
     @pytest.mark.polarion("CNV-7473")

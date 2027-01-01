@@ -4,12 +4,10 @@ Automation for Hot Plug
 import shlex
 
 import pytest
-from ocp_resources.datavolume import DataVolume
-from ocp_resources.storage_profile import StorageProfile
-from ocp_utilities.infra import cluster_resource
 
 from tests.os_params import WINDOWS_LATEST, WINDOWS_LATEST_LABELS
 from utilities.constants import HOTPLUG_DISK_SERIAL
+from utilities.infra import cluster_resource
 from utilities.storage import (
     assert_disk_serial,
     assert_hotplugvolume_nonexist_optional_restart,
@@ -17,28 +15,14 @@ from utilities.storage import (
     virtctl_volume,
     wait_for_vm_volume_ready,
 )
-from utilities.virt import (
-    VirtualMachineForTests,
-    fedora_vm_body,
-    migrate_vm_and_verify,
-    running_vm,
-)
+from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 
 pytestmark = pytest.mark.post_upgrade
 
 
-def is_dv_migratable(dv):
-    return (
-        cluster_resource(StorageProfile)(name=dv.storage_class)
-        .instance.status.get("claimPropertySets")[0]
-        .get("accessModes")[0]
-        == DataVolume.AccessMode.RWX
-    )
-
-
 @pytest.fixture()
-def blank_disk_dv_multi_storage(namespace, storage_class_matrix__function__):
+def blank_disk_dv(namespace, storage_class_matrix__function__):
     with create_dv(
         source="blank",
         dv_name="blank-dv",
@@ -93,7 +77,6 @@ def hotplug_volume_windows(
 
 
 @pytest.mark.sno
-@pytest.mark.gating
 @pytest.mark.polarion("CNV-5508")
 def test_hotplugvolumes_feature_gate(kubevirt_feature_gates):
     hotplug_volumes = "HotplugVolumes"
@@ -103,7 +86,6 @@ def test_hotplugvolumes_feature_gate(kubevirt_feature_gates):
 
 
 @pytest.mark.sno
-@pytest.mark.gating
 @pytest.mark.polarion("CNV-6013")
 @pytest.mark.parametrize(
     "hotplug_volume",
@@ -112,18 +94,15 @@ def test_hotplugvolumes_feature_gate(kubevirt_feature_gates):
 )
 def test_hotplug_volume_with_serial(
     namespace,
-    blank_disk_dv_multi_storage,
+    blank_disk_dv,
     fedora_vm_for_hotplug,
     hotplug_volume,
 ):
     wait_for_vm_volume_ready(vm=fedora_vm_for_hotplug)
     assert_disk_serial(vm=fedora_vm_for_hotplug)
-    if is_dv_migratable(dv=blank_disk_dv_multi_storage):
-        migrate_vm_and_verify(vm=fedora_vm_for_hotplug, check_ssh_connectivity=True)
 
 
 @pytest.mark.sno
-@pytest.mark.gating
 @pytest.mark.polarion("CNV-6014")
 @pytest.mark.parametrize(
     "hotplug_volume",
@@ -132,7 +111,7 @@ def test_hotplug_volume_with_serial(
 )
 def test_hotplug_volume_with_persist(
     namespace,
-    blank_disk_dv_multi_storage,
+    blank_disk_dv,
     fedora_vm_for_hotplug,
     hotplug_volume,
 ):
@@ -140,12 +119,9 @@ def test_hotplug_volume_with_persist(
     assert_hotplugvolume_nonexist_optional_restart(
         vm=fedora_vm_for_hotplug, restart=True
     )
-    if is_dv_migratable(dv=blank_disk_dv_multi_storage):
-        migrate_vm_and_verify(vm=fedora_vm_for_hotplug, check_ssh_connectivity=True)
 
 
 @pytest.mark.sno
-@pytest.mark.gating
 @pytest.mark.polarion("CNV-6425")
 @pytest.mark.parametrize(
     "hotplug_volume",
@@ -154,7 +130,7 @@ def test_hotplug_volume_with_persist(
 )
 def test_hotplug_volume_with_serial_and_persist(
     namespace,
-    blank_disk_dv_multi_storage,
+    blank_disk_dv,
     fedora_vm_for_hotplug,
     hotplug_volume,
 ):
@@ -163,8 +139,6 @@ def test_hotplug_volume_with_serial_and_persist(
     assert_hotplugvolume_nonexist_optional_restart(
         vm=fedora_vm_for_hotplug, restart=True
     )
-    if is_dv_migratable(dv=blank_disk_dv_multi_storage):
-        migrate_vm_and_verify(vm=fedora_vm_for_hotplug, check_ssh_connectivity=True)
 
 
 @pytest.mark.tier3
@@ -195,7 +169,7 @@ def test_windows_hotplug(
     skip_upstream,
     unprivileged_client,
     namespace,
-    blank_disk_dv_multi_storage,
+    blank_disk_dv,
     data_volume_multi_storage_scope_function,
     vm_instance_from_template_multi_storage_scope_function,
     started_windows_vm,
@@ -210,8 +184,3 @@ def test_windows_hotplug(
         vm=vm_instance_from_template_multi_storage_scope_function,
         restart=True,
     )
-    if is_dv_migratable(dv=blank_disk_dv_multi_storage):
-        migrate_vm_and_verify(
-            vm=vm_instance_from_template_multi_storage_scope_function,
-            check_ssh_connectivity=True,
-        )

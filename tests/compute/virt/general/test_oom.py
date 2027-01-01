@@ -10,7 +10,6 @@ from multiprocessing import Process
 
 import pytest
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
-from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 from pytest_testconfig import py_config
 
@@ -19,6 +18,7 @@ from tests.compute.virt.constants import STRESS_CPU_MEM_IO_COMMAND
 from tests.compute.virt.utils import start_stress_on_vm
 from tests.os_params import WINDOWS_10_TEMPLATE_LABELS
 from utilities.constants import TCP_TIMEOUT_30SEC, TIMEOUT_15MIN, Images
+from utilities.infra import cluster_resource
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 

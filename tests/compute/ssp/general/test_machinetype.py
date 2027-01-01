@@ -1,14 +1,21 @@
 # -*- coding: utf-8 -*-
 import logging
+import re
+import shlex
 
 import pytest
-from ocp_utilities.infra import cluster_resource
 from openshift.dynamic.exceptions import UnprocessibleEntityError
-from pytest_testconfig import config as py_config
+from pyhelper_utils.shell import run_ssh_commands
+from pytest_testconfig import py_config
 
 from tests.compute.ssp.constants import MachineTypesNames
-from tests.os_params import RHEL_8_8, RHEL_8_8_TEMPLATE_LABELS
-from utilities.hco import is_hco_tainted, update_hco_annotations
+from tests.os_params import (
+    RHEL_6_10_TEMPLATE_LABELS,
+    RHEL_7_8,
+    RHEL_7_8_TEMPLATE_LABELS,
+)
+from utilities.hco import update_hco_annotations
+from utilities.infra import cluster_resource
 from utilities.virt import (
     VirtualMachineForTests,
     fedora_vm_body,
@@ -38,27 +45,25 @@ def validate_machine_type(expected_machine_type, vm):
     ), f"libvirt machine type {vmi_xml_machine_type} does not match expected type {expected_machine_type}"
 
 
-@pytest.fixture()
-def updated_hco_emulated_machine_i440fx(
-    hyperconverged_resource_scope_function,
-    admin_client,
-    hco_namespace,
-):
-    annotations_path = "emulatedMachines"
-    with update_hco_annotations(
-        resource=hyperconverged_resource_scope_function,
-        path=annotations_path,
-        value=[MachineTypesNames.pc_i440fx_rhel7_6],
-    ):
-        wait_for_updated_kv_value(
-            admin_client=admin_client,
-            hco_namespace=hco_namespace,
-            path=[annotations_path],
-            value=[MachineTypesNames.pc_i440fx_rhel7_6],
-        )
-        yield
-    assert not is_hco_tainted(
-        admin_client=admin_client, hco_namespace=hco_namespace.name
+def validate_cpu_chip_version(expected_machine_type, vm):
+    LOGGER.info(
+        f"Validating cpu chip version of vm to expected value: {expected_machine_type}."
+    )
+    expected_machine_info = re.search(
+        r"((?P<type>.*?)-)?(?P<model>.*)-(?P<os_name>\D*)(?P<os_version>.*)",
+        expected_machine_type,
+    ).groupdict()
+    linux_vm_lshw_cpu_version = run_ssh_commands(
+        host=vm.ssh_exec,
+        commands=[shlex.split("sudo /sbin/lshw -C cpu | grep version")],
+    )[0].lower()
+    linux_vm_lshw_machine_info = re.search(
+        r"(?<=: )(?P<os_name>.*?)(-|\s)(?P<os_version>\S*)(\s(?P<type>\S*))?\s\((?P<model>\S*)",
+        linux_vm_lshw_cpu_version,
+    ).groupdict()
+    assert expected_machine_info == linux_vm_lshw_machine_info, (
+        f"vm cpu version info: {linux_vm_lshw_machine_info}, "
+        f"does not match expected machine info: {expected_machine_info}"
     )
 
 
@@ -96,6 +101,27 @@ def updated_configmap_machine_type(
             hco_namespace=hco_namespace,
             path=["machineType"],
             value=machine_type,
+        )
+        yield
+
+
+@pytest.fixture()
+def updated_hco_emulated_machine_i440fx(
+    hyperconverged_resource_scope_function,
+    admin_client,
+    hco_namespace,
+):
+    annotations_path = "emulatedMachines"
+    with update_hco_annotations(
+        resource=hyperconverged_resource_scope_function,
+        path=annotations_path,
+        value=[MachineTypesNames.pc_i440fx],
+    ):
+        wait_for_updated_kv_value(
+            admin_client=admin_client,
+            hco_namespace=hco_namespace,
+            path=[annotations_path],
+            value=[MachineTypesNames.pc_i440fx],
         )
         yield
 
@@ -141,7 +167,6 @@ def test_pc_q35_vm_machine_type(vm, expected):
     ],
     indirect=True,
 )
-@pytest.mark.gating
 def test_migrate_vm(
     machine_type_from_kubevirt_config,
     vm,
@@ -164,7 +189,6 @@ def test_migrate_vm(
     ],
     indirect=True,
 )
-@pytest.mark.gating
 def test_machine_type_after_cm_update(
     machine_type_from_kubevirt_config,
     vm,
@@ -200,7 +224,6 @@ def test_machine_type_after_cm_update(
     ],
     indirect=True,
 )
-@pytest.mark.gating
 def test_machine_type_cm_update(updated_configmap_machine_type, vm):
     """Test machine type change in ConfigMap; new VM gets new value"""
 
@@ -222,23 +245,12 @@ def test_unsupported_machine_type(namespace, unprivileged_client):
             pytest.fail("VM created with invalid machine type.")
 
 
-@pytest.mark.gating
 @pytest.mark.polarion("CNV-5658")
 def test_major_release_machine_type(machine_type_from_kubevirt_config):
     # CNV should always use a major release for machine type, for example: pc-q35-rhel8.3.0
     assert machine_type_from_kubevirt_config.endswith(
         ".0"
     ), f"Machine type should be a major release {machine_type_from_kubevirt_config}"
-
-
-@pytest.mark.gating
-@pytest.mark.polarion("CNV-8561")
-def test_machine_type_as_rhel_9_2(machine_type_from_kubevirt_config):
-    """Verify that machine type in KubeVirt CR match the value pc-q35-rhel9.2.0"""
-    assert machine_type_from_kubevirt_config == MachineTypesNames.pc_q35_rhel9_2, (
-        f"Machine type value is {machine_type_from_kubevirt_config}"
-        f"does not match with {MachineTypesNames.pc_q35_rhel9_2}"
-    )
 
 
 @pytest.mark.parametrize(
@@ -248,14 +260,14 @@ def test_machine_type_as_rhel_9_2(machine_type_from_kubevirt_config):
     [
         pytest.param(
             {
-                "dv_name": RHEL_8_8_TEMPLATE_LABELS["os"],
-                "image": RHEL_8_8["image_path"],
-                "dv_size": RHEL_8_8["dv_size"],
+                "dv_name": RHEL_7_8_TEMPLATE_LABELS["os"],
+                "image": RHEL_7_8["image_path"],
+                "dv_size": RHEL_7_8["dv_size"],
                 "storage_class": py_config["default_storage_class"],
             },
             {
                 "vm_name": "legacy-vm",
-                "template_labels": RHEL_8_8_TEMPLATE_LABELS,
+                "template_labels": RHEL_6_10_TEMPLATE_LABELS,
                 "machine_type": MachineTypesNames.pc_i440fx_rhel7_6,
             },
             MachineTypesNames.pc_i440fx_rhel7_6,
@@ -276,4 +288,17 @@ def test_legacy_machine_type(
     validate_machine_type(
         vm=vm_from_template_scope_function,
         expected_machine_type=expected_machine_type,
+    )
+    validate_cpu_chip_version(
+        vm=vm_from_template_scope_function,
+        expected_machine_type=expected_machine_type,
+    )
+
+
+@pytest.mark.polarion("CNV-8561")
+def test_machine_type_as_rhel_8_6(machine_type_from_kubevirt_config):
+    """Verify that machine type im KubeVirt CR match the value pc-q35-rhel8.6.0"""
+    assert machine_type_from_kubevirt_config == MachineTypesNames.pc_q35_rhel8_6, (
+        f"Machine type value is {machine_type_from_kubevirt_config}"
+        f"does not match with {MachineTypesNames.pc_q35_rhel8_6}"
     )

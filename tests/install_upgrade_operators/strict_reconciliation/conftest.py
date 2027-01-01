@@ -151,6 +151,33 @@ def hco_with_non_default_feature_gates(
 
 
 @pytest.fixture()
+def updated_delete_resource(
+    request,
+    admin_client,
+    hco_namespace,
+):
+    cr = request.param["resource_func"](
+        admin_client=admin_client, hco_namespace=hco_namespace
+    )
+    with ResourceEditorValidateHCOReconcile(
+        patches={cr: request.param["rpatch"]},
+        action="replace",
+        list_resource_reconcile=request.param.get(
+            "list_resource_reconcile", [KubeVirt]
+        ),
+        wait_for_reconcile_post_update=True,
+    ):
+        yield
+
+
+@pytest.fixture(scope="session")
+def default_feature_gates_scope_session(kubevirt_resource_scope_session):
+    return (
+        kubevirt_resource_scope_session.instance.spec.configuration.developerConfiguration.featureGates
+    )
+
+
+@pytest.fixture()
 def hco_status_related_objects_scope_function(hyperconverged_resource_scope_function):
     """
     Gets HCO.status.relatedObjects list

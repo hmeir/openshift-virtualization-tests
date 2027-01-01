@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 import pytest
 from ocp_resources.custom_resource_definition import CustomResourceDefinition
-from ocp_utilities.infra import cluster_resource
+
+from utilities.infra import cluster_resource
 
 
 @pytest.fixture(scope="module")

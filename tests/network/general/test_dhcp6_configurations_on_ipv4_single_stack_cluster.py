@@ -1,9 +1,9 @@
 import logging
 
 import pytest
-from ocp_utilities.infra import cluster_resource
 
 from utilities.constants import OS_FLAVOR_CIRROS, Images
+from utilities.infra import cluster_resource
 from utilities.virt import CIRROS_IMAGE, VirtualMachineForTests, running_vm
 
 

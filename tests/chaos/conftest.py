@@ -23,25 +23,19 @@ from utilities.constants import (
     KUBEMACPOOL_MAC_CONTROLLER_MANAGER,
     OS_FLAVOR_RHEL,
     PORT_80,
-    TIMEOUT_2MIN,
     TIMEOUT_3MIN,
     TIMEOUT_5SEC,
     TIMEOUT_10MIN,
-    TIMEOUT_10SEC,
     Images,
     NamespacesNames,
 )
 from utilities.infra import (
     ExecCommandOnPod,
     create_ns,
-    get_artifactory_config_map,
-    get_artifactory_secret,
     get_nodes_with_label,
     get_pod_by_name_prefix,
-    get_utility_pods_from_nodes,
     label_nodes,
     scale_deployment_replicas,
-    utility_daemonset_for_custom_tests,
     wait_for_node_status,
 )
 from utilities.virt import VirtualMachineForTests, running_vm
@@ -50,7 +44,7 @@ from utilities.virt import VirtualMachineForTests, running_vm
 LOGGER = logging.getLogger(__name__)
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture()
 def chaos_namespace():
     yield from create_ns(name=NamespacesNames.CHAOS)
 
@@ -87,14 +81,7 @@ def chaos_vm_rhel9(admin_client, chaos_namespace):
 
 
 @pytest.fixture()
-def chaos_dv_rhel9(
-    request,
-    admin_client,
-    chaos_namespace,
-    rhel9_http_image_url,
-    artifactory_secret_chaos_namespace_scope_module,
-    artifactory_config_map_chaos_namespace_scope_module,
-):
+def chaos_dv_rhel9(request, admin_client, chaos_namespace, rhel9_http_image_url):
     yield cluster_resource(DataVolume)(
         source="http",
         name="chaos-dv",
@@ -104,8 +91,6 @@ def chaos_dv_rhel9(
         size=Images.Rhel.DEFAULT_DV_SIZE,
         storage_class=request.param["storage_class"],
         client=admin_client,
-        secret=artifactory_secret_chaos_namespace_scope_module,
-        cert_configmap=artifactory_config_map_chaos_namespace_scope_module.name,
     )
 
 
@@ -262,7 +247,7 @@ def cluster_monitoring_process(admin_client, hco_namespace, chaos_namespace):
 def chaos_worker_background_process(
     request,
     workers,
-    utility_pods_for_chaos_tests,
+    workers_utility_pods,
 ):
     """
     Creates a process that, when started,
@@ -284,7 +269,7 @@ def chaos_worker_background_process(
     background_process = multiprocessing.Process(
         name=process_name,
         target=lambda: ExecCommandOnPod(
-            utility_pods=utility_pods_for_chaos_tests, node=target_node
+            utility_pods=workers_utility_pods, node=target_node
         ).exec(
             command=request.param["background_command"],
             chroot_host=False,
@@ -299,15 +284,16 @@ def chaos_worker_background_process(
 
 @pytest.fixture()
 def nginx_monitoring_process(
+    request,
     masters,
     masters_utility_pods,
     vm_with_nginx_service,
 ):
     nginx_monitoring_process = create_nginx_monitoring_process(
         url=f"{vm_with_nginx_service.custom_service.instance.spec.clusterIPs[0]}:{PORT_80}",
-        curl_timeout=TIMEOUT_10SEC,
-        sampling_duration=TIMEOUT_2MIN,
-        sampling_interval=TIMEOUT_5SEC,
+        curl_timeout=request.param["curl_timeout"],
+        sampling_duration=request.param["sampling_duration"],
+        sampling_interval=request.param["sampling_interval"],
         utility_pods=masters_utility_pods,
         master_host_node=random.choice(masters),
     )
@@ -318,24 +304,17 @@ def nginx_monitoring_process(
 
 
 @pytest.fixture()
-def vm_with_nginx_service(chaos_namespace, admin_client, workers_utility_pods, workers):
+def vm_with_nginx_service(chaos_namespace, admin_client):
     yield from create_vm_with_nginx_service(
-        chaos_namespace=chaos_namespace,
-        admin_client=admin_client,
-        utility_pods=workers_utility_pods,
-        node=random.choice(workers),
+        chaos_namespace=chaos_namespace, admin_client=admin_client
     )
 
 
 @pytest.fixture()
-def vm_with_nginx_service_and_node_selector(
-    chaos_namespace, admin_client, workers_utility_pods, workers
-):
+def vm_with_nginx_service_and_node_selector(chaos_namespace, admin_client):
     yield from create_vm_with_nginx_service(
         chaos_namespace=chaos_namespace,
         admin_client=admin_client,
-        utility_pods=workers_utility_pods,
-        node=random.choice(workers),
         node_selector_label=HOST_LABEL,
     )
 
@@ -358,55 +337,5 @@ def label_migration_target_node_for_chaos(workers, vm_with_nginx_service):
 
 
 @pytest.fixture()
-def utility_daemonset_for_chaos_tests(
-    is_upstream_distribution,
-    generated_pulled_secret,
-    cnv_tests_utilities_service_account,
-):
-    """
-    Deploy utility daemonset into the cnv-tests-utilities namespace.
-    This daemonset deploys a pod on every node with the label "chaos=true" and the main usage
-    is to run stress-ng commands on the hosts.
-    """
-    yield from utility_daemonset_for_custom_tests(
-        is_upstream_distribution=is_upstream_distribution,
-        generated_pulled_secret=generated_pulled_secret,
-        cnv_tests_utilities_service_account=cnv_tests_utilities_service_account,
-        label=CHAOS_LABEL_KEY,
-        node_selector_label=CHAOS_LABEL,
-        delete_pod_resources_limit=True,
-    )
-
-
-@pytest.fixture
-def utility_pods_for_chaos_tests(
-    admin_client,
-    workers,
-    utility_daemonset_for_chaos_tests,
-):
-    return get_utility_pods_from_nodes(
-        nodes=get_nodes_with_label(nodes=workers, label=CHAOS_LABEL_KEY),
-        admin_client=admin_client,
-        label_selector=f"cnv-test={utility_daemonset_for_chaos_tests.instance.metadata.labels['cnv-test']}",
-    )
-
-
-@pytest.fixture()
 def vm_node_with_chaos_label(vm_with_nginx_service):
     yield from label_nodes(nodes=[vm_with_nginx_service.vmi.node], labels=CHAOS_LABEL)
-
-
-@pytest.fixture(scope="module")
-def artifactory_secret_chaos_namespace_scope_module(chaos_namespace):
-    artifactory_secret = get_artifactory_secret(namespace=chaos_namespace.name)
-    yield artifactory_secret
-    if artifactory_secret.exists:
-        artifactory_secret.clean_up()
-
-
-@pytest.fixture(scope="module")
-def artifactory_config_map_chaos_namespace_scope_module(chaos_namespace):
-    artifactory_config_map = get_artifactory_config_map(namespace=chaos_namespace.name)
-    yield artifactory_config_map
-    if artifactory_config_map.exists:
-        artifactory_config_map.clean_up()

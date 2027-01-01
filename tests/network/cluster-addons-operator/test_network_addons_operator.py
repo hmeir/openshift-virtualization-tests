@@ -14,11 +14,11 @@ from ocp_resources.security_context_constraints import SecurityContextConstraint
 from ocp_resources.service import Service
 from ocp_resources.service_account import ServiceAccount
 from ocp_resources.validating_webhook_config import ValidatingWebhookConfiguration
-from ocp_utilities.infra import cluster_resource
 
 import utilities.network
 from tests.network.constants import EXPECTED_CNAO_COMP_NAMES
 from utilities.constants import CLUSTER_NETWORK_ADDONS_OPERATOR, LINUX_BRIDGE
+from utilities.infra import cluster_resource
 from utilities.virt import VirtualMachineForTests, fedora_vm_body
 
 
@@ -192,28 +192,18 @@ def net_add_op_bridge_attached_vm(namespace, net_add_op_br1test_nad):
         yield vm
 
 
-@pytest.mark.gating
 @pytest.mark.post_upgrade
 @pytest.mark.polarion("CNV-2520")
 def test_component_installed_by_operator(network_addons_config_scope_session):
     """
-    Verify that the network addons operator is supposed to install linuxBridge and kubeMacPool
-    (a mandatory default components), by checking if the components appears in
+    Verify that the network addons operator is supposed to install Linux-Bridge
+    (a mandatory default component), by checking if the component appears in
     the operator CR.
     """
-    component_name_in_cr_list = ["linuxBridge", "kubeMacPool"]
-    components_missing_list = []
-
-    for component_name in component_name_in_cr_list:
-        if (
-            component_name
-            not in network_addons_config_scope_session.instance.spec.keys()
-        ):
-            components_missing_list.append(component_name)
-    assert not components_missing_list, (
-        "One or more components are missing from the network operator CR."
-        f"\nComponents missing: {components_missing_list}"
-    )
+    component_name_in_cr = "linuxBridge"
+    assert (
+        component_name_in_cr in network_addons_config_scope_session.instance.spec.keys()
+    ), f"{component_name_in_cr} is missing from the network operator CR."
 
 
 @pytest.mark.post_upgrade

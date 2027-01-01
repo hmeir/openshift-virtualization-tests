@@ -1,7 +1,7 @@
 import pytest
 from kubernetes.client.rest import ApiException
-from ocp_utilities.infra import cluster_resource
 
+from utilities.infra import cluster_resource
 from utilities.network import assert_ping_successful, get_vmi_mac_address_by_iface_name
 from utilities.virt import VirtualMachineForTests
 
@@ -40,7 +40,6 @@ class TestKMPConnectivity:
             dst_ip=vm_b.manual_mac_out_pool_iface_config.ip_address,
         )
 
-    @pytest.mark.gating
     @pytest.mark.polarion("CNV-2241")
     def test_automatic_mac_from_pool_pod_network(self, mac_pool, vm_a, vm_b):
         """Test that automatic mac address assigned to POD's masquerade network
@@ -56,7 +55,6 @@ class TestKMPConnectivity:
             dst_ip=vm_b.default_masquerade_iface_config.ip_address,
         )
 
-    @pytest.mark.gating
     @pytest.mark.polarion("CNV-2155")
     def test_automatic_mac_from_pool(self, mac_pool, vm_a, vm_b):
         """Test that automatic mac address assigned to interface
@@ -86,7 +84,6 @@ class TestKMPConnectivity:
             dst_ip=vm_b.auto_mac_tuning_iface_config.ip_address,
         )
 
-    @pytest.mark.gating
     @pytest.mark.polarion("CNV-2157")
     def test_mac_preserved_after_shutdown(
         self, restarted_vmi_a, restarted_vmi_b, vm_a, vm_b

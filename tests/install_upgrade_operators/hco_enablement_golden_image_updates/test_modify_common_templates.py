@@ -19,8 +19,6 @@ from utilities.constants import SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME
 from utilities.hco import ResourceEditorValidateHCOReconcile
 
 
-pytestmark = pytest.mark.gating
-
 COMMON_TEMPLATE_DISABLE = {DATA_IMPORT_CRON_ENABLE: "false"}
 COMMON_TEMPLATE_ENABLE = {DATA_IMPORT_CRON_ENABLE: "true"}
 UPDATE_TEMPLATE_SCHEDULE = {"spec->schedule": "* * * * *"}

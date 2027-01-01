@@ -1,9 +1,14 @@
+import copy
 import logging
+import re
 
 import pytest
+from ocp_resources.node_network_state import NodeNetworkState
+from ocp_resources.resource import ResourceEditor
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from openshift.dynamic.exceptions import ResourceNotFoundError
 
+from tests.network.nmstate.constants import PUBLIC_DNS_SERVER_IP
 from tests.network.utils import assert_nncp_successfully_configured
 from utilities.constants import NMSTATE_HANDLER, TIMEOUT_5MIN, TIMEOUT_30SEC
 from utilities.exceptions import ResourceValueError
@@ -14,6 +19,10 @@ from utilities.network import (
 )
 
 
+DNS_CONF_FILE = "/etc/resolv.conf"
+CAT_RESOLV_CONF_CMD = f"cat {DNS_CONF_FILE}"
+
+
 LOGGER = logging.getLogger(__name__)
 IP_LIST = [{"ip": "1.1.1.1", "prefix-length": 24}]
 BRIDGE_NAME = "nm-sanity-br"
@@ -22,6 +31,10 @@ NNCP_CONFIGURING_STATUS = (
 )
 
 pytestmark = pytest.mark.sno
+
+
+class MoreThanTwoDNSError(Exception):
+    pass
 
 
 @pytest.fixture(scope="class")
@@ -70,6 +83,120 @@ def deleted_nmstate_pod_during_nncp_configuration(
             # Configuration in progress
             nmstate_pod_on_worker_1.delete(wait=True)
             return
+
+
+@pytest.fixture()
+def dns_gathered_current_nameservers(worker_node1_pod_executor):
+    dns_data = worker_node1_pod_executor.exec(command=CAT_RESOLV_CONF_CMD)
+    dns_nameservers = re.findall(
+        r"^(?!#).*?(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})", dns_data, re.MULTILINE
+    )
+    LOGGER.info(f"{DNS_CONF_FILE} currently holds: {dns_nameservers}")
+    return dns_nameservers
+
+
+@pytest.fixture()
+def dns_new_resolver(
+    worker_node1,
+    dns_gathered_current_nameservers,
+):
+    """
+    This fixture uses the current DNS configurations of the node and creates the new dns_resolver configurations in
+    order to configure the DNS.
+
+    dns_resolve should not contain duplicate entries.
+
+    Returns:
+        dns_resolver (dict): new dns setting to configure in the NNCP
+    """
+    dns_resolver = {
+        "config": {
+            "server": [dns_gathered_current_nameservers[-1], PUBLIC_DNS_SERVER_IP],
+        }
+    }
+
+    return dns_resolver
+
+
+@pytest.fixture()
+def worker1_saved_original_interface_configurations(worker_node1, nodes_occupied_nics):
+    nns = NodeNetworkState(name=worker_node1.name)
+    return nns.get_interface(name=(nodes_occupied_nics[worker_node1.name][0]))
+
+
+@pytest.fixture()
+def generated_common_nncp(
+    nodes_occupied_nics,
+    worker_node1,
+    worker1_saved_original_interface_configurations,
+):
+    node_nics = nodes_occupied_nics[worker_node1.name]
+    ipv4_data = worker1_saved_original_interface_configurations["ipv4"]
+    common_nncp_dict = {
+        "node_selector": worker_node1.hostname,
+        "ipv4_dhcp": ipv4_data["dhcp"],
+        "ipv4_enable": ipv4_data["enabled"],
+        "ipv4_auto_dns": ipv4_data["auto-dns"],
+        "interfaces_name": node_nics,
+    }
+    return common_nncp_dict
+
+
+@pytest.fixture()
+def dns_nncp(
+    worker_node1,
+    generated_common_nncp,
+):
+    with EthernetNetworkConfigurationPolicy(
+        name=f"dns-{name_prefix(worker_node1.name)}",
+        teardown=False,
+        **generated_common_nncp,
+    ) as nncp_dns:
+        yield nncp_dns
+    # Delete nncp without applying intermediate absent state.
+    nncp_dns.delete(wait=True)
+
+
+@pytest.fixture()
+def dns_nncp_configured(
+    dns_new_resolver,
+    dns_nncp,
+    worker1_saved_original_interface_configurations,
+):
+    LOGGER.info("Editing the existing NNCP with the new DNS configuration")
+    interfaces_dict = copy.deepcopy(
+        dict(worker1_saved_original_interface_configurations)
+    )
+    interfaces_dict["ipv4"]["auto-dns"] = False
+    with ResourceEditor(
+        patches={
+            dns_nncp: {
+                "spec": {
+                    "desiredState": {
+                        "dns-resolver": dns_new_resolver,
+                        "interfaces": [interfaces_dict],
+                    },
+                }
+            }
+        }
+    ):
+        dns_nncp.wait_for_status_success()
+        yield dns_nncp
+    dns_nncp.wait_for_status_success()
+
+
+@pytest.fixture()
+def assured_two_or_less_dns_nameservers(request, dns_gathered_current_nameservers):
+    dns_num_nameserver = len(dns_gathered_current_nameservers)
+    max_allowed_dns_nameservers = 2
+    if dns_num_nameserver > max_allowed_dns_nameservers:
+        LOGGER.error(
+            f"{DNS_CONF_FILE} has {dns_num_nameserver} nameservers configured (more than "
+            f"{max_allowed_dns_nameservers}!). {request.node.name} can only run on clusters that are configured with "
+            f"{max_allowed_dns_nameservers} or less "
+            "DNS nameservers"
+        )
+        raise MoreThanTwoDNSError
 
 
 @pytest.fixture()
@@ -136,6 +263,31 @@ def test_dynamic_ip(
         interfaces_name=[nodes_available_nics[worker_node1.name][-1]],
     ):
         LOGGER.info("NMstate: Test with dynamic IP")
+
+
+@pytest.mark.xfail(
+    raises=MoreThanTwoDNSError,
+)
+@pytest.mark.post_upgrade
+@pytest.mark.polarion("CNV-5724")
+def test_dns(
+    assured_two_or_less_dns_nameservers,
+    worker_node1,
+    dns_new_resolver,
+    worker_node1_pod_executor,
+    dns_nncp_configured,
+):
+    LOGGER.info("NMstate: Test DNS")
+
+    dns_current_state = worker_node1_pod_executor.exec(command=CAT_RESOLV_CONF_CMD)
+    dns_redhat_nameserver = dns_new_resolver["config"]["server"][0]
+    err_msg = "NNCP failed to configure the dns address {dns_server_ips} on the node's interface"
+    assert dns_redhat_nameserver in dns_current_state, err_msg.format(
+        dns_server_ips=dns_redhat_nameserver
+    )
+    assert PUBLIC_DNS_SERVER_IP in dns_current_state, err_msg.format(
+        dns_server_ips=PUBLIC_DNS_SERVER_IP
+    )
 
 
 @pytest.mark.polarion("CNV-5725")

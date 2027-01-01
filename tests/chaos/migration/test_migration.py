@@ -1,22 +1,14 @@
-import random
-
 import pytest
 from ocp_resources.deployment import Deployment
 from ocp_resources.virtual_machine_instance import VirtualMachineInstance
 
 from tests.chaos.constants import STRESS_NG
-from tests.chaos.migration.utils import (
-    assert_migration_result_and_cleanup,
-    verify_vmi_was_migrated,
-)
-from tests.chaos.utils import verify_vm_service_reachable
+from tests.chaos.migration.utils import verify_vmi_was_migrated
 from utilities.constants import (
-    PORT_80,
     TIMEOUT_2MIN,
-    TIMEOUT_3MIN,
     TIMEOUT_5MIN,
     TIMEOUT_5SEC,
-    TIMEOUT_15MIN,
+    TIMEOUT_10SEC,
     TIMEOUT_30SEC,
     NamespacesNames,
     StorageClassNames,
@@ -77,36 +69,30 @@ def test_pod_delete_migration(
 
 
 @pytest.mark.parametrize(
-    "chaos_worker_background_process",
+    "nginx_monitoring_process, chaos_worker_background_process",
     [
         pytest.param(
+            {
+                "curl_timeout": TIMEOUT_10SEC,
+                "sampling_duration": TIMEOUT_2MIN,
+                "sampling_interval": TIMEOUT_5SEC,
+            },
             {
                 "max_duration": TIMEOUT_2MIN,
                 # The background_command may change when we have tools to create more stress.
                 "background_command": f"{STRESS_NG}  --io 5 -t 120s",
                 "process_name": STRESS_NG,
             },
-            marks=pytest.mark.polarion("CNV-7302"),
-            id="io-stress",
-        ),
-        pytest.param(
-            {
-                "max_duration": TIMEOUT_2MIN,
-                "background_command": f"{STRESS_NG} --cpu 6 -t 120s",
-                "process_name": STRESS_NG,
-            },
-            marks=pytest.mark.polarion("CNV-7344"),
-            id="cpu-stress",
         ),
     ],
     indirect=True,
 )
 @pytest.mark.chaos
-def test_stress_migration_target_node(
-    workers,
-    workers_utility_pods,
+@pytest.mark.polarion("CNV-7302")
+def test_io_stress_migration_target_node(
     label_host_node,
     vm_with_nginx_service_and_node_selector,
+    nginx_monitoring_process,
     label_migration_target_node_for_chaos,
     chaos_worker_background_process,
     tainted_node_for_vm_nginx_migration,
@@ -115,16 +101,18 @@ def test_stress_migration_target_node(
     This experiment generates I/O load on the target node of a VM migration. The expected result is for the VM to
     eventually be successfully migrated.
     """
-    assert_migration_result_and_cleanup(
-        initial_node=tainted_node_for_vm_nginx_migration,
+    verify_vmi_was_migrated(
         vm=vm_with_nginx_service_and_node_selector,
-        chaos_worker_background_process=chaos_worker_background_process,
+        initial_node=tainted_node_for_vm_nginx_migration,
     )
-    verify_vm_service_reachable(
-        utility_pods=workers_utility_pods,
-        node=random.choice(workers),
-        url=f"{vm_with_nginx_service_and_node_selector.custom_service.instance.spec.clusterIPs[0]}:{PORT_80}",
-    )
+    chaos_worker_background_process.join()
+    nginx_monitoring_process.join()
+    assert (
+        nginx_monitoring_process.exitcode == 0
+    ), "The NGINX server running inside the VM failed to remain responsive during the sampling duration"
+    assert (
+        chaos_worker_background_process.exitcode == 0
+    ), "Background process execution failed"
 
 
 @pytest.mark.parametrize(
@@ -156,19 +144,6 @@ def test_stress_migration_target_node(
             marks=pytest.mark.polarion("CNV-7754"),
             id="ocs-operator",
         ),
-        pytest.param(
-            {"storage_class": StorageClassNames.CEPH_RBD},
-            {
-                "pod_prefix": "rook-ceph-osd",
-                "resource": Deployment,
-                "namespace_name": NamespacesNames.OPENSHIFT_STORAGE,
-                "ratio": 1,
-                "interval": TIMEOUT_5SEC,
-                "max_duration": TIMEOUT_3MIN,
-            },
-            marks=pytest.mark.polarion("CNV-7250"),
-            id="rook-ceph-osd",
-        ),
     ],
     indirect=True,
 )
@@ -189,35 +164,29 @@ def test_pod_delete_storage_migration(
 
 
 @pytest.mark.chaos
+@pytest.mark.polarion("CNV-7251")
 @pytest.mark.parametrize(
-    "chaos_worker_background_process",
+    "nginx_monitoring_process, chaos_worker_background_process",
     [
         pytest.param(
+            {
+                "curl_timeout": TIMEOUT_10SEC,
+                "sampling_duration": TIMEOUT_2MIN,
+                "sampling_interval": TIMEOUT_5SEC,
+            },
             {
                 "max_duration": TIMEOUT_2MIN,
                 "background_command": f"{STRESS_NG}  --io 5 -t 120s",
                 "process_name": STRESS_NG,
             },
-            marks=pytest.mark.polarion("CNV-7251"),
-            id="io-stress",
-        ),
-        pytest.param(
-            {
-                "max_duration": TIMEOUT_2MIN,
-                "background_command": f"{STRESS_NG} --cpu 6 -t 120s",
-                "process_name": STRESS_NG,
-            },
-            marks=pytest.mark.polarion("CNV-7345"),
-            id="cpu-stress",
         ),
     ],
     indirect=True,
 )
-def test_stress_migration_source_node(
-    workers,
-    workers_utility_pods,
+def test_io_stress_migration_source_node(
     vm_with_nginx_service,
     vm_node_with_chaos_label,
+    nginx_monitoring_process,
     chaos_worker_background_process,
     tainted_node_for_vm_nginx_migration,
 ):
@@ -225,57 +194,15 @@ def test_stress_migration_source_node(
     This experiment generates I/O load on the source node of a VM migration. The expected result is for the VM to
     eventually be successfully migrated.
     """
-    assert_migration_result_and_cleanup(
+    verify_vmi_was_migrated(
         vm=vm_with_nginx_service,
         initial_node=tainted_node_for_vm_nginx_migration,
-        chaos_worker_background_process=chaos_worker_background_process,
     )
-    verify_vm_service_reachable(
-        utility_pods=workers_utility_pods,
-        node=random.choice(workers),
-        url=f"{vm_with_nginx_service.custom_service.instance.spec.clusterIPs[0]}:{PORT_80}",
-    )
-
-
-@pytest.mark.chaos
-@pytest.mark.polarion("CNV-6120")
-def test_migration_reboot_source_node(
-    chaos_migration_policy,
-    vm_with_nginx_service,
-    tainted_node_for_vm_nginx_migration,
-    rebooted_source_node,
-):
-    """
-    This experiment restarts the source node during the VM migration.
-    'bandwidthPerMigration' is for prolonging the duration of migration.
-    The expected result is for the VM to eventually be successfully migrated.
-    """
-
-    assert verify_vmi_was_migrated(
-        vm=vm_with_nginx_service,
-        initial_node=tainted_node_for_vm_nginx_migration,
-        timeout=TIMEOUT_15MIN,
-    ), "The VMI has not been migrated to a different node."
-
-
-@pytest.mark.chaos
-@pytest.mark.polarion("CNV-5456")
-def test_migration_reboot_target_node(
-    chaos_migration_policy,
-    labeled_source_node,
-    vm_with_nginx_service_and_node_selector,
-    labeled_migration_target_node,
-    tainted_node_for_vm_nginx_with_node_selector_migration,
-    rebooted_target_node,
-):
-    """
-    This experiment restarts the target node during the VM migration.
-    'bandwidthPerMigration' is for prolonging the duration of migration.
-    The expected result is for the VM to eventually be successfully migrated.
-    """
-
-    assert verify_vmi_was_migrated(
-        vm=vm_with_nginx_service_and_node_selector,
-        initial_node=labeled_source_node,
-        timeout=TIMEOUT_15MIN,
-    ), "The VMI has not been migrated to a different node."
+    chaos_worker_background_process.join()
+    nginx_monitoring_process.join()
+    assert (
+        nginx_monitoring_process.exitcode == 0
+    ), "The NGINX server running inside the VM failed to remain responsive during the sampling duration"
+    assert (
+        chaos_worker_background_process.exitcode == 0
+    ), "Background process execution failed"

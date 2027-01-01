@@ -1,3 +1,5 @@
+# -*- coding: utf-8 -*-
+
 """
 Strict Reconciliation Tests
 """
@@ -13,8 +15,6 @@ from ocp_resources.role_binding import RoleBinding
 from ocp_resources.secret import Secret
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from pytest_testconfig import config as py_config
-
-from utilities.virt import wait_for_kubevirt_conditions
 
 
 LOGGER = logging.getLogger(__name__)
@@ -68,11 +68,11 @@ def restore_and_log_error(
     LOGGER.error(
         f"Timeout waiting for {resource.kind}: {resource.name} resource being reconciled."
     )
-    LOGGER.error(f"Expected: {expected_value}\n Actual: {actual_value}")
+    LOGGER.error(f"Expected: {expected_value} " f"Actual: {actual_value}")
     raise
 
 
-def verify_resource_reconciled(admin_client, hco_namespace, resource):
+def verify_resource_reconciled(resource):
     if resource.kind == ConfigMap.kind:
         verify_reconciled_configmap_resource(
             resource=resource, resource_dict={"data": CM_DATA}
@@ -97,7 +97,6 @@ def verify_resource_reconciled(admin_client, hco_namespace, resource):
             f"Explicity specify update_and_wait_for_<resource>_reconcile function and the resource_dict (i.e, patch), "
             f"to be passed to the ResourceEditor"
         )
-    wait_for_kubevirt_conditions(admin_client=admin_client, hco_namespace=hco_namespace)
 
 
 def verify_reconciled_role_or_clusterrole_resource(resource, resource_dict):
@@ -188,7 +187,6 @@ def verify_reconciled_secret_resource(resource, resource_dict):
         )
 
 
-@pytest.mark.gating
 @pytest.mark.parametrize(
     ("resource_type", "managed_resource_name"),
     [
@@ -239,6 +237,4 @@ def test_strict_reconcile_resources(
         namespace=hco_namespace.name,
         name=managed_resource_name,
     ):
-        verify_resource_reconciled(
-            resource=resource, admin_client=admin_client, hco_namespace=hco_namespace
-        )
+        verify_resource_reconciled(resource=resource)

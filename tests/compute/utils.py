@@ -2,26 +2,32 @@ import logging
 import shlex
 
 import bitmath
+from ocp_resources.pod_disruption_budget import PodDisruptionBudget
 from ocp_resources.resource import ResourceEditor
 from ocp_resources.secret import Secret
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from pyhelper_utils.shell import run_ssh_commands
 
-from tests.compute.contants import DISK_SERIAL, REGEDIT_PROC_NAME, RHSM_SECRET_NAME
+from tests.compute.contants import DISK_SERIAL, RHSM_SECRET_NAME
 from tests.compute.virt.constants import VIRT_PROCESS_MEMORY_LIMITS
-from utilities.constants import RHSM_PASSWD, RHSM_USER, TCP_TIMEOUT_30SEC
+from utilities.constants import (
+    RHSM_PASSWD,
+    RHSM_USER,
+    TCP_TIMEOUT_30SEC,
+    TIMEOUT_5MIN,
+    TIMEOUT_10SEC,
+)
 from utilities.infra import base64_encode_str, cluster_resource
 from utilities.virt import (
-    fetch_pid_from_linux_vm,
     migrate_vm_and_verify,
     prepare_cloud_init_user_data,
     restart_vm_wait_for_running_vm,
-    start_and_fetch_processid_on_linux_vm,
     wait_for_ssh_connectivity,
 )
 
 
 LOGGER = logging.getLogger(__name__)
-OS_PROC_NAME = {"linux": "ping", "windows": REGEDIT_PROC_NAME}
+OS_PROC_NAME = {"linux": "ping", "windows": "powershell.exe"}
 
 
 def get_linux_timezone(ssh_exec):
@@ -65,6 +71,27 @@ def validate_pause_optional_migrate_unpause_windows_vm(
     assert (
         post_pause_pid == pre_pause_pid
     ), f"PID mismatch!\nPre pause PID is: {pre_pause_pid}\nPost pause PID is: {post_pause_pid}"
+
+
+def start_and_fetch_processid_on_linux_vm(vm, process_name, args="", use_nohup=False):
+    wait_for_ssh_connectivity(vm=vm)
+    nohup_cmd = "nohup" if use_nohup else ""
+    run_ssh_commands(
+        host=vm.ssh_exec,
+        commands=shlex.split(
+            f"killall -9 {process_name}; {nohup_cmd} {process_name} {args} </dev/null &>/dev/null &"
+        ),
+    )
+    return fetch_pid_from_linux_vm(vm=vm, process_name=process_name)
+
+
+def fetch_pid_from_linux_vm(vm, process_name):
+    cmd_res = run_ssh_commands(
+        host=vm.ssh_exec,
+        commands=shlex.split(f"pgrep {process_name} || true"),
+    )[0].strip()
+    assert cmd_res, f"VM {vm.name}, '{process_name}' process not found"
+    return int(cmd_res)
 
 
 def pause_optional_migrate_unpause_and_check_connectivity(vm, migrate=False):
@@ -121,21 +148,6 @@ def verify_pods_priority_class_value(pods, expected_value):
     ), f"priorityClassName not set correctly in pods: {failed_pods_list}, should be {expected_value}"
 
 
-def verify_no_listed_alerts_on_cluster(prometheus, alerts_list):
-    """
-    It gets a list of alerts and verifies that none of them are firing on a cluster.
-    """
-    fired_alerts = {}
-    for alert in alerts_list:
-        alerts_by_name = prometheus.get_all_alerts_by_alert_name(alert_name=alert)
-        if alerts_by_name and alerts_by_name[0]["state"] == "firing":
-            fired_alerts[alert] = alerts_by_name
-
-    assert (
-        not fired_alerts
-    ), f"Alerts should not be fired on healthy cluster.\n {fired_alerts}"
-
-
 def generate_rhsm_cloud_init_data():
     bootcmds = [
         f"mkdir /mnt/{RHSM_SECRET_NAME}",
@@ -180,6 +192,53 @@ def generate_attached_rhsm_secret_dict():
         "serial": DISK_SERIAL,
         "secret_name": RHSM_SECRET_NAME,
     }
+
+
+def get_pod_disruption_budget(admin_client, namespace_name):
+    return list(
+        PodDisruptionBudget.get(
+            dyn_client=admin_client,
+            namespace=namespace_name,
+        )
+    )
+
+
+def has_kubevirt_owner(resource):
+    return any(
+        [
+            owner_reference.apiVersion.startswith(f"{resource.ApiGroup.KUBEVIRT_IO}/")
+            for owner_reference in resource.instance.metadata.get("ownerReferences", [])
+        ]
+    )
+
+
+def check_pod_disruption_budget_for_completed_migrations(
+    admin_client, namespace, timeout=TIMEOUT_5MIN
+):
+    samples = TimeoutSampler(
+        wait_timeout=timeout,
+        sleep=TIMEOUT_10SEC,
+        func=get_pod_disruption_budget,
+        admin_client=admin_client,
+        namespace_name=namespace,
+    )
+    pod_disruption_budget_desired_states = None
+    try:
+        for sample in samples:
+            pod_disruption_budget_desired_states = {
+                pdb.name: pdb.instance.spec.minAvailable
+                for pdb in sample
+                if has_kubevirt_owner(resource=pdb)
+                and pdb.instance.spec.minAvailable > 1
+            }
+            # Return if there are no more required migrations
+            if not pod_disruption_budget_desired_states:
+                return
+    except TimeoutExpiredError:
+        LOGGER.error(
+            f"Some migrations are still created: {pod_disruption_budget_desired_states}"
+        )
+        raise
 
 
 def assert_vm_xml_efi(vm, secure_boot_enabled=True):

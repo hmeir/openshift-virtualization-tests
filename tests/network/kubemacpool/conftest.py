@@ -2,7 +2,6 @@ import pytest
 from ocp_resources.deployment import Deployment
 from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.resource import ResourceEditor
-from ocp_utilities.infra import cluster_resource
 
 from utilities.constants import (
     CLUSTER_NETWORK_ADDONS_OPERATOR,
@@ -10,7 +9,7 @@ from utilities.constants import (
     LINUX_BRIDGE,
 )
 from utilities.hco import ResourceEditorValidateHCOReconcile
-from utilities.infra import create_ns, name_prefix
+from utilities.infra import cluster_resource, create_ns, name_prefix
 from utilities.network import network_device, network_nad
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
