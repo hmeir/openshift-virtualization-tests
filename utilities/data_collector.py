@@ -3,11 +3,9 @@ import logging
 import os
 import shlex
 
-from _pytest.nodes import Collector
 from ocp_resources.namespace import Namespace
 from ocp_resources.resource import get_client
 from ocp_utilities.monitoring import Prometheus
-from pytest import Item
 from pytest_testconfig import config as py_config
 
 import utilities.hco
@@ -23,7 +21,7 @@ def get_data_collector_base():
     return f"{'/data/' if os.environ.get('CNV_TESTS_CONTAINER') else ''}"
 
 
-def get_data_collector_base_directory() -> str:
+def get_data_collector_base_directory():
     return py_config["data_collector"]["data_collector_base_directory"]
 
 
@@ -81,7 +79,7 @@ def collect_alerts_data():
     )
 
 
-def collect_vnc_screenshot_for_vms(vm_name: str, vm_namespace: str) -> None:
+def collect_vnc_screenshot_for_vms(vm_name, vm_namespace):
     base_dir = get_data_collector_base_directory()
     utilities.infra.run_virtctl_command(
         command=shlex.split(f"vnc screenshot {vm_name} -f {base_dir}/{vm_namespace}-{vm_name}.png"),
@@ -145,22 +143,3 @@ def prepare_pytest_item_data_dir(item, output_dir):
     )
     os.makedirs(item_dir_log, exist_ok=True)
     return item_dir_log
-
-
-def get_scope_identifier(node: Item | Collector, scope_value: str | None) -> str:
-    """
-    Get the identifier name based on data collection scope.
-
-    Args:
-        node: Pytest node (Item or Collector).
-        scope_value: Scope value from marker ("module", "class", or None for test).
-
-    Returns:
-        Database key for this scope.
-    """
-    if scope_value == "module":
-        return str(node.fspath)
-    elif scope_value == "class":
-        return f"{node.fspath}::{node.parent.name}" if node.parent else str(node.fspath)
-    else:
-        return f"{node.fspath}::{node.name}"

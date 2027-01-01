@@ -196,6 +196,7 @@ def test_clone_vm_with_instance_type_and_preference(
     check_disk_count_in_vm(vm=target_vm_scope_function)
 
 
+@pytest.mark.ibm_bare_metal
 @pytest.mark.parametrize(
     "dv_template_for_vm_cloning, vm_with_dv_for_cloning, cloning_job_scope_function",
     [
@@ -217,10 +218,8 @@ def test_clone_vm_with_instance_type_and_preference(
     ],
     indirect=True,
 )
-@pytest.mark.ibm_bare_metal
-@pytest.mark.special_infra
-@pytest.mark.high_resource_vm
 def test_clone_windows_vm(
+    skip_if_workers_vms,
     vm_with_dv_for_cloning,
     cloning_job_scope_function,
     target_vm_scope_function,
@@ -269,12 +268,12 @@ class TestVMCloneAndMigrate:
     @pytest.mark.polarion("CNV-10352")
     def test_check_labels_on_clone(self, fedora_target_vm_instance):
         labels = dict(fedora_target_vm_instance.metadata.labels)
-        assert LABEL_TO_COPY_STR in labels, (
-            f"Not all expected labels present on the clone: \n Current labels: {labels}, Expected: {LABEL_TO_COPY_STR}"
-        )
-        assert LABEL_TO_EXCLUDE_STR not in labels, (
-            f"Excluded labels present on the clone: \n Current labels: {labels}, Excluded: {LABEL_TO_EXCLUDE_STR}"
-        )
+        assert (
+            LABEL_TO_COPY_STR in labels
+        ), f"Not all expected labels present on the clone: \n Current labels: {labels}, Expected: {LABEL_TO_COPY_STR}"
+        assert (
+            LABEL_TO_EXCLUDE_STR not in labels
+        ), f"Excluded labels present on the clone: \n Current labels: {labels}, Excluded: {LABEL_TO_EXCLUDE_STR}"
 
     @pytest.mark.polarion("CNV-10353")
     def test_check_annotations_on_clone(self, fedora_target_vm_instance):
@@ -291,9 +290,9 @@ class TestVMCloneAndMigrate:
     @pytest.mark.polarion("CNV-10354")
     def test_check_new_mac_address_on_clone(self, fedora_target_vm_instance):
         for iface in fedora_target_vm_instance.spec.template.spec.domain.devices.interfaces:
-            assert iface.macAddress == NEW_MAC_ADDRESS_CLONE_STR, (
-                f"MAC Address on the target VM is not correct: {iface.macAddress}"
-            )
+            assert (
+                iface.macAddress == NEW_MAC_ADDRESS_CLONE_STR
+            ), f"MAC Address on the target VM is not correct: {iface.macAddress}"
 
     @pytest.mark.polarion("CNV-10355")
     def test_check_new_smbios_serial_on_clone(self, fedora_target_vm_instance):
@@ -304,7 +303,7 @@ class TestVMCloneAndMigrate:
         )
 
     @pytest.mark.polarion("CNV-10320")
-    def test_migrate_the_vm_clone(self, skip_if_no_common_cpu, fedora_target_vm):
+    def test_migrate_the_vm_clone(self, skip_when_one_node, skip_if_no_common_cpu, fedora_target_vm):
         migrate_vm_and_verify(vm=fedora_target_vm)
 
     @pytest.mark.parametrize(

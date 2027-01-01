@@ -1,4 +1,5 @@
 import logging
+import re
 
 import pytest
 
@@ -9,6 +10,12 @@ from tests.install_upgrade_operators.pod_validation.utils import (
     validate_cnv_pods_resource_request,
     validate_priority_class_value,
 )
+from utilities.constants import (
+    HOSTPATH_PROVISIONER,
+    HOSTPATH_PROVISIONER_CSI,
+    HPP_POOL,
+)
+from utilities.storage import get_hostpath_provisioner
 
 pytestmark = pytest.mark.sno
 
@@ -16,23 +23,27 @@ LOGGER = logging.getLogger(__name__)
 
 
 @pytest.fixture()
-def cnv_pods_by_type(cnv_pod_matrix__function__, cnv_pods):
+def cnv_pods_by_type(cnv_pod_matrix__function__, cnv_pods, sno_cluster):
+    if (sno_cluster or not get_hostpath_provisioner()) and cnv_pod_matrix__function__ == HOSTPATH_PROVISIONER_CSI:
+        pytest.skip(
+            f"{cnv_pod_matrix__function__} test won't be run against SNO cluster or cluster "
+            f"without {HOSTPATH_PROVISIONER}"
+        )
     pod_list = [pod for pod in cnv_pods if pod.name.startswith(cnv_pod_matrix__function__)]
     assert pod_list, f"Pod {cnv_pod_matrix__function__} not found"
     return pod_list
 
 
 @pytest.fixture()
-def cnv_pods_by_type_no_hpp_csi_hpp_pool(cnv_pod_priority_class_matrix__function__, cnv_pods):
-    pod_list = [pod for pod in cnv_pods if pod.name.startswith(cnv_pod_priority_class_matrix__function__)]
-    assert pod_list, f"Pod {cnv_pod_priority_class_matrix__function__} not found"
-    return pod_list
+def skip_host_path_provisioner_priority_class(cnv_pod_matrix__function__):
+    if re.match(rf"{HOSTPATH_PROVISIONER}|{HPP_POOL}.*", cnv_pod_matrix__function__):
+        pytest.skip(f"PriorityClassName test is not valid for {cnv_pod_matrix__function__} pods")
 
 
 @pytest.mark.polarion("CNV-7262")
-def test_pods_priority_class_value(cnv_pods_by_type_no_hpp_csi_hpp_pool):
-    validate_cnv_pods_priority_class_name_exists(pod_list=cnv_pods_by_type_no_hpp_csi_hpp_pool)
-    validate_priority_class_value(pod_list=cnv_pods_by_type_no_hpp_csi_hpp_pool)
+def test_pods_priority_class_value(skip_host_path_provisioner_priority_class, cnv_pods_by_type):
+    validate_cnv_pods_priority_class_name_exists(pod_list=cnv_pods_by_type)
+    validate_priority_class_value(pod_list=cnv_pods_by_type)
 
 
 @pytest.mark.polarion("CNV-7306")

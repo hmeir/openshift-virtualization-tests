@@ -39,11 +39,11 @@ def check_disk_io_option_on_domain_xml(vm, expected_disk_io_option):
     guest_os_info = get_guest_os_info(vmi=vm.vmi)
     driver_io = None
     if "Windows" not in guest_os_info["name"]:
-        for disk_element in vm.privileged_vmi.xml_dict["domain"]["devices"]["disk"]:
+        for disk_element in vm.vmi.xml_dict["domain"]["devices"]["disk"]:
             if disk_element["alias"]["@name"] == f"ua-{ROOTDISK}":
                 driver_io = disk_element["driver"]["@io"]
     else:
-        disk = vm.privileged_vmi.xml_dict["domain"]["devices"]["disk"]
+        disk = vm.vmi.xml_dict["domain"]["devices"]["disk"]
         if disk["source"]["@dev"] == f"/dev/{ROOTDISK}":
             driver_io = disk["driver"]["@io"]
     assert driver_io == expected_disk_io_option, f"expected:{expected_disk_io_option},found: {driver_io}"
@@ -128,8 +128,6 @@ class TestRHELIOOptions:
     ],
     indirect=True,
 )
-@pytest.mark.special_infra
-@pytest.mark.high_resource_vm
 class TestWindowsIOOptions:
     @pytest.mark.parametrize(
         "disk_options_vm, expected_disk_io_option",
@@ -144,6 +142,7 @@ class TestWindowsIOOptions:
     )
     def test_vm_with_disk_io_option_windows(
         self,
+        skip_on_psi_cluster,
         disk_options_vm,
         expected_disk_io_option,
     ):

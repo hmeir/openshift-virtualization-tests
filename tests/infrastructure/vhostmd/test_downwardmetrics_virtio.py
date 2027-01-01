@@ -10,7 +10,6 @@ from kubernetes.dynamic.exceptions import (
 )
 from ocp_resources.kubevirt import KubeVirt
 from ocp_resources.resource import Resource
-from ocp_resources.virtual_machine import VirtualMachine
 from ocp_resources.virtual_machine_cluster_instancetype import (
     VirtualMachineClusterInstancetype,
 )
@@ -149,7 +148,7 @@ def vm_parameters_for_virtio_downward_metrics(
         "vm_instance_type": preferred_cluster_instance_type,
         "image": rhel_container_disk_image,
         "os_flavor": OS_FLAVOR_RHEL,
-        "run_strategy": VirtualMachine.RunStrategy.ALWAYS,
+        "running": True,
     }
 
 

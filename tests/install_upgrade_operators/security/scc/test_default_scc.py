@@ -7,11 +7,7 @@ Tests to check, the default Security Context Constraint
 import pytest
 from ocp_resources.security_context_constraints import SecurityContextConstraints
 
-pytestmark = [
-    pytest.mark.post_upgrade,
-    pytest.mark.gating,
-    pytest.mark.skip_must_gather_collection,
-]
+pytestmark = [pytest.mark.post_upgrade, pytest.mark.gating]
 
 
 @pytest.fixture(scope="module")
@@ -20,7 +16,7 @@ def privileged_scc():
 
 
 @pytest.mark.polarion("CNV-4439")
-def test_users_in_privileged_scc(privileged_scc):
+def test_users_in_privileged_scc(skip_not_openshift, privileged_scc):
     """
     Validate that Users in privileged SCC is not updated after installing CNV
     """

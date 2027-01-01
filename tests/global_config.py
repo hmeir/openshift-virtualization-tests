@@ -1,5 +1,4 @@
 import os
-from typing import Any
 
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.deployment import Deployment
@@ -12,21 +11,18 @@ from utilities.constants import (
     ALL_CNV_CRDS,
     ALL_CNV_DAEMONSETS,
     ALL_CNV_DEPLOYMENTS,
-    ALL_CNV_DEPLOYMENTS_NO_HPP_POOL,
     ALL_CNV_PODS,
     ALL_HCO_RELATED_OBJECTS,
     BASE_ARTIFACTORY_LOCATION,
     BREW_REGISTERY_SOURCE,
     CNV_OPERATORS,
-    CNV_PODS_NO_HPP_CSI_HPP_POOL,
-    DATA_SOURCE_NAME,
+    CNV_PROMETHEUS_RULES,
     FLAVOR_STR,
     HCO_CATALOG_SOURCE,
-    HPP_CAPABILITIES,
-    INSTANCE_TYPE_STR,
     IPV4_STR,
     IPV6_STR,
-    PREFERENCE_STR,
+    LINUX_BRIDGE,
+    OVS_BRIDGE,
     PRODUCTION_CATALOG_SOURCE,
     TEKTON_AVAILABLE_PIPELINEREF,
     TEKTON_AVAILABLE_TASKS,
@@ -36,12 +32,7 @@ from utilities.constants import (
     TLS_OLD_POLICY,
     VM_CONSOLE_PROXY_CLUSTER_RESOURCES,
     VM_CONSOLE_PROXY_NAMESPACE_RESOURCES,
-    WIN_2K22,
-    WIN_2K25,
-    WIN_10,
-    WIN_11,
     Images,
-    NamespacesNames,
     StorageClassNames,
 )
 from utilities.infra import get_latest_os_dict_list
@@ -72,16 +63,15 @@ openshift_apiserver_namespace = "openshift-apiserver"
 sriov_namespace = "openshift-sriov-network-operator"
 marketplace_namespace = "openshift-marketplace"
 machine_api_namespace = "openshift-machine-api"
-golden_images_namespace = NamespacesNames.OPENSHIFT_VIRTUALIZATION_OS_IMAGES
+golden_images_namespace = "openshift-virtualization-os-images"
 hco_subscription = ""  # TODO: remove constants/HCO_SUBSCRIPTION and use this instead.
 disconnected_cluster = False
 linux_bridge_cni = "cnv-bridge"
 bridge_tuning = "cnv-tuning"
 
-version_explorer_url = ""
 server_url = ""  # Send --tc=server_url:<url> to override servers URL
 servers = {
-    "https_server": f"https://{{server}}/{BASE_ARTIFACTORY_LOCATION}/",
+    "https_server": "https://{server}" f"/{BASE_ARTIFACTORY_LOCATION}/",
     "registry_server": "docker://{server}",
 }
 
@@ -102,10 +92,6 @@ cnv_registry_sources = {
     },
 }
 
-cnv_vm_resources_limits_matrix = [
-    "cpu",
-    "memory",
-]
 nic_models_matrix = [
     "virtio",
     "e1000e",
@@ -116,10 +102,25 @@ cnv_must_gather_matrix = [
     "all-images",
 ]
 
-cnv_vm_resource_requests_units_matrix = [
-    "cores",
-    "sockets",
-    "threads",
+bridge_device_matrix = [LINUX_BRIDGE, OVS_BRIDGE]
+
+HPP_VOLUME_MODE_ACCESS_MODE = {
+    "volume_mode": DataVolume.VolumeMode.FILE,
+    "access_mode": DataVolume.AccessMode.RWO,
+}
+
+new_hpp_storage_class_matrix = [
+    {HppCsiStorageClass.Name.HOSTPATH_CSI_BASIC: HPP_VOLUME_MODE_ACCESS_MODE},
+    {HppCsiStorageClass.Name.HOSTPATH_CSI_PVC_BLOCK: HPP_VOLUME_MODE_ACCESS_MODE},
+]
+
+topolvm_storage_class_matrix = [
+    {
+        StorageClassNames.TOPOLVM: {
+            "volume_mode": DataVolume.VolumeMode.BLOCK,
+            "access_mode": DataVolume.AccessMode.RWO,
+        }
+    },
 ]
 
 storage_class_matrix = [
@@ -127,14 +128,9 @@ storage_class_matrix = [
         StorageClassNames.CEPH_RBD_VIRTUALIZATION: {
             "volume_mode": DataVolume.VolumeMode.BLOCK,
             "access_mode": DataVolume.AccessMode.RWX,
-            "snapshot": True,
-            "online_resize": True,
-            "wffc": False,
             "default": True,
         }
     },
-    {HppCsiStorageClass.Name.HOSTPATH_CSI_BASIC: HPP_CAPABILITIES},
-    {HppCsiStorageClass.Name.HOSTPATH_CSI_PVC_BLOCK: HPP_CAPABILITIES},
 ]
 
 default_storage_class, default_storage_class_configuration = _get_default_storage_class(sc_list=storage_class_matrix)
@@ -235,27 +231,27 @@ rhel_os_matrix = [
         }
     },
     {
-        "rhel-9-4": {
-            OS_VERSION_STR: "9.4",
-            IMAGE_NAME_STR: Images.Rhel.RHEL9_4_IMG,
-            IMAGE_PATH_STR: os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL9_4_IMG),
+        "rhel-9-3": {
+            OS_VERSION_STR: "9.3",
+            IMAGE_NAME_STR: Images.Rhel.RHEL9_3_IMG,
+            IMAGE_PATH_STR: os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL9_3_IMG),
             DV_SIZE_STR: Images.Rhel.DEFAULT_DV_SIZE,
             TEMPLATE_LABELS_STR: {
-                OS_STR: "rhel9.4",
+                OS_STR: "rhel9.3",
                 WORKLOAD_STR: Template.Workload.SERVER,
                 FLAVOR_STR: Template.Flavor.TINY,
             },
         }
     },
     {
-        "rhel-9-5": {
-            OS_VERSION_STR: "9.5",
-            IMAGE_NAME_STR: Images.Rhel.RHEL9_5_IMG,
-            IMAGE_PATH_STR: os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL9_5_IMG),
+        "rhel-9-4": {
+            OS_VERSION_STR: "9.4",
+            IMAGE_NAME_STR: Images.Rhel.RHEL9_4_IMG,
+            IMAGE_PATH_STR: os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL9_4_IMG),
             DV_SIZE_STR: Images.Rhel.DEFAULT_DV_SIZE,
             LATEST_RELEASE_STR: True,
             TEMPLATE_LABELS_STR: {
-                OS_STR: "rhel9.5",
+                OS_STR: "rhel9.4",
                 WORKLOAD_STR: Template.Workload.SERVER,
                 FLAVOR_STR: Template.Flavor.TINY,
             },
@@ -271,7 +267,7 @@ windows_os_matrix = [
             IMAGE_PATH_STR: os.path.join(Images.Windows.UEFI_WIN_DIR, Images.Windows.WIN10_IMG),
             DV_SIZE_STR: Images.Windows.DEFAULT_DV_SIZE,
             TEMPLATE_LABELS_STR: {
-                OS_STR: WIN_10,
+                OS_STR: "win10",
                 WORKLOAD_STR: Template.Workload.DESKTOP,
                 FLAVOR_STR: Template.Flavor.MEDIUM,
             },
@@ -311,7 +307,7 @@ windows_os_matrix = [
             IMAGE_PATH_STR: os.path.join(Images.Windows.DIR, Images.Windows.WIN11_IMG),
             DV_SIZE_STR: Images.Windows.DEFAULT_DV_SIZE,
             TEMPLATE_LABELS_STR: {
-                OS_STR: WIN_11,
+                OS_STR: "win11",
                 WORKLOAD_STR: Template.Workload.DESKTOP,
                 FLAVOR_STR: Template.Flavor.MEDIUM,
             },
@@ -324,7 +320,7 @@ windows_os_matrix = [
             IMAGE_PATH_STR: os.path.join(Images.Windows.DIR, Images.Windows.WIN2022_IMG),
             DV_SIZE_STR: Images.Windows.DEFAULT_DV_SIZE,
             TEMPLATE_LABELS_STR: {
-                OS_STR: WIN_2K22,
+                OS_STR: "win2k22",
                 WORKLOAD_STR: Template.Workload.SERVER,
                 FLAVOR_STR: Template.Flavor.MEDIUM,
             },
@@ -337,7 +333,7 @@ windows_os_matrix = [
             IMAGE_PATH_STR: os.path.join(Images.Windows.UEFI_WIN_DIR, Images.Windows.WIN2k25_IMG),
             DV_SIZE_STR: Images.Windows.DEFAULT_DV_SIZE,
             TEMPLATE_LABELS_STR: {
-                OS_STR: WIN_2K25,
+                OS_STR: "win2k25",
                 WORKLOAD_STR: Template.Workload.SERVER,
                 FLAVOR_STR: Template.Flavor.MEDIUM,
             },
@@ -347,13 +343,13 @@ windows_os_matrix = [
 
 fedora_os_matrix = [
     {
-        "fedora-41": {
-            IMAGE_NAME_STR: Images.Fedora.FEDORA41_IMG,
-            IMAGE_PATH_STR: os.path.join(Images.Fedora.DIR, Images.Fedora.FEDORA41_IMG),
+        "fedora-40": {
+            IMAGE_NAME_STR: Images.Fedora.FEDORA40_IMG,
+            IMAGE_PATH_STR: os.path.join(Images.Fedora.DIR, Images.Fedora.FEDORA40_IMG),
             DV_SIZE_STR: Images.Fedora.DEFAULT_DV_SIZE,
             LATEST_RELEASE_STR: True,
             TEMPLATE_LABELS_STR: {
-                OS_STR: "fedora41",
+                OS_STR: "fedora40",
                 WORKLOAD_STR: Template.Workload.SERVER,
                 FLAVOR_STR: Template.Flavor.SMALL,
             },
@@ -377,19 +373,6 @@ centos_os_matrix = [
     },
 ]
 
-instance_type_rhel_os_matrix = [
-    {
-        "rhel-10": {
-            OS_VERSION_STR: "10",
-            DV_SIZE_STR: Images.Rhel.DEFAULT_DV_SIZE,
-            INSTANCE_TYPE_STR: "u1.medium",
-            PREFERENCE_STR: "rhel.10",
-            DATA_SOURCE_NAME: "rhel10",
-            LATEST_RELEASE_STR: True,
-        }
-    },
-]
-
 (
     latest_rhel_os_dict,
     latest_windows_os_dict,
@@ -401,14 +384,14 @@ ip_stack_version_matrix = [
     IPV4_STR,
     IPV6_STR,
 ]
-cnv_pod_priority_class_matrix = CNV_PODS_NO_HPP_CSI_HPP_POOL
 cnv_pod_matrix = ALL_CNV_PODS
 cnv_crd_matrix = ALL_CNV_CRDS
 cnv_crypto_policy_matrix = [TLS_OLD_POLICY, TLS_CUSTOM_POLICY]
 
 cnv_related_object_matrix = ALL_HCO_RELATED_OBJECTS
+cnv_prometheus_rules_matrix = CNV_PROMETHEUS_RULES
+
 cnv_deployment_matrix = ALL_CNV_DEPLOYMENTS
-cnv_deployment_no_hpp_matrix = ALL_CNV_DEPLOYMENTS_NO_HPP_POOL
 cnv_daemonset_matrix = ALL_CNV_DAEMONSETS
 pod_resource_validation_matrix = [{"cpu": 5}, {"memory": None}]
 cnv_operators_matrix = CNV_OPERATORS
@@ -424,7 +407,6 @@ windows_iterations = 500  # Number of migration iterations of windows VMs
 cnv_rhel_container_disk_images_matrix = [
     {"rhel8": {"RHEL_CONTAINER_DISK_IMAGE": Images.Rhel.RHEL8_REGISTRY_GUEST_IMG}},
     {"rhel9": {"RHEL_CONTAINER_DISK_IMAGE": Images.Rhel.RHEL9_REGISTRY_GUEST_IMG}},
-    {"rhel10": {"RHEL_CONTAINER_DISK_IMAGE": Images.Rhel.RHEL10_REGISTRY_GUEST_IMG}},
 ]
 
 # Tekton resource matrix
@@ -454,13 +436,11 @@ cnv_pod_deletion_test_matrix = [
         }
     },
 ]
-os_login_param: dict[str, Any] = {}
+os_login_param = {}
 # Network configuration
 vlans = [f"{_id}" for _id in range(1000, 1020)]
 
 for _dir in dir():
-    if not config:  # noqa: F821
-        config: dict[str, Any] = {}
     val = locals()[_dir]
     if type(val) not in [bool, list, dict, str, int]:
         continue
@@ -468,4 +448,4 @@ for _dir in dir():
     if _dir in ["encoding", "py_file"]:
         continue
 
-    config[_dir] = locals()[_dir]
+    config[_dir] = locals()[_dir]  # noqa: F821

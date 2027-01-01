@@ -22,7 +22,7 @@ from utilities.virt import (
     running_vm,
 )
 
-pytestmark = [pytest.mark.special_infra, pytest.mark.high_resource_vm]
+pytestmark = pytest.mark.usefixtures("skip_on_psi_cluster")
 
 FIRMWARE_UUID = "A6074E4A-13ED-5222-9CC5-4DC445BE1EC5"
 TESTS_CLASS_NAME = "TestCustomWindowsOptions"
@@ -89,10 +89,10 @@ class CustomWindowsVM(VirtualMachineForTestsFromTemplate):
 
 
 def assert_firmware_uuid_in_domxml(vm, uuid):
-    xml_domain = vm.privileged_vmi.xml_dict["domain"]
-    assert xml_domain.get("uuid", "").lower() == uuid.lower(), (
-        f"Firmware UUID not found in domxml for {custom_windows_vm.name}"
-    )
+    xml_domain = vm.vmi.xml_dict["domain"]
+    assert (
+        xml_domain.get("uuid", "").lower() == uuid.lower()
+    ), f"Firmware UUID not found in domxml for {custom_windows_vm.name}"
 
 
 def initialize_and_format_windows_drive(vm, disk_number, partition_number, drive_letter):

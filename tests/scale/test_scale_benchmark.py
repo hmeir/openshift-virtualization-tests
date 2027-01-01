@@ -442,6 +442,7 @@ class TestScale:
     def test_mass_vm_live_migration(
         self,
         skip_if_not_run_live_migration,
+        skip_when_one_node,
         scale_vms,
         vm_migration_info,
     ):
@@ -454,6 +455,7 @@ class TestScale:
                 verify_vm_migrated(
                     vm=vm,
                     node_before=vm_migration_info[vm.name][NODE_STR],
+                    vmi_source_pod=vm_migration_info[vm.name][VMI_SOURCE_POD_STR],
                 )
 
     @pytest.mark.order(after="test_scale_vms_running_stability")

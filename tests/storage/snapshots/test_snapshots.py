@@ -48,7 +48,7 @@ def test_snapshot_feature_gate_present(kubevirt_feature_gates):
 
 class TestRestoreSnapshots:
     @pytest.mark.parametrize(
-        "rhel_vm_name, snapshot_with_content, expected_results, snapshots_to_restore_idx",
+        "rhel_vm_name, snapshots_with_content, expected_results, snapshots_to_restore_idx",
         [
             pytest.param(
                 {"vm_name": "vm-cnv-4789"},
@@ -110,13 +110,13 @@ class TestRestoreSnapshots:
                 id="test_restore_all_snapshots",
             ),
         ],
-        indirect=["rhel_vm_name", "snapshot_with_content"],
+        indirect=["rhel_vm_name", "snapshots_with_content"],
     )
     def test_restore_snapshots(
         self,
         admin_client,
         rhel_vm_for_snapshot,
-        snapshot_with_content,
+        snapshots_with_content,
         expected_results,
         snapshots_to_restore_idx,
     ):
@@ -129,7 +129,7 @@ class TestRestoreSnapshots:
                 name=f"restore-snapshot-{snap_idx}",
                 namespace=rhel_vm_for_snapshot.namespace,
                 vm_name=rhel_vm_for_snapshot.name,
-                snapshot_name=snapshot_with_content[snap_idx].name,
+                snapshot_name=snapshots_with_content[snap_idx].name,
             ) as vm_restore:
                 vm_restore.wait_restore_done()
                 running_vm(vm=rhel_vm_for_snapshot)
@@ -141,7 +141,7 @@ class TestRestoreSnapshots:
                 rhel_vm_for_snapshot.stop(wait=True)
 
     @pytest.mark.parametrize(
-        "rhel_vm_name, snapshot_with_content",
+        "rhel_vm_name, snapshots_with_content",
         [
             pytest.param(
                 {"vm_name": "vm-cnv-5048"},
@@ -155,9 +155,9 @@ class TestRestoreSnapshots:
         self,
         admin_client,
         rhel_vm_for_snapshot,
-        snapshot_with_content,
+        snapshots_with_content,
     ):
-        running_vm(vm=rhel_vm_for_snapshot)
+        rhel_vm_for_snapshot.start(wait=True)
         with pytest.raises(
             ApiException,
             match=ERROR_MSG_VM_IS_RUNNING,
@@ -167,12 +167,12 @@ class TestRestoreSnapshots:
                 name="restore-snapshot-cnv-5048",
                 namespace=rhel_vm_for_snapshot.namespace,
                 vm_name=rhel_vm_for_snapshot.name,
-                snapshot_name=snapshot_with_content[0].name,
+                snapshot_name=snapshots_with_content[0].name,
             ):
                 return
 
     @pytest.mark.parametrize(
-        "rhel_vm_name, snapshot_with_content, namespace",
+        "rhel_vm_name, snapshots_with_content, namespace",
         [
             pytest.param(
                 {"vm_name": "vm-cnv-5049"},
@@ -186,7 +186,7 @@ class TestRestoreSnapshots:
     def test_fail_restore_vm_with_unprivileged_client(
         self,
         rhel_vm_for_snapshot,
-        snapshot_with_content,
+        snapshots_with_content,
         unprivileged_client,
     ):
         if rhel_vm_for_snapshot.ready:
@@ -200,13 +200,13 @@ class TestRestoreSnapshots:
                 name="restore-snapshot-cnv-5049-unprivileged",
                 namespace=rhel_vm_for_snapshot.namespace,
                 vm_name=rhel_vm_for_snapshot.name,
-                snapshot_name=snapshot_with_content[0].name,
+                snapshot_name=snapshots_with_content[0].name,
             ):
                 return
 
     @pytest.mark.sno
     @pytest.mark.parametrize(
-        "rhel_vm_name, snapshot_with_content",
+        "rhel_vm_name, snapshots_with_content",
         [
             pytest.param(
                 {"vm_name": "vm-cnv-5084"},
@@ -221,7 +221,7 @@ class TestRestoreSnapshots:
         self,
         admin_client,
         rhel_vm_for_snapshot,
-        snapshot_with_content,
+        snapshots_with_content,
     ):
         if rhel_vm_for_snapshot.ready:
             rhel_vm_for_snapshot.stop(wait=True)
@@ -230,7 +230,7 @@ class TestRestoreSnapshots:
             name="restore-snapshot-cnv-5084-first",
             namespace=rhel_vm_for_snapshot.namespace,
             vm_name=rhel_vm_for_snapshot.name,
-            snapshot_name=snapshot_with_content[0].name,
+            snapshot_name=snapshots_with_content[0].name,
         ) as first_restore:
             first_restore.wait_restore_done()
             with VirtualMachineRestore(
@@ -238,7 +238,7 @@ class TestRestoreSnapshots:
                 name="restore-snapshot-cnv-5084-second",
                 namespace=rhel_vm_for_snapshot.namespace,
                 vm_name=rhel_vm_for_snapshot.name,
-                snapshot_name=snapshot_with_content[0].name,
+                snapshot_name=snapshots_with_content[0].name,
             ) as second_restore:
                 second_restore.wait_restore_done()
                 running_vm(vm=rhel_vm_for_snapshot)
@@ -250,7 +250,7 @@ class TestRestoreSnapshots:
 
 
 @pytest.mark.parametrize(
-    "rhel_vm_name, snapshot_with_content",
+    "rhel_vm_name, snapshots_with_content",
     [
         pytest.param(
             {"vm_name": "vm-cnv-4866"},
@@ -262,17 +262,15 @@ class TestRestoreSnapshots:
 )
 def test_remove_vm_with_snapshots(
     rhel_vm_for_snapshot,
-    snapshot_with_content,
+    snapshots_with_content,
 ):
-    if rhel_vm_for_snapshot.ready:
-        rhel_vm_for_snapshot.stop(wait=True)
-    rhel_vm_for_snapshot.delete(wait=True)
-    for snapshot in snapshot_with_content:
+    rhel_vm_for_snapshot.clean_up()
+    for snapshot in snapshots_with_content:
         assert snapshot.instance.status.readyToUse
 
 
 @pytest.mark.parametrize(
-    "rhel_vm_name, snapshot_with_content, expected_result",
+    "rhel_vm_name, snapshots_with_content, expected_result",
     [
         pytest.param(
             {"vm_name": "vm-cnv-4870"},
@@ -281,16 +279,16 @@ def test_remove_vm_with_snapshots(
             marks=pytest.mark.polarion("CNV-4870"),
         ),
     ],
-    indirect=["rhel_vm_name", "snapshot_with_content"],
+    indirect=["rhel_vm_name", "snapshots_with_content"],
 )
 def test_remove_snapshots_while_vm_is_running(
     rhel_vm_for_snapshot,
-    snapshot_with_content,
+    snapshots_with_content,
     expected_result,
 ):
     running_vm(vm=rhel_vm_for_snapshot)
-    for idx in range(len(snapshot_with_content)):
-        snapshot_with_content[idx].delete(wait=True)
+    for idx in range(len(snapshots_with_content)):
+        snapshots_with_content[idx].delete(wait=True)
         run_command_on_vm_and_check_output(
             vm=rhel_vm_for_snapshot,
             command=LS_COMMAND,

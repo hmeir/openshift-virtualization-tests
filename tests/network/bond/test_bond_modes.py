@@ -7,20 +7,24 @@ from collections import OrderedDict
 from contextlib import contextmanager
 
 import pytest
-from ocp_resources.resource import Resource
 
-from utilities.constants import LINUX_BRIDGE, TIMEOUT_9MIN
+from utilities.constants import TIMEOUT_9MIN
 from utilities.infra import ExecCommandOnPod, get_node_selector_dict, get_node_selector_name
 from utilities.network import (
     BondNodeNetworkConfigurationPolicy,
     network_device,
     network_nad,
 )
-from utilities.virt import VirtualMachineForTests, fedora_vm_body
+from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 pytestmark = [
     pytest.mark.sno,
-    pytest.mark.usefixtures("workers_type"),
+    pytest.mark.usefixtures(
+        "hyperconverged_ovs_annotations_enabled_scope_session",
+        "skip_no_bond_support",
+        "skip_if_no_multinic_nodes",
+        "workers_type",
+    ),
 ]
 
 
@@ -81,10 +85,10 @@ def matrix_bond_modes_bond(
 
 
 @pytest.fixture()
-def bond_modes_nad(namespace, matrix_bond_modes_bond):
+def bond_modes_nad(bridge_device_matrix__function__, namespace, matrix_bond_modes_bond):
     with network_nad(
         namespace=namespace,
-        nad_type=LINUX_BRIDGE,
+        nad_type=bridge_device_matrix__function__,
         nad_name=f"bond-nad-{matrix_bond_modes_bond.bond_name}",
         interface_name=f"br{matrix_bond_modes_bond.bond_name}",
     ) as nad:
@@ -93,6 +97,7 @@ def bond_modes_nad(namespace, matrix_bond_modes_bond):
 
 @pytest.fixture()
 def matrix_bond_modes_bridge(
+    bridge_device_matrix__function__,
     worker_node1,
     bond_modes_nad,
     matrix_bond_modes_bond,
@@ -101,7 +106,7 @@ def matrix_bond_modes_bridge(
     Create bridge and attach the BOND to it
     """
     with network_device(
-        interface_type=LINUX_BRIDGE,
+        interface_type=bridge_device_matrix__function__,
         nncp_name=f"bridge-on-bond-{matrix_bond_modes_bond.bond_name}",
         node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
         interface_name=bond_modes_nad.bridge_name,
@@ -129,6 +134,7 @@ def bond_modes_vm(
 
 @pytest.fixture()
 def bridge_on_bond_fail_over_mac(
+    bridge_device_matrix__function__,
     worker_node1,
     bond_modes_nad,
     active_backup_bond_with_fail_over_mac,
@@ -137,7 +143,7 @@ def bridge_on_bond_fail_over_mac(
     Create bridge and attach the BOND to it
     """
     with network_device(
-        interface_type=LINUX_BRIDGE,
+        interface_type=bridge_device_matrix__function__,
         nncp_name="bridge-on-bond-fail-over-mac",
         node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
         interface_name=bond_modes_nad.bridge_name,
@@ -197,10 +203,7 @@ def test_bond_created(workers_utility_pods, matrix_bond_modes_bond):
 
 @pytest.mark.polarion("CNV-4383")
 def test_vm_started(bond_modes_vm):
-    bond_modes_vm.start(wait=True)
-    bond_modes_vm.vmi.wait_for_condition(
-        condition=Resource.Condition.Type.AGENT_CONNECTED, status=Resource.Condition.Status.TRUE
-    )
+    running_vm(vm=bond_modes_vm, check_ssh_connectivity=False, wait_for_interfaces=False)
 
 
 @pytest.mark.polarion("CNV-6583")
@@ -225,9 +228,10 @@ def test_active_backup_bond_with_fail_over_mac(
 def test_vm_bond_with_fail_over_mac_started(
     vm_with_fail_over_mac_bond,
 ):
-    vm_with_fail_over_mac_bond.start(wait=True)
-    vm_with_fail_over_mac_bond.vmi.wait_for_condition(
-        condition=Resource.Condition.Type.AGENT_CONNECTED, status=Resource.Condition.Status.TRUE
+    running_vm(
+        vm=vm_with_fail_over_mac_bond,
+        check_ssh_connectivity=False,
+        wait_for_interfaces=False,
     )
 
 

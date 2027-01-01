@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import io
 import ipaddress
 import json
@@ -9,10 +7,9 @@ import re
 import shlex
 from collections import defaultdict
 from contextlib import contextmanager
-from functools import cache
+from functools import lru_cache
 from json import JSONDecodeError
 from subprocess import run
-from typing import Any
 
 import bitmath
 import jinja2
@@ -62,7 +59,6 @@ from utilities.constants import (
     SSH_PORT_22,
     TCP_TIMEOUT_30SEC,
     TIMEOUT_1MIN,
-    TIMEOUT_1SEC,
     TIMEOUT_2MIN,
     TIMEOUT_3MIN,
     TIMEOUT_4MIN,
@@ -98,7 +94,26 @@ VM_ERROR_STATUSES = [
 ]
 
 
-def wait_for_vm_interfaces(vmi: VirtualMachineInstance, timeout: int = TIMEOUT_12MIN) -> bool:
+def wait_for_guest_agent(vmi, timeout=TIMEOUT_12MIN):
+    LOGGER.info(f"Wait until guest agent is active on {vmi.name}")
+
+    sampler = TimeoutSampler(wait_timeout=timeout, sleep=1, func=lambda: vmi.instance)
+    try:
+        for sample in sampler:
+            agent_status = [
+                condition
+                for condition in sample.get("status", {}).get("conditions", {})
+                if condition.get("type") == "AgentConnected" and condition.get("status") == "True"
+            ]
+            if agent_status:
+                return True
+
+    except TimeoutExpiredError:
+        LOGGER.error(f"Guest agent is not installed or not active on {vmi.name}")
+        raise
+
+
+def wait_for_vm_interfaces(vmi, timeout=TIMEOUT_12MIN):
     """
     Wait until guest agent report VMI network interfaces.
 
@@ -113,20 +128,14 @@ def wait_for_vm_interfaces(vmi: VirtualMachineInstance, timeout: int = TIMEOUT_1
         TimeoutExpiredError: After timeout reached.
     """
     # Waiting for guest agent connection before checking guest agent interfaces report
-    LOGGER.info(f"Wait until guest agent is active on {vmi.name}")
-    vmi.wait_for_condition(
-        condition=VirtualMachineInstance.Condition.Type.AGENT_CONNECTED,
-        status=VirtualMachineInstance.Condition.Status.TRUE,
-        timeout=timeout,
-    )
-    LOGGER.info(f"Wait for {vmi.name} network interfaces")
-    sampler = TimeoutSampler(wait_timeout=timeout, sleep=1, func=lambda: vmi.instance)
-    for sample in sampler:
-        interfaces = sample.get("status", {}).get("interfaces", [])
-        active_interfaces = [interface for interface in interfaces if interface.get("interfaceName")]
-        if len(active_interfaces) == len(interfaces):
-            return True
-    return False
+    if wait_for_guest_agent(vmi=vmi, timeout=timeout):
+        LOGGER.info(f"Wait for {vmi.name} network interfaces")
+        sampler = TimeoutSampler(wait_timeout=timeout, sleep=1, func=lambda: vmi.instance)
+        for sample in sampler:
+            interfaces = sample.get("status", {}).get("interfaces", [])
+            active_interfaces = [interface for interface in interfaces if interface.get("interfaceName")]
+            if len(active_interfaces) == len(interfaces):
+                return True
 
 
 def generate_cloud_init_data(data):
@@ -232,7 +241,8 @@ class VirtualMachineForTests(VirtualMachine):
         pvspinlock_enabled=None,
         efi_params=None,
         diskless_vm=False,
-        run_strategy=VirtualMachine.RunStrategy.HALTED,
+        running=False,
+        run_strategy=None,
         disk_io_options=None,
         username=None,
         password=None,
@@ -309,7 +319,8 @@ class VirtualMachineForTests(VirtualMachine):
             pvspinlock_enabled (bool, optional, default: None): If not None, set to True/False
             efi_params (dict, optional)
             diskless_vm (bool, default: False): If True, remove VM disks
-            run_strategy (str, default: "Halted"): Set runStrategy
+            running (bool, default: False): If True, running = True
+            run_strategy (str, optional): Set runStrategy (run_strategy and running are mutually exclusive)
             disk_io_options (str, optional): Set root disk IO
             username (str, optional): SSH username
             password (str, optional): SSH password
@@ -350,6 +361,7 @@ class VirtualMachineForTests(VirtualMachine):
             namespace=namespace,
             client=client,
             teardown=teardown,
+            privileged_client=get_client(),
             dry_run=dry_run,
             node_selector=node_selector,
             node_selector_labels=node_selector_labels,
@@ -395,6 +407,7 @@ class VirtualMachineForTests(VirtualMachine):
         self.efi_params = efi_params
         self.diskless_vm = diskless_vm
         self.is_vm_from_template = False
+        self.running = running
         self.run_strategy = run_strategy
         self.disk_io_options = disk_io_options
         self.username = username
@@ -425,13 +438,12 @@ class VirtualMachineForTests(VirtualMachine):
         super().deploy(wait=wait)
         return self
 
-    def clean_up(self) -> bool:
+    def clean_up(self):
         if self.exists and self.ready:
             self.stop(wait=True, vmi_delete_timeout=TIMEOUT_8MIN)
         super().clean_up()
         if self.custom_service:
             self.custom_service.delete(wait=True)
-        return True
 
     def to_dict(self):
         super().to_dict()
@@ -639,10 +651,20 @@ class VirtualMachineForTests(VirtualMachine):
             vm_labels["debugLogs"] = "true"
 
     def set_run_strategy(self):
-        # when runStrategy is set to Halted the VM will not start on creation
-        # when runStrategy is set to Always the VM will start on creation
+        # runStrategy and running are mutually exclusive
+        #
+        # From RunStrategy() in
+        # https://github.com/kubevirt/kubevirt/blob/master/staging/src/kubevirt.io/client-go/api/v1/types.go
+        # if vm.spec.running is set, that will be mapped to runStrategy:
+        #   false: RunStrategyHalted
+        #   true: RunStrategyAlways
+        #
         # To create a VM resource, but not begin VM cloning, use VirtualMachine.RunStrategy.MANUAL
-        self.res["spec"]["runStrategy"] = self.run_strategy
+        if self.run_strategy:
+            self.res["spec"].pop("running", None)
+            self.res["spec"]["runStrategy"] = self.run_strategy
+        else:
+            self.res["spec"]["running"] = self.running
 
     def set_instance_type(self):
         if self.vm_instance_type:
@@ -993,9 +1015,8 @@ class VirtualMachineForTests(VirtualMachine):
                 sc_name = self.vm_preference.instance.spec.get("volumes", {}).get("preferredStorageClassName")
                 if sc_name:
                     return sc_name
-            default_sc = get_default_storage_class().name
-            LOGGER.info(f"Using default storage class: {default_sc} for access mode field")
-            return default_sc
+            else:
+                return get_default_storage_class().name
 
         api_name = "pvc" if self.data_volume_template and self.data_volume_template["spec"].get("pvc") else "storage"
         return (
@@ -1009,7 +1030,7 @@ class VirtualMachineForTests(VirtualMachine):
 
     @property
     def virtctl_port_forward_cmd(self):
-        return f"{VIRTCTL} port-forward --stdio=true vm/{self.name}.{self.namespace} {SSH_PORT_22}"
+        return f"{VIRTCTL} port-forward --stdio=true {self.name}.{self.namespace} {SSH_PORT_22}"
 
     @property
     def login_params(self):
@@ -1050,13 +1071,6 @@ class VirtualMachineForTests(VirtualMachine):
     def privileged_vmi(self):
         return VirtualMachineInstance(client=get_client(), name=self.name, namespace=self.namespace)
 
-    def wait_for_agent_connected(self, timeout: int = TIMEOUT_5MIN):
-        self.vmi.wait_for_condition(
-            condition=VirtualMachineInstance.Condition.Type.AGENT_CONNECTED,
-            status=VirtualMachineInstance.Condition.Status.TRUE,
-            timeout=timeout,
-        )
-
 
 class VirtualMachineForTestsFromTemplate(VirtualMachineForTests):
     def __init__(
@@ -1091,7 +1105,7 @@ class VirtualMachineForTestsFromTemplate(VirtualMachineForTests):
         attached_secret=None,
         termination_grace_period=180,
         diskless_vm=False,
-        run_strategy=VirtualMachine.RunStrategy.HALTED,
+        run_strategy=None,
         disk_options_vm=None,
         smm_enabled=None,
         pvspinlock_enabled=None,
@@ -1314,13 +1328,7 @@ class VirtualMachineForTestsFromTemplate(VirtualMachineForTests):
         raise ValueError(f"Template not found for {self.name}")
 
 
-def vm_console_run_commands(
-    vm: VirtualMachine,
-    commands: list[str],
-    timeout: int = TIMEOUT_1MIN,
-    verify_commands_output: bool = True,
-    command_output: bool = False,
-) -> dict[str, list[str]] | None:
+def vm_console_run_commands(vm, commands, timeout=TIMEOUT_1MIN, verify_commands_output=True):
     """
     Run a list of commands inside VM and (if verify_commands_output) check all commands return 0.
     If return code other than 0 then it will break execution and raise exception.
@@ -1330,27 +1338,22 @@ def vm_console_run_commands(
         commands (list): List of commands
         timeout (int): Time to wait for the command output
         verify_commands_output (bool): Check commands return 0
-        command_output (bool): If selected, returns a dict of command and associated output
     """
-    output = {}
-    # Strip CSI (ESC[…) and OSC (ESC]…BEL/ST) terminal escape sequences
-    ansi_escape = re.compile(r"(\x9B|\x1B\[)[0-?]*[ -\/]*[@-~]|\x1B\][^\x07\x1B]*(?:\x07|\x1B\\)")
     with Console(vm=vm) as vmc:
         for command in commands:
             LOGGER.info(f"Execute {command} on {vm.name}")
             vmc.sendline(command)
-            vmc.expect(r".*\$")
-            output[command] = ansi_escape.sub("", vmc.after).replace("\r", "").split("\n")
             if verify_commands_output:
                 vmc.sendline("echo rc==$?==")  # This construction rc==$?== is unique. Return code validation
                 try:
                     vmc.expect("rc==0==", timeout=timeout)  # Expected return code is 0
                 except pexpect.exceptions.TIMEOUT:
-                    raise CommandExecFailed(output[command])
-    return output if command_output else None
+                    raise CommandExecFailed(command)
+            else:
+                vmc.expect(".*")
 
 
-def fedora_vm_body(name: str) -> dict[str, Any]:
+def fedora_vm_body(name):
     pull_secret = utilities.infra.generate_openshift_pull_secret_file()
 
     # Make sure we can find the file even if utilities was installed via pip.
@@ -1360,19 +1363,11 @@ def fedora_vm_body(name: str) -> dict[str, Any]:
         data = fd.read()
 
     image = Images.Fedora.FEDORA_CONTAINER_IMAGE
-    image_info = get_oc_image_info(
-        image=image,
-        pull_secret=pull_secret,
-        architecture=utilities.infra.get_nodes_cpu_architecture(
-            nodes=list(Node.get(dyn_client=get_client())),
-        ),
-    )
+
+    image_info = get_oc_image_info(image=image, pull_secret=pull_secret)
     image_digest = image_info["digest"]
-    return generate_dict_from_yaml_template(
-        stream=io.StringIO(data),
-        name=name,
-        image=f"{image}@{image_digest}",
-    )
+    generated_data = re.sub(image, f"{image}@{image_digest}", data)
+    return generate_dict_from_yaml_template(stream=io.StringIO(generated_data), name=name)
 
 
 def kubernetes_taint_exists(node):
@@ -1461,9 +1456,7 @@ class ServiceForVirtualMachineForTests(Service):
             return self.instance.attributes.spec.ports[0][node_port]
 
 
-def wait_for_ssh_connectivity(
-    vm: VirtualMachineForTests, timeout: int = TIMEOUT_2MIN, tcp_timeout: int = TIMEOUT_1MIN
-) -> None:
+def wait_for_ssh_connectivity(vm, timeout=TIMEOUT_2MIN, tcp_timeout=TIMEOUT_1MIN):
     LOGGER.info(f"Wait for {vm.name} SSH connectivity.")
 
     for sample in TimeoutSampler(
@@ -1520,7 +1513,7 @@ def wait_for_windows_vm(vm, version, timeout=TIMEOUT_25MIN):
     Samples Windows VM; wait for it to complete the boot process.
     """
 
-    LOGGER.info(f"Windows VM {vm.name} booting up, will attempt to access it up to {round(timeout / 60)} minutes.")
+    LOGGER.info(f"Windows VM {vm.name} booting up, " f"will attempt to access it up to {round(timeout / 60)} minutes.")
 
     sampler = TimeoutSampler(
         wait_timeout=timeout,
@@ -1574,32 +1567,22 @@ def get_rhel_os_dict(rhel_version):
     raise KeyError(f"Failed to extract {rhel_version} from system_rhel_os_matrix")
 
 
-def assert_vm_not_error_status(vm: VirtualMachineForTests, timeout: int = TIMEOUT_5SEC) -> None:
-    try:
-        for status in TimeoutSampler(
-            wait_timeout=timeout, sleep=TIMEOUT_1SEC, func=lambda: vm.instance.get("status", {})
-        ):
-            if status:
-                printable_status = status.get("printableStatus")
-                error_list = VM_ERROR_STATUSES.copy()
-                if vm.instance.spec.template.spec.domain.devices.gpus:
-                    error_list.remove(VirtualMachine.Status.ERROR_UNSCHEDULABLE)
-                assert printable_status not in error_list, (
-                    f"VM {vm.name} error printable status: {printable_status}\nVM status:\n{status}"
-                )
-                return
-    except TimeoutExpiredError:
-        LOGGER.error(f"VM {vm.name} status did not populate within {timeout}")
-        raise
+def assert_vm_not_error_status(vm):
+    vm_status = vm.printable_status
+    error_list = VM_ERROR_STATUSES.copy()
+    vm_devices = vm.instance.spec.template.spec.domain.devices
+    if vm_devices.gpus:
+        error_list.remove(VirtualMachine.Status.ERROR_UNSCHEDULABLE)
+    assert vm_status not in error_list, f"VM {vm.name} error status: {vm_status}"
 
 
 def wait_for_running_vm(
-    vm: VirtualMachineForTests,
-    wait_until_running_timeout: int = TIMEOUT_4MIN,
-    wait_for_interfaces: bool = True,
-    check_ssh_connectivity: bool = True,
-    ssh_timeout: int = TIMEOUT_2MIN,
-) -> None:
+    vm,
+    wait_until_running_timeout=TIMEOUT_4MIN,
+    wait_for_interfaces=True,
+    check_ssh_connectivity=True,
+    ssh_timeout=TIMEOUT_2MIN,
+):
     """
     Wait for the VMI to be in Running state.
 
@@ -1609,9 +1592,6 @@ def wait_for_running_vm(
         wait_for_interfaces (bool): Is waiting for VM's interfaces mandatory for declaring VM as running.
         check_ssh_connectivity (bool): Enable SSh service in the VM.
         ssh_timeout (int): how much time to wait for SSH connectivity
-
-    Raises:
-        TimeoutExpiredError: After timeout is reached for any of the steps
     """
     assert_vm_not_error_status(vm=vm)
     try:
@@ -1661,7 +1641,7 @@ def running_vm(
         for dv_name in _vm_dv_volumes_names_list:
             DataVolume(name=dv_name, namespace=_vm.namespace).wait_for_dv_success(timeout=_dv_wait_timeout)
 
-    # To support all use cases of: 'runStrategy', container/VM from template, VM started outside this function
+    # To support all use cases of: 'running'/'runStrategy', container/VM from template, VM started outside this function
     allowed_vm_start_exceptions_list = [
         "Always does not support manual start requests",
         "VM is already running",
@@ -1736,6 +1716,7 @@ def migrate_vm_and_verify(
                         completed.
     """
     node_before = vm.vmi.node
+    vmi_source_pod = vm.vmi.virt_launcher_pod
 
     LOGGER.info(f"VMI {vm.vmi.name} is running on {node_before.name} before migration.")
     with VirtualMachineInstanceMigration(
@@ -1751,6 +1732,7 @@ def migrate_vm_and_verify(
     verify_vm_migrated(
         vm=vm,
         node_before=node_before,
+        vmi_source_pod=vmi_source_pod,
         wait_for_interfaces=wait_for_interfaces,
         check_ssh_connectivity=check_ssh_connectivity,
     )
@@ -1801,6 +1783,7 @@ def wait_for_migration_finished(vm, migration, timeout=TIMEOUT_12MIN):
 def verify_vm_migrated(
     vm,
     node_before,
+    vmi_source_pod,
     wait_for_interfaces=True,
     check_ssh_connectivity=False,
 ):
@@ -1808,19 +1791,14 @@ def verify_vm_migrated(
     vmi_node_name = vm.vmi.node.name
     assert vmi_node_name != node_before.name, f"VMI: {vmi_name} still running on the same node: {vmi_node_name}"
 
-    assert vm.vmi.instance.status.migrationState.completed, (
-        f"VMI {vmi_name} migration state is: {vm.vmi.instance.status.migrationState}"
-    )
-    try:
-        if wait_for_interfaces:
-            wait_for_vm_interfaces(vmi=vm.vmi)
+    assert (
+        vm.vmi.instance.status.migrationState.completed
+    ), f"VMI {vmi_name} migration state is: {vm.vmi.instance.status.migrationState}"
+    if wait_for_interfaces:
+        wait_for_vm_interfaces(vmi=vm.vmi)
 
-        if check_ssh_connectivity:
-            wait_for_ssh_connectivity(vm=vm)
-    except TimeoutExpiredError:
-        LOGGER.error(f"VM {vm.name} unresponsive after migration; getting VNC screenshot")
-        collect_vnc_screenshot_for_vms(vm_name=vm.name, vm_namespace=vm.namespace)
-        raise
+    if check_ssh_connectivity:
+        wait_for_ssh_connectivity(vm=vm)
 
 
 def vm_cloud_init_volume(vm_spec):
@@ -2023,6 +2001,10 @@ def get_kubevirt_hyperconverged_spec(admin_client, hco_namespace):
     ]
 
 
+def get_hyperconverged_ovs_annotations(hyperconverged):
+    return (hyperconverged.instance.to_dict()["metadata"].get("annotations", {})).get("deployOVS")
+
+
 def get_base_templates_list(client):
     """Return SSP base templates"""
     common_templates_list = list(
@@ -2144,27 +2126,26 @@ def get_created_migration_job(vm, timeout=TIMEOUT_1MIN, client=None):
         raise
 
 
-def check_migration_process_after_node_drain(client, vm):
+def check_migration_process_after_node_drain(dyn_client, source_pod, vm, vmi_old_uid):
     """
     Wait for migration process to succeed and verify that VM indeed moved to new node.
     """
-    vmi_old_uid = vm.vmi.instance.metadata.uid
-    source_node = vm.privileged_vmi.virt_launcher_pod.node
+    source_node = source_pod.node
     LOGGER.info(f"The VMI was running on {source_node.name}")
     wait_for_node_schedulable_status(node=source_node, status=False)
-    vmim = get_created_migration_job(vm=vm, client=client, timeout=TIMEOUT_5MIN)
+    vmim = get_created_migration_job(vm=vm, client=dyn_client, timeout=TIMEOUT_5MIN)
     wait_for_migration_finished(vm=vm, migration=vmim, timeout=TIMEOUT_30MIN if "windows" in vm.name else TIMEOUT_10MIN)
 
-    target_pod = vm.privileged_vmi.virt_launcher_pod
+    target_pod = vm.vmi.virt_launcher_pod
     target_pod.wait_for_status(status=Pod.Status.RUNNING, timeout=TIMEOUT_3MIN)
     verify_one_pdb_per_vm(vm=vm)
     target_node = target_pod.node
     LOGGER.info(f"The VMI is currently running on {target_node.name}")
     assert target_node != source_node, f"Target node is same as source node: {source_node.name}"
     vmi_new_uid = vm.vmi.instance.metadata.uid
-    assert vmi_old_uid == vmi_new_uid, (
-        f"vmi uid before migration:{vmi_old_uid} is not same as vmi uid after migration{vmi_new_uid}"
-    )
+    assert (
+        vmi_old_uid == vmi_new_uid
+    ), f"vmi uid before migration:{vmi_old_uid} is not same as vmi uid after migration{vmi_new_uid}"
 
 
 def restart_vm_wait_for_running_vm(vm, wait_for_interfaces=True, check_ssh_connectivity=True, ssh_timeout=TIMEOUT_2MIN):
@@ -2209,37 +2190,39 @@ def wait_for_kv_stabilize(admin_client, hco_namespace):
     wait_for_hco_conditions(admin_client=admin_client, hco_namespace=hco_namespace)
 
 
-@cache
-def get_oc_image_info(  # type: ignore[return]
-    image: str, pull_secret: str | None = None, architecture: str = LINUX_AMD_64
-) -> dict[str, Any]:
+@lru_cache
+def get_oc_image_info(image, pull_secret=None, architecture=LINUX_AMD_64):
+    last_err = None
 
-    def _get_image_json(cmd: str) -> dict[str, Any] | None:
-        _, out, err = run_command(command=shlex.split(cmd), check=False)
-        if err:
-            LOGGER.error("Failed to get image info from quay", extra={"image": image, "error": err})
+    def _get_image_json(cmd):
+        nonlocal last_err
+        res, out, err = run_command(command=shlex.split(cmd), verify_stderr=False, check=False)
+        if not res:
+            last_err = err
+            LOGGER.error(f"Failed to get image info for {image}: {err}")
             return None
-
-        return json.loads(out)
+        try:
+            return json.loads(out)
+        except JSONDecodeError:
+            last_err = f"unparseable output: {out}"
+            raise
 
     base_command = f"oc image -o json info {image} --filter-by-os {architecture}"
     if pull_secret:
         base_command = f"{base_command} --registry-config={pull_secret}"
-
-    # Quay CDN dial timeouts often exceed 10s per oc attempt; allow retries.
+    # Quay CDN dial timeouts/503s often exceed 10s per oc attempt; allow retries.
     try:
         for sample in TimeoutSampler(
             wait_timeout=TIMEOUT_1MIN,
             sleep=TIMEOUT_5SEC,
-            exceptions_dict={JSONDecodeError: [], TypeError: []},
+            exceptions_dict={JSONDecodeError: []},
             func=_get_image_json,
             cmd=base_command,
         ):
-            if sample:
+            if sample is not None:
                 return sample
-
     except TimeoutExpiredError:
-        LOGGER.error(f"Failed to parse {base_command}")
+        LOGGER.error(f"Failed to get image info for {base_command}, last error: {last_err}")
         raise
 
 
@@ -2292,22 +2275,17 @@ def start_and_fetch_processid_on_windows_vm(vm, process_name):
     wait_for_ssh_connectivity(vm=vm)
     run_ssh_commands(
         host=vm.ssh_exec,
-        commands=shlex.split(
-            f"powershell Invoke-WmiMethod -Class Win32_Process -Name Create -ArgumentList {process_name}"
-        ),
+        commands=shlex.split(f"wmic process call create {process_name}"),
         tcp_timeout=TCP_TIMEOUT_30SEC,
     )
     return fetch_pid_from_windows_vm(vm=vm, process_name=process_name)
 
 
 def fetch_pid_from_windows_vm(vm, process_name):
-    cmd_res = run_ssh_commands(
-        host=vm.ssh_exec,
-        commands=shlex.split(f"powershell -Command (Get-Process -Name {process_name.removesuffix('.exe')}).Id"),
-        tcp_timeout=TCP_TIMEOUT_30SEC,
-    )[0].strip()
-    assert cmd_res, f"Process '{process_name}' not in output: {cmd_res}"
-    return int(cmd_res)
+    cmd = shlex.split(rf"wmic process where (Name=\'{process_name}\') get processid /value")
+    cmd_res = run_ssh_commands(host=vm.ssh_exec, commands=cmd, tcp_timeout=TCP_TIMEOUT_30SEC)[0].strip()
+    assert cmd_res, f"Process '{process_name}' not found in output: {cmd_res}"
+    return int(cmd_res.split("=")[-1])
 
 
 def kill_processes_by_name_linux(vm, process_name, check_rc=True):
@@ -2379,20 +2357,3 @@ def wait_for_vmi_relocation_and_running(initial_node, vm, timeout=TIMEOUT_5MIN):
     except TimeoutExpiredError:
         LOGGER.error(f"The VMI on {initial_node.name} has not been relocated to a different node.")
         raise
-
-
-def check_qemu_guest_agent_installed(ssh_exec: Host) -> bool:
-    rc, _, _ = ssh_exec.executor().run_cmd(cmd=shlex.split("rpm -q qemu-guest-agent"))
-    return rc == 0
-
-
-def validate_libvirt_persistent_domain(vm):
-    domain = vm.privileged_vmi.virt_launcher_pod.execute(
-        command=shlex.split("virsh list --persistent"), container="compute"
-    )
-    assert vm.vmi.Status.RUNNING.lower() in domain
-
-
-def get_nodes_gpu_info(util_pods, node):
-    pod_exec = utilities.infra.ExecCommandOnPod(utility_pods=util_pods, node=node)
-    return pod_exec.exec(command="sudo /sbin/lspci -nnk | grep -A 3 '3D controller'")

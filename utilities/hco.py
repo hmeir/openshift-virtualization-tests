@@ -181,9 +181,7 @@ def wait_for_dp(dp):
         raise
 
 
-def apply_np_changes(
-    admin_client, hco, hco_namespace, infra_placement=None, workloads_placement=None, exclude_deployments=None
-):
+def apply_np_changes(admin_client, hco, hco_namespace, infra_placement=None, workloads_placement=None):
     current_infra = hco.instance.to_dict()["spec"].get("infra")
     current_workloads = hco.instance.to_dict()["spec"].get("workloads")
     target_infra = infra_placement if infra_placement is not None else current_infra
@@ -198,24 +196,19 @@ def apply_np_changes(
         LOGGER.info(f"Updating HCO with node placement. {patch}")
         editor = ResourceEditor(patches={hco: patch})
         editor.update(backup_resources=False)
-        wait_for_hco_post_update_stable_state(
-            admin_client=admin_client, hco_namespace=hco_namespace, exclude_deployments=exclude_deployments
-        )
+        wait_for_hco_post_update_stable_state(admin_client=admin_client, hco_namespace=hco_namespace)
     else:
         LOGGER.info("No actual changes to node placement configuration, skipping")
 
 
-def wait_for_hco_post_update_stable_state(admin_client, hco_namespace, exclude_deployments=None):
+def wait_for_hco_post_update_stable_state(admin_client, hco_namespace):
     """
     Waits for hco to reach stable state post hco update
 
     Args:
         admin_client (DynamicClient): Dynamic client object
         hco_namespace (Namespace): Namespace object
-        exclude_deployments (list): List of deployment names to exclude from verification
     """
-    exclude_deployments = exclude_deployments or []
-
     LOGGER.info("Waiting for all HCO conditions to detect that it's back to a stable configuration.")
     wait_for_hco_conditions(
         admin_client=admin_client,
@@ -242,10 +235,7 @@ def wait_for_hco_post_update_stable_state(admin_client, hco_namespace, exclude_d
         admin_client=admin_client,
         namespace=hco_namespace.name,
     ):
-        if deployment.name not in exclude_deployments:
-            wait_for_dp(dp=deployment)
-        else:
-            LOGGER.info(f"Skipping deployment {deployment.name} verification as it is excluded: {exclude_deployments}.")
+        wait_for_dp(dp=deployment)
     utilities.infra.wait_for_pods_running(
         admin_client=admin_client,
         namespace=hco_namespace,
@@ -381,7 +371,9 @@ def enable_common_boot_image_import_feature_gate_wait_for_data_import_cron(hco_r
 
 def update_common_boot_image_import_feature_gate(hco_resource, enable_feature_gate):
     def _wait_for_feature_gate_update(_hco_resource, _enable_feature_gate):
-        LOGGER.info(f"Wait for HCO {ENABLE_COMMON_BOOT_IMAGE_IMPORT} feature gate to be set to {_enable_feature_gate}.")
+        LOGGER.info(
+            f"Wait for HCO {ENABLE_COMMON_BOOT_IMAGE_IMPORT} " f"feature gate to be set to {_enable_feature_gate}."
+        )
         try:
             for sample in TimeoutSampler(
                 wait_timeout=TIMEOUT_2MIN,
@@ -423,7 +415,7 @@ def get_json_patch_annotation_values(component, path, value=None, op="add"):
 
 
 def hco_cr_jsonpatch_annotations_dict(component, path, value=None, op="add"):
-    # https://github.com/kubevirt/hyperconverged-cluster-operator/blob/main/docs/cluster-configuration.md#jsonpatch-annotations
+    # https://github.com/kubevirt/hyperconverged-cluster-operator/blob/master/docs/cluster-configuration.md#jsonpatch-annotations
     return {
         "metadata": {
             "annotations": get_json_patch_annotation_values(component=component, path=path, value=value, op=op)
@@ -477,12 +469,15 @@ def update_hco_annotations(
             f"{resource_existing_jsonpatch_annotation[:-1]},{hco_annotations_dict[jsonpatch_key][1:]}"
         )
 
-    with ResourceEditorValidateHCOReconcile(
-        patches={resource: hco_config_jsonpath_dict},
+    editor = ResourceEditorValidateHCOReconcile(
+        patches={
+            resource: hco_config_jsonpath_dict,
+        },
         list_resource_reconcile=resource_list,
-        wait_for_reconcile_post_update=True,
-    ):
-        yield
+    )
+    editor.update(backup_resources=True)
+    yield
+    editor.restore()
 
 
 def is_hco_tainted(admin_client, hco_namespace):

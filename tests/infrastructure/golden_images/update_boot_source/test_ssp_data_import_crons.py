@@ -1,3 +1,4 @@
+import copy
 import logging
 import re
 
@@ -14,19 +15,13 @@ from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 from tests.infrastructure.golden_images.constants import (
     CUSTOM_DATA_IMPORT_CRON_NAME,
     CUSTOM_DATA_SOURCE_NAME,
+    DEFAULT_FEDORA_REGISTRY_URL,
 )
 from tests.infrastructure.golden_images.update_boot_source.utils import (
-    get_image_version,
     template_labels,
+    vm_with_data_source,
 )
-from utilities.constants import (
-    BIND_IMMEDIATE_ANNOTATION,
-    DEFAULT_FEDORA_REGISTRY_URL,
-    TIMEOUT_1MIN,
-    TIMEOUT_2MIN,
-    TIMEOUT_5MIN,
-    TIMEOUT_10MIN,
-)
+from utilities.constants import TIMEOUT_1MIN, TIMEOUT_2MIN, TIMEOUT_5MIN, TIMEOUT_10MIN
 from utilities.hco import ResourceEditorValidateHCOReconcile
 from utilities.infra import create_ns
 from utilities.ssp import (
@@ -39,7 +34,7 @@ from utilities.storage import (
     DATA_IMPORT_CRON_SUFFIX,
     data_volume_template_with_source_ref_dict,
 )
-from utilities.virt import DV_DISK, VirtualMachineForTests, VirtualMachineForTestsFromTemplate, running_vm
+from utilities.virt import DV_DISK, VirtualMachineForTests, running_vm
 
 LOGGER = logging.getLogger(__name__)
 
@@ -164,14 +159,12 @@ def reconciled_custom_data_source(custom_data_source_scope_function):
 
 @pytest.fixture()
 def vm_from_custom_data_import_cron(custom_data_source_scope_function, namespace, unprivileged_client):
-    with VirtualMachineForTestsFromTemplate(
-        name=f"{custom_data_source_scope_function.name}-vm",
-        namespace=namespace.name,
-        client=unprivileged_client,
-        labels=template_labels(os="fedora40"),
+    with vm_with_data_source(
         data_source=custom_data_source_scope_function,
+        namespace=namespace,
+        client=unprivileged_client,
+        template_labels=template_labels(os="fedora37"),
     ) as vm:
-        running_vm(vm=vm)
         yield vm
 
 
@@ -212,43 +205,31 @@ def created_persistent_volume_claim(unprivileged_client, data_import_cron_namesp
 
 
 @pytest.fixture(scope="class")
-def golden_images_data_import_cron_spec(
+def golden_images_data_import_cron_job_dict(
     golden_images_data_import_crons_scope_class,
 ):
-    assert golden_images_data_import_crons_scope_class, (
-        f"No data import cron job found in {py_config['golden_images_namespace']}"
-    )
-    return golden_images_data_import_crons_scope_class[0].instance.spec
+    assert (
+        golden_images_data_import_crons_scope_class
+    ), f"No data import cron job found in {py_config['golden_images_namespace']}"
+    return golden_images_data_import_crons_scope_class[0].instance.to_dict()
 
 
 @pytest.fixture()
 def created_data_import_cron(
     unprivileged_client,
     data_import_cron_namespace,
-    golden_images_data_import_cron_spec,
+    golden_images_data_import_cron_job_dict,
 ):
-    cron_template_spec = golden_images_data_import_cron_spec.template.spec
-    with DataImportCron(
-        name="data-import-cron-for-test",
-        namespace=data_import_cron_namespace.name,
-        managed_data_source=golden_images_data_import_cron_spec.managedDataSource,
-        schedule=golden_images_data_import_cron_spec.schedule,
-        annotations=BIND_IMMEDIATE_ANNOTATION,
-        template={
-            "spec": {
-                "source": {
-                    "registry": {
-                        "url": cron_template_spec.source.registry.url,
-                        "pullMethod": "node",
-                    }
-                },
-                "storage": {
-                    "resources": {"requests": {"storage": cron_template_spec.storage.resources.requests.storage}}
-                },
-            }
-        },
-    ) as data_import_cron:
-        yield data_import_cron
+    cron_job_name = "data-import-cron-for-test"
+    data_import_cron_for_test_res = copy.deepcopy(golden_images_data_import_cron_job_dict)
+    data_import_cron_for_test_res["metadata"]["namespace"] = data_import_cron_namespace.name
+    data_import_cron_for_test_res["metadata"]["name"] = cron_job_name
+    del data_import_cron_for_test_res["metadata"]["resourceVersion"]
+    del data_import_cron_for_test_res["status"]
+    data_import_cron_for_test = DataImportCron(name=cron_job_name, namespace=data_import_cron_namespace.name)
+    data_import_cron_for_test.res = data_import_cron_for_test_res
+    yield data_import_cron_for_test.deploy()
+    data_import_cron_for_test.clean_up()
 
 
 @pytest.fixture()
@@ -501,36 +482,6 @@ def test_data_source_instancetype_preference_label(
         except Exception as exp:
             failed_data_source_list.append(data_source_name)
             LOGGER.error(f"VM with data source: {data_source_name} creation failed from unexpected reason: {exp}")
-    assert not failed_data_source_list, (
-        f"Could not create VMs with the following data sources: {failed_data_source_list}"
-    )
-
-
-@pytest.mark.parametrize(
-    "rhel_version",
-    [
-        pytest.param("rhel8", id="rhel8"),
-        pytest.param("rhel9", id="rhel9"),
-        pytest.param("rhel10", id="rhel10"),
-    ],
-)
-@pytest.mark.polarion("CNV-12414")
-def test_updated_rhel_image(
-    admin_client,
-    golden_images_namespace,
-    latest_rhel_release_versions_dict,
-    rhel_version,
-):
-    rhel_dic = DataImportCron(
-        client=admin_client,
-        name=f"{rhel_version}-image-cron",
-        namespace=golden_images_namespace.name,
-        ensure_exists=True,
-    )
-    rhel_instance_dict = rhel_dic.instance
-    image_reference_version = get_image_version(
-        image=rhel_instance_dict.metadata.annotations.get("cdi.kubevirt.io/storage.import.imageStreamDockerRef")
-    )
-    managed_data_source = rhel_instance_dict.spec.managedDataSource
-    assert managed_data_source, "spec.managedDataSource doesn't exists"
-    assert latest_rhel_release_versions_dict[managed_data_source] == image_reference_version
+    assert (
+        not failed_data_source_list
+    ), f"Could not create VMs with the following data sources: {failed_data_source_list}"

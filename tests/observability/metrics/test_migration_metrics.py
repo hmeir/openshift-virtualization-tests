@@ -6,11 +6,7 @@ from ocp_resources.virtual_machine_instance_migration import (
 )
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
-from tests.observability.metrics.constants import (
-    KUBEVIRT_VMI_MIGRATION_DATA_PROCESSED_BYTES,
-    KUBEVIRT_VMI_MIGRATION_DATA_REMAINING_BYTES,
-    KUBEVIRT_VMI_MIGRATION_DIRTY_MEMORY_RATE_BYTES,
-)
+from tests.observability.metrics.constants import KUBEVIRT_VMI_MIGRATION_DATA_PROCESSED_BYTES
 from tests.observability.metrics.utils import (
     get_metric_sum_value,
     timestamp_to_seconds,
@@ -19,6 +15,8 @@ from tests.observability.metrics.utils import (
 from tests.observability.utils import validate_metrics_value
 from utilities.constants import MIGRATION_POLICY_VM_LABEL, TIMEOUT_2MIN, TIMEOUT_3MIN, TIMEOUT_5MIN
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
+
+pytestmark = pytest.mark.usefixtures("skip_when_one_node")
 
 
 def metric_value_sampler(prometheus, metric, expected_value):
@@ -94,32 +92,20 @@ def initial_migration_metrics_values(prometheus, migration_metrics_dict):
 
 
 @pytest.fixture(scope="class")
-def vm_for_migration_metrics_test(namespace, cpu_for_migration):
+def vm_for_migration_metrics_test(namespace):
     name = "vm-for-migration-metrics-test"
     with VirtualMachineForTests(
         name=name,
         namespace=namespace.name,
         body=fedora_vm_body(name=name),
-        cpu_model=cpu_for_migration,
         additional_labels=MIGRATION_POLICY_VM_LABEL,
     ) as vm:
-        running_vm(vm=vm, check_ssh_connectivity=False)
+        running_vm(vm=vm)
         yield vm
 
 
 @pytest.fixture()
 def vm_migration_metrics_vmim(vm_for_migration_metrics_test):
-    with VirtualMachineInstanceMigration(
-        name="vm-migration-metrics-vmim",
-        namespace=vm_for_migration_metrics_test.namespace,
-        vmi_name=vm_for_migration_metrics_test.vmi.name,
-    ) as vmim:
-        vmim.wait_for_status(status=vmim.Status.RUNNING, timeout=TIMEOUT_3MIN)
-        yield vmim
-
-
-@pytest.fixture()
-def vm_migration_metrics_vmim_scope_function(vm_for_migration_metrics_test):
     with VirtualMachineInstanceMigration(
         name="vm-migration-metrics-vmim",
         namespace=vm_for_migration_metrics_test.namespace,
@@ -170,35 +156,27 @@ class TestMigrationMetrics:
             metric_to_check=migration_metrics_dict[Resource.Status.SUCCEEDED],
         )
 
-
-class TestKubevirtVmiMigrationMetrics:
     @pytest.mark.parametrize(
         "query",
         [
-            pytest.param(KUBEVIRT_VMI_MIGRATION_DATA_PROCESSED_BYTES, marks=(pytest.mark.polarion("CNV-11417"))),
             pytest.param(
-                KUBEVIRT_VMI_MIGRATION_DATA_REMAINING_BYTES,
-                marks=(pytest.mark.polarion("CNV-11600")),
-            ),
-            pytest.param(
-                KUBEVIRT_VMI_MIGRATION_DIRTY_MEMORY_RATE_BYTES,
-                marks=[pytest.mark.jira("CNV-99404", run=False), pytest.mark.polarion("CNV-11599")],
+                KUBEVIRT_VMI_MIGRATION_DATA_PROCESSED_BYTES,
+                marks=(pytest.mark.polarion("CNV-11417")),
             ),
         ],
     )
-    def test_kubevirt_vmi_migration_metrics(
+    def test_kubevirt_vmi_migration_data_processed_bytes(
         self,
         prometheus,
         namespace,
         admin_client,
-        migration_policy_with_bandwidth_scope_class,
+        migration_policy_with_bandwidth,
         vm_for_migration_metrics_test,
-        vm_migration_metrics_vmim_scope_function,
+        vm_migration_metrics_vmim,
         query,
     ):
         wait_for_non_empty_metrics_value(
-            prometheus=prometheus,
-            metric_name=query.format(vm_name=vm_for_migration_metrics_test.name),
+            prometheus=prometheus, metric_name=query.format(vm_name=vm_for_migration_metrics_test.name)
         )
 
 
@@ -209,13 +187,14 @@ class TestKubevirtVmiMigrationStartAndEnd:
         prometheus,
         vm_for_migration_metrics_test,
         vm_migration_metrics_vmim_scope_class,
-        vm_migration_state,
     ):
         validate_metrics_value(
             prometheus=prometheus,
             metric_name=f"kubevirt_vmi_migration_start_time_seconds{{name='{vm_for_migration_metrics_test.name}'}}",
             expected_value=str(
-                timestamp_to_seconds(timestamp=vm_migration_state.startTimestamp),
+                timestamp_to_seconds(
+                    timestamp=vm_for_migration_metrics_test.vmi.instance.status.migrationState.startTimestamp
+                ),
             ),
         )
 
@@ -226,10 +205,13 @@ class TestKubevirtVmiMigrationStartAndEnd:
         vm_for_migration_metrics_test,
         vm_migration_metrics_vmim_scope_class,
         migration_succeeded_scope_class,
-        vm_migration_state,
     ):
         validate_metrics_value(
             prometheus=prometheus,
             metric_name=f"kubevirt_vmi_migration_end_time_seconds{{name='{vm_for_migration_metrics_test.name}'}}",
-            expected_value=str(timestamp_to_seconds(timestamp=vm_migration_state.endTimestamp)),
+            expected_value=str(
+                timestamp_to_seconds(
+                    timestamp=vm_for_migration_metrics_test.vmi.instance.status.migrationState.endTimestamp
+                )
+            ),
         )

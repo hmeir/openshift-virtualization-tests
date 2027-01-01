@@ -69,7 +69,8 @@ ALL_OPTIONS_VM_PREFERENCE_SPEC = {
     "firmware": {
         "preferredUseBios": True,
         "preferredUseBiosSerial": False,
-        "preferredEfi": {"persistent": True, "secureBoot": True},
+        "preferredUseEfi": True,
+        "preferredUseSecureBoot": False,
     },
     "machine": {"preferredMachineType": "demi-machine-type"},
 }

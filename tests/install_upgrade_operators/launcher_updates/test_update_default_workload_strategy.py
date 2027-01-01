@@ -1,6 +1,6 @@
 import pytest
 
-from tests.install_upgrade_operators.constants import WORKLOAD_UPDATE_STRATEGY_KEY_NAME, WORKLOADUPDATEMETHODS
+from tests.install_upgrade_operators.constants import WORKLOADUPDATEMETHODS
 from tests.install_upgrade_operators.launcher_updates.constants import (
     DEFAULT_BATCH_EVICTION_INTERVAL,
     DEFAULT_BATCH_EVICTION_SIZE,
@@ -9,6 +9,7 @@ from tests.install_upgrade_operators.launcher_updates.constants import (
     MOD_CUST_DEFAULT_BATCH_EVICTION_INTERVAL,
     MOD_CUST_DEFAULT_BATCH_EVICTION_SIZE,
     MOD_CUST_DEFAULT_WORKLOAD_UPDATE_METHOD,
+    WORKLOAD_UPDATE_STRATEGY_KEY_NAME,
 )
 from tests.install_upgrade_operators.utils import wait_for_spec_change
 from utilities.hco import get_hco_spec
@@ -31,7 +32,9 @@ class TestLauncherUpdateModifyDefault:
                         }
                     },
                 },
-                MOD_CUST_DEFAULT_BATCH_EVICTION_INTERVAL,
+                {
+                    WORKLOAD_UPDATE_STRATEGY_KEY_NAME: MOD_CUST_DEFAULT_BATCH_EVICTION_INTERVAL,
+                },
                 marks=pytest.mark.polarion("CNV-6942"),
                 id="test_hyperconverged_modify_default_batchEvictionInterval",
             ),
@@ -41,7 +44,9 @@ class TestLauncherUpdateModifyDefault:
                         "spec": {WORKLOAD_UPDATE_STRATEGY_KEY_NAME: {"batchEvictionSize": DEFAULT_BATCH_EVICTION_SIZE}}
                     },
                 },
-                MOD_CUST_DEFAULT_BATCH_EVICTION_SIZE,
+                {
+                    WORKLOAD_UPDATE_STRATEGY_KEY_NAME: MOD_CUST_DEFAULT_BATCH_EVICTION_SIZE,
+                },
                 marks=pytest.mark.polarion("CNV-6943"),
                 id="Test_hyperconverged_modify_default_batchEvictionSize",
             ),
@@ -53,7 +58,9 @@ class TestLauncherUpdateModifyDefault:
                         }
                     },
                 },
-                MOD_CUST_DEFAULT_WORKLOAD_UPDATE_METHOD,
+                {
+                    WORKLOAD_UPDATE_STRATEGY_KEY_NAME: MOD_CUST_DEFAULT_WORKLOAD_UPDATE_METHOD,
+                },
                 marks=pytest.mark.polarion("CNV-6944"),
                 id="test_hyperconverged_modify_default_workloadUpdateMethods",
             ),
@@ -94,7 +101,9 @@ class TestLauncherUpdateModifyDefault:
                     },
                 },
                 "hyperconverged",
-                DEFAULT_WORKLOAD_UPDATE_STRATEGY,
+                {
+                    WORKLOAD_UPDATE_STRATEGY_KEY_NAME: DEFAULT_WORKLOAD_UPDATE_STRATEGY,
+                },
                 marks=pytest.mark.polarion("CNV-6940"),
             ),
             pytest.param(
@@ -106,7 +115,9 @@ class TestLauncherUpdateModifyDefault:
                     },
                 },
                 "kubevirt",
-                DEFAULT_WORKLOAD_UPDATE_STRATEGY,
+                {
+                    WORKLOAD_UPDATE_STRATEGY_KEY_NAME: DEFAULT_WORKLOAD_UPDATE_STRATEGY,
+                },
                 marks=pytest.mark.polarion("CNV-6941"),
             ),
         ],

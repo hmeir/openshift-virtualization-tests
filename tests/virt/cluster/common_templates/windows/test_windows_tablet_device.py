@@ -17,9 +17,8 @@ from utilities.constants import TCP_TIMEOUT_30SEC, VIRTIO
 from utilities.virt import get_windows_os_dict
 
 pytestmark = [
-    pytest.mark.special_infra,
     pytest.mark.post_upgrade,
-    pytest.mark.high_resource_vm,
+    pytest.mark.usefixtures("skip_on_psi_cluster"),
 ]
 
 
@@ -75,13 +74,21 @@ class TestWindowsTabletDevice:
         indirect=True,
     )
     def test_tablet_usb_tablet_device(
-        self, golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function
+        self,
+        unprivileged_client,
+        namespace,
+        golden_image_data_volume_multi_storage_scope_class,
+        golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function,
     ):
         LOGGER.info("Test tablet device - USB bus.")
 
-        vm = golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function
-        check_windows_vm_tablet_device(vm=vm, driver_state="Running")
-        check_vm_xml_tablet_device(vm=vm)
+        check_windows_vm_tablet_device(
+            vm=golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function,
+            driver_state="Running",
+        )
+        check_vm_xml_tablet_device(
+            vm=golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function
+        )
 
     @pytest.mark.parametrize(
         "golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function",
@@ -98,7 +105,11 @@ class TestWindowsTabletDevice:
         indirect=True,
     )
     def test_tablet_virtio_tablet_device(
-        self, golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function
+        self,
+        unprivileged_client,
+        namespace,
+        golden_image_data_volume_multi_storage_scope_class,
+        golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function,
     ):
         """Verify that when a Windows VM is configured with virtio tablet input
         device(virtio drivers do not support tablet device), the VM is running.
@@ -106,9 +117,14 @@ class TestWindowsTabletDevice:
 
         LOGGER.info("Test tablet device - virtio bus.")
 
-        vm = golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function
-        check_windows_vm_tablet_device(vm=vm, driver_state="Stopped")
-        check_vm_xml_tablet_device(vm=vm)
+        check_windows_vm_tablet_device(
+            vm=golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function,
+            driver_state="Stopped",
+        )
+
+        check_vm_xml_tablet_device(
+            vm=golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function
+        )
 
     @pytest.mark.parametrize(
         "golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function",
@@ -124,7 +140,11 @@ class TestWindowsTabletDevice:
         indirect=True,
     )
     def test_windows_server_default_tablet_device(
-        self, golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function
+        self,
+        unprivileged_client,
+        namespace,
+        golden_image_data_volume_multi_storage_scope_class,
+        golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function,
     ):
         """Verify that when a Windows Server VM is configured by default with
         tablet device
@@ -132,9 +152,14 @@ class TestWindowsTabletDevice:
 
         LOGGER.info("Test Windows Server tablet device - default table device.")
 
-        vm = golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function
-        check_windows_vm_tablet_device(vm=vm, driver_state="Running")
-        check_vm_xml_tablet_device(vm=vm)
+        check_windows_vm_tablet_device(
+            vm=golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function,
+            driver_state="Running",
+        )
+
+        check_vm_xml_tablet_device(
+            vm=golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function
+        )
 
 
 @pytest.mark.parametrize(
@@ -156,13 +181,21 @@ class TestWindowsTabletDevice:
     ],
     indirect=True,
 )
-def test_windows_desktop_default_tablet_device(golden_image_vm_instance_from_template_multi_storage_scope_function):
+def test_windows_desktop_default_tablet_device(
+    unprivileged_client,
+    namespace,
+    golden_image_data_volume_multi_storage_scope_function,
+    golden_image_vm_instance_from_template_multi_storage_scope_function,
+):
     """Verify that when a Desktop Windows VM is configured by default with
     tablet device
     """
 
     LOGGER.info("Test Windows Desktop tablet device - default table device.")
 
-    vm = golden_image_vm_instance_from_template_multi_storage_scope_function
-    check_windows_vm_tablet_device(vm=vm, driver_state="Running")
-    check_vm_xml_tablet_device(vm=vm)
+    check_windows_vm_tablet_device(
+        vm=golden_image_vm_instance_from_template_multi_storage_scope_function,
+        driver_state="Running",
+    )
+
+    check_vm_xml_tablet_device(vm=golden_image_vm_instance_from_template_multi_storage_scope_function)

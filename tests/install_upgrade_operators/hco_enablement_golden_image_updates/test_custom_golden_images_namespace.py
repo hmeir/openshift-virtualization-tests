@@ -94,8 +94,8 @@ def verify_common_template_namespace_updated(common_templates, namespace_name):
     for template in common_templates:
         if template["metadata"].get("namespace") != namespace_name:
             non_updated_templates.append(
-                f"{template['metadata']['name']} expected namespace: {namespace_name} "
-                f"actual: {template['metadata'].get('namespace')}\n"
+                f'{template["metadata"]["name"]} expected namespace: {namespace_name} '
+                f'actual: {template["metadata"].get("namespace")}\n'
             )
     assert not non_updated_templates, non_updated_templates
 
@@ -159,7 +159,6 @@ def updated_common_templates_non_existent_ns(
     )
 
 
-@pytest.mark.gating
 @pytest.mark.usefixtures("updated_common_template_custom_ns")
 class TestDefaultCommonTemplates:
     @pytest.mark.parametrize(

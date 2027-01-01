@@ -1,11 +1,12 @@
 import pytest
 
-from tests.install_upgrade_operators.constants import WORKLOAD_UPDATE_STRATEGY_KEY_NAME, WORKLOADUPDATEMETHODS
+from tests.install_upgrade_operators.constants import WORKLOADUPDATEMETHODS
 from tests.install_upgrade_operators.launcher_updates.constants import (
     DEFAULT_WORKLOAD_UPDATE_STRATEGY,
     MOD_CUST_DEFAULT_BATCH_EVICTION_INTERVAL,
     MOD_CUST_DEFAULT_BATCH_EVICTION_SIZE,
     MOD_CUST_DEFAULT_WORKLOAD_UPDATE_METHOD,
+    WORKLOAD_UPDATE_STRATEGY_KEY_NAME,
 )
 from tests.install_upgrade_operators.utils import wait_for_spec_change
 from utilities.hco import get_hco_spec
@@ -22,14 +23,18 @@ class TestLauncherUpdateResetFields:
                 {
                     "patch": {"spec": {WORKLOAD_UPDATE_STRATEGY_KEY_NAME: None}},
                 },
-                DEFAULT_WORKLOAD_UPDATE_STRATEGY,
+                {
+                    WORKLOAD_UPDATE_STRATEGY_KEY_NAME: DEFAULT_WORKLOAD_UPDATE_STRATEGY,
+                },
                 marks=(pytest.mark.polarion("CNV-6928"),),
             ),
             pytest.param(
                 {
                     "patch": {"spec": {WORKLOAD_UPDATE_STRATEGY_KEY_NAME: {"batchEvictionInterval": None}}},
                 },
-                MOD_CUST_DEFAULT_BATCH_EVICTION_INTERVAL,
+                {
+                    WORKLOAD_UPDATE_STRATEGY_KEY_NAME: MOD_CUST_DEFAULT_BATCH_EVICTION_INTERVAL,
+                },
                 marks=pytest.mark.polarion("CNV-6929"),
                 id="test_hyperconverged_reset_workload_update_strategy_batch_eviction_size",
             ),
@@ -37,7 +42,9 @@ class TestLauncherUpdateResetFields:
                 {
                     "patch": {"spec": {WORKLOAD_UPDATE_STRATEGY_KEY_NAME: {"batchEvictionSize": None}}},
                 },
-                MOD_CUST_DEFAULT_BATCH_EVICTION_SIZE,
+                {
+                    WORKLOAD_UPDATE_STRATEGY_KEY_NAME: MOD_CUST_DEFAULT_BATCH_EVICTION_SIZE,
+                },
                 marks=pytest.mark.polarion("CNV-6930"),
                 id="test_hyperconverged_reset_workload_update_strategy_workload_update_methods",
             ),
@@ -45,7 +52,9 @@ class TestLauncherUpdateResetFields:
                 {
                     "patch": {"spec": {WORKLOAD_UPDATE_STRATEGY_KEY_NAME: {WORKLOADUPDATEMETHODS: None}}},
                 },
-                MOD_CUST_DEFAULT_WORKLOAD_UPDATE_METHOD,
+                {
+                    WORKLOAD_UPDATE_STRATEGY_KEY_NAME: MOD_CUST_DEFAULT_WORKLOAD_UPDATE_METHOD,
+                },
                 marks=pytest.mark.polarion("CNV-6931"),
             ),
         ],

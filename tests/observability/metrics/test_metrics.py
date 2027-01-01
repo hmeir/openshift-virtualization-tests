@@ -10,7 +10,6 @@ from tests.observability.metrics.utils import (
     assert_vm_metric_virt_handler_pod,
     get_vm_metrics,
 )
-from tests.observability.utils import validate_metrics_value
 from utilities.constants import KUBEVIRT_HCO_HYPERCONVERGED_CR_EXISTS
 
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
@@ -130,8 +129,7 @@ def test_metrics(prometheus, single_metric_vm, query):
 def test_cnv_installation_with_hco_cr_metrics(
     prometheus,
 ):
-    validate_metrics_value(
-        prometheus=prometheus,
-        metric_name=KUBEVIRT_HCO_HYPERCONVERGED_CR_EXISTS,
-        expected_value="1",
+    query_result = prometheus.query(query=KUBEVIRT_HCO_HYPERCONVERGED_CR_EXISTS)["data"]["result"]
+    assert str(query_result[0]["value"][1]) == "1", (
+        f"Metrics query: {KUBEVIRT_HCO_HYPERCONVERGED_CR_EXISTS}, " f" result: {query_result}"
     )

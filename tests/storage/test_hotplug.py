@@ -2,7 +2,6 @@
 Automation for Hot Plug
 """
 
-import logging
 import shlex
 
 import pytest
@@ -28,13 +27,11 @@ from utilities.virt import (
     wait_for_windows_vm,
 )
 
-LOGGER = logging.getLogger(__name__)
-
 pytestmark = pytest.mark.post_upgrade
 
 
 def is_dv_migratable(dv):
-    return StorageProfile(name=dv.storage_class).first_claim_property_set_access_modes()[0] == DataVolume.AccessMode.RWX
+    return StorageProfile(dv.storage_class).claim_property_sets[0].get("accessModes")[0] == DataVolume.AccessMode.RWX
 
 
 @pytest.fixture(scope="class")

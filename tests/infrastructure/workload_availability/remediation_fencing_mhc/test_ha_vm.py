@@ -176,6 +176,6 @@ def test_ha_vm_dv_disk_reboot(
     stop_kubelet_on_node(utility_pods=workers_utility_pods, node=orig_node)
     wait_and_verify_vmi_failover(vm=ha_vm_container_disk)
     wait_node_restored(node=orig_node)
-    assert "test" in ha_vm_dv_disk.ssh_exec.run_command(["cat", "ha-test"])[1], (
-        "Content of file lost during VM failover"
-    )
+    assert (
+        "test" in ha_vm_dv_disk.ssh_exec.run_command(["cat", "ha-test"])[1]
+    ), "Content of file lost during VM failover"

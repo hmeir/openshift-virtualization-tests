@@ -5,10 +5,10 @@ from subprocess import check_output
 import pytest
 from ocp_resources.cluster_role import ClusterRole
 from ocp_resources.resource import Resource
+from ocp_resources.role import Role
 from ocp_resources.role_binding import RoleBinding
 from ocp_resources.service_account import ServiceAccount
 from ocp_resources.ssp import SSP
-from ocp_resources.virtual_machine import VirtualMachine
 from ocp_resources.virtual_machine_cluster_instancetype import (
     VirtualMachineClusterInstancetype,
 )
@@ -23,7 +23,6 @@ from tests.infrastructure.vm_console_proxy.constants import (
     TOKEN_API_VERSION,
     TOKEN_ENDPOINT,
     VM_CONSOLE_PROXY,
-    VM_CONSOLE_PROXY_CLUSTER_ROLE,
     VM_CONSOLE_PROXY_USER,
 )
 from tests.infrastructure.vm_console_proxy.utils import (
@@ -91,16 +90,32 @@ def vm_console_proxy_namespace_resource(
 def vm_for_console_proxy(namespace, unprivileged_client):
     with VirtualMachineForTests(
         name=f"rhel-{VM_CONSOLE_PROXY}",
-        image=Images.Rhel.RHEL10_REGISTRY_GUEST_IMG,
+        image=Images.Rhel.RHEL9_REGISTRY_GUEST_IMG,
         namespace=namespace.name,
         client=unprivileged_client,
         vm_instance_type=VirtualMachineClusterInstancetype(name="u1.small"),
-        vm_preference=VirtualMachineClusterPreference(name="rhel.10"),
+        vm_preference=VirtualMachineClusterPreference(name="rhel.9"),
         os_flavor=OS_FLAVOR_RHEL,
-        run_strategy=VirtualMachine.RunStrategy.ALWAYS,
+        running=True,
     ) as vm:
         wait_for_running_vm(vm=vm)
         yield vm
+
+
+@pytest.fixture(scope="class")
+def vm_console_proxy_role(namespace):
+    with Role(
+        name="vnc-token-access",
+        namespace=namespace.name,
+        rules=[
+            {
+                "apiGroups": [TOKEN_ENDPOINT],
+                "resources": ["virtualmachines/vnc"],
+                "verbs": ["get"],
+            }
+        ],
+    ) as vm_console_proxy_role:
+        yield vm_console_proxy_role
 
 
 @pytest.fixture(scope="class")
@@ -124,24 +139,15 @@ def vm_service_account_role_binding(namespace, vm_console_proxy_service_account)
 
 
 @pytest.fixture(scope="class")
-def vm_console_proxy_cluster_role_exists():
-    assert ClusterRole(name=VM_CONSOLE_PROXY_CLUSTER_ROLE).exists, (
-        f"ClusterRole {VM_CONSOLE_PROXY_CLUSTER_ROLE} not found"
-    )
-
-
-@pytest.fixture(scope="class")
-def vm_console_proxy_service_account_role_binding(
-    namespace, vm_console_proxy_cluster_role_exists, vm_console_proxy_service_account
-):
+def vm_console_proxy_service_account_role_binding(namespace, vm_console_proxy_service_account, vm_console_proxy_role):
     with RoleBinding(
         name=f"{VM_CONSOLE_PROXY_USER}-token-access",
         namespace=namespace.name,
         subjects_kind=vm_console_proxy_service_account.kind,
         subjects_name=vm_console_proxy_service_account.name,
         subjects_namespace=namespace.name,
-        role_ref_kind=ClusterRole.kind,
-        role_ref_name=VM_CONSOLE_PROXY_CLUSTER_ROLE,
+        role_ref_kind=Role.kind,
+        role_ref_name=vm_console_proxy_role.name,
     ) as vm_role_service_account_role_binding:
         yield vm_role_service_account_role_binding
 

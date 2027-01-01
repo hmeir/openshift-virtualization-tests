@@ -5,14 +5,14 @@ from tests.install_upgrade_operators.constants import (
     DEVELOPER_CONFIGURATION,
     DISABLE_MDEV_CONFIGURATION,
     FEATUREGATES,
+    FG_DISABLED,
     FG_ENABLED,
+    NON_ROOT,
 )
 from utilities.constants import VALUE_STR
 from utilities.hco import ResourceEditorValidateHCOReconcile
 
 FEATUREGATE_NAME_KEY_STR = "featuregate_name"
-
-pytestmark = [pytest.mark.skip_must_gather_collection]
 
 
 @pytest.fixture()
@@ -41,6 +41,13 @@ def updated_fg_hco(
             marks=pytest.mark.polarion("CNV-10091"),
             id="test_enable_fg_disable_mdev_config_hco",
         ),
+        pytest.param(
+            {"featuregate": {NON_ROOT: FG_DISABLED}},
+            "Root",
+            {FEATUREGATE_NAME_KEY_STR: NON_ROOT, VALUE_STR: FG_DISABLED},
+            marks=pytest.mark.polarion("CNV-10111"),
+            id="test_enable_fg_root_hco",
+        ),
     ],
     indirect=["updated_fg_hco"],
 )
@@ -53,11 +60,11 @@ def test_enable_fg_hco(
 ):
     actual_value = hco_spec[FEATUREGATES][hco_featuregate[FEATUREGATE_NAME_KEY_STR]]
     expected_value = hco_featuregate[VALUE_STR]
-    assert actual_value == expected_value, (
-        f"Current HCO featuregate {VALUE_STR}: {actual_value}, expected: {expected_value}"
-    )
+    assert (
+        actual_value == expected_value
+    ), f"Current HCO featuregate {VALUE_STR}: {actual_value}, expected: {expected_value}"
 
     enabled_featuregates = kubevirt_resource.instance.spec["configuration"][DEVELOPER_CONFIGURATION][FEATUREGATES]
-    assert kubevirt_featuregate_name in enabled_featuregates, (
-        f"Current Kubevirt featuregate {VALUE_STR}: {enabled_featuregates}, expected: {expected_value}"
-    )
+    assert (
+        kubevirt_featuregate_name in enabled_featuregates
+    ), f"Current Kubevirt featuregate {VALUE_STR}: {enabled_featuregates}, expected: {expected_value}"

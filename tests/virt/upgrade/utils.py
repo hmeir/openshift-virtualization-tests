@@ -1,20 +1,14 @@
 import logging
-import shlex
 from contextlib import contextmanager
 from datetime import datetime
-from typing import TYPE_CHECKING
 
 import pytest
+from ocp_resources.datavolume import DataVolume
 from ocp_resources.template import Template
 from ocp_resources.virtual_machine import VirtualMachine
-
-if TYPE_CHECKING:
-    from ocp_resources.cluster_service_version import ClusterServiceVersion
-
 from ocp_resources.virtual_machine_instance_migration import (
     VirtualMachineInstanceMigration,
 )
-from pyhelper_utils.shell import run_ssh_commands
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from utilities.constants import (
@@ -25,6 +19,9 @@ from utilities.constants import (
     VIRT_LAUNCHER,
 )
 from utilities.exceptions import ResourceMissingFieldError
+from utilities.infra import (
+    get_pod_disruption_budget,
+)
 from utilities.virt import (
     VirtualMachineForTestsFromTemplate,
     wait_for_ssh_connectivity,
@@ -35,9 +32,10 @@ LOGGER = logging.getLogger(__name__)
 TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 
-def get_virt_launcher_images_from_csv(csv: "ClusterServiceVersion") -> set[str]:
-    if images := {item["image"] for item in csv.instance.spec.relatedImages if VIRT_LAUNCHER in item["name"]}:
-        return images
+def get_virt_launcher_image_from_csv(csv):
+    for item in csv.instance.spec.relatedImages:
+        if VIRT_LAUNCHER in item["name"]:
+            return item["image"]
     raise ValueError(f"Image digest for {VIRT_LAUNCHER} not found")
 
 
@@ -79,6 +77,30 @@ def get_src_pvc_default_name(template):
         return param_value_list[0]
 
     raise ResourceMissingFieldError(f"Template {template.name} does not have a parameter {DATA_SOURCE_NAME}")
+
+
+def get_all_migratable_vms(admin_client, namespaces):
+    # Check pod disruption budget associated with given namespaces. Collect associated vm names. These vms are
+    # the only migratable ones
+    pod_disruption_budget_list = [
+        pod_disruption_budget
+        for ns in namespaces
+        for pod_disruption_budget in get_pod_disruption_budget(admin_client=admin_client, namespace_name=ns.name)
+    ]
+    pod_disruption_budget_info = {
+        pod_disruption_budget.name: pod_disruption_budget.instance.metadata.ownerReferences[0]["name"]
+        for pod_disruption_budget in pod_disruption_budget_list
+    }
+    LOGGER.info(f"PodDisruptionBudgets: {pod_disruption_budget_info}")
+
+    return [
+        VirtualMachine(
+            client=admin_client,
+            namespace=pod_disruption_budget.namespace,
+            name=pod_disruption_budget.instance.metadata.ownerReferences[0]["name"],
+        )
+        for pod_disruption_budget in pod_disruption_budget_list
+    ]
 
 
 def get_workload_update_migrations_list(namespaces):
@@ -141,13 +163,11 @@ def wait_for_automatic_vm_migrations(vm_list):
         raise
 
 
-def validate_vms_pod_updated(
-    expected_virt_launcher_images: set[str], vm_list: list[VirtualMachine]
-) -> list[dict[str, str]]:
+def validate_vms_pod_updated(admin_client, expected_virt_launcher_image, vm_list):
     return [
         {pod.name: pod.instance.spec.containers[0].image}
         for pod in [vm.vmi.virt_launcher_pod for vm in vm_list]
-        if pod.instance.spec.containers[0].image not in expected_virt_launcher_images
+        if pod.instance.spec.containers[0].image != expected_virt_launcher_image
     ]
 
 
@@ -169,9 +189,17 @@ def verify_run_strategy_vmi_status(run_strategy_vmi_list):
     return run_strategy_vmi_list
 
 
-def get_vm_boot_time(vm):
-    boot_command = 'net statistics workstation | findstr "Statistics since"' if "windows" in vm.name else "who -b"
-    return run_ssh_commands(host=vm.ssh_exec, commands=shlex.split(boot_command))[0]
+def vm_is_not_migrateable(vm):
+    vm_spec = vm.instance.spec
+    vm_access_modes = (
+        vm.get_storage_configuration()
+        if (vm_spec.get("instancetype") or vm_spec.get("preference"))
+        else vm.access_modes
+    )
+    if DataVolume.AccessMode.RWO in vm_access_modes:
+        LOGGER.info(f"Cannot migrate a VM {vm.name} with RWO PVC.")
+        return True
+    return False
 
 
 @contextmanager
@@ -183,7 +211,7 @@ def vm_from_template(
     template_labels,
     cpu_model=None,
     networks=None,
-    run_strategy=VirtualMachine.RunStrategy.HALTED,
+    run_strategy=None,
     eviction_strategy=None,
     node_selector=None,
     gpu_name=None,

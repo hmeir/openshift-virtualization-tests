@@ -14,7 +14,10 @@ LOGGER = logging.getLogger(__name__)
 
 
 def get_manifest_from_vmexport(vmexport_cert_file, url, token, kind, namespace_vmexport_target=None):
-    cmd = f"curl --cacert {vmexport_cert_file} {url} -H 'x-kubevirt-export-token:{token}' -H 'Accept:application/yaml'"
+    cmd = (
+        f"curl --cacert {vmexport_cert_file} "
+        f"{url} -H 'x-kubevirt-export-token:{token}' -H 'Accept:application/yaml'"
+    )
     out_value = run_command(command=shlex.split(cmd), verify_stderr=False, check=False)[1]
     yaml_file_dict = {}
     for object_dict in yaml.safe_load_all(out_value):

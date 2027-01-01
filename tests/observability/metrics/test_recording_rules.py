@@ -45,9 +45,9 @@ def test_virt_recording_rules(
     showing the pod information in the output.
     """
     # Check Pod names.
-    assert set(virt_pod_names_by_label) == virt_pod_info_from_prometheus, (
-        f"Actual pods {virt_pod_names_by_label} not matching with expected pods {virt_pod_info_from_prometheus}"
-    )
+    assert (
+        set(virt_pod_names_by_label) == virt_pod_info_from_prometheus
+    ), f"Actual pods {virt_pod_names_by_label} not matching with expected pods {virt_pod_info_from_prometheus}"
 
 
 @pytest.mark.parametrize(
@@ -78,6 +78,6 @@ def test_virt_up_recording_rules(
         For 2 virt-api pods, 'kubevirt_virt_api_up_total' recording rule show 2 as output.
     """
     # Check values from Prometheus and acutal Pods.
-    assert len(virt_pod_names_by_label) == virt_up_metrics_values, (
-        f"Actual pod count {virt_pod_names_by_label} not matching with expected pod count {virt_up_metrics_values}"
-    )
+    assert (
+        len(virt_pod_names_by_label) == virt_up_metrics_values
+    ), f"Actual pod count {virt_pod_names_by_label} not matching with expected pod count {virt_up_metrics_values}"

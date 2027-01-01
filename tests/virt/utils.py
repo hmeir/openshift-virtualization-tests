@@ -7,8 +7,7 @@ import bitmath
 from kubernetes.dynamic.exceptions import NotFoundError, ResourceNotFoundError
 from ocp_resources.kubevirt import KubeVirt
 from ocp_resources.pod import Pod
-from ocp_resources.resource import Resource, get_client
-from ocp_resources.virtual_machine_instance import VirtualMachineInstance
+from ocp_resources.resource import Resource
 from pyhelper_utils.shell import run_ssh_commands
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
@@ -23,7 +22,7 @@ from tests.virt.node.gpu.constants import (
 from utilities.constants import (
     DEFAULT_HCO_CONDITIONS,
     OS_FLAVOR_WINDOWS,
-    OS_PROC_NAME,
+    REGEDIT_PROC_NAME,
     TCP_TIMEOUT_30SEC,
     TIMEOUT_1MIN,
     TIMEOUT_1SEC,
@@ -55,6 +54,7 @@ from utilities.virt import (
 )
 
 LOGGER = logging.getLogger(__name__)
+OS_PROC_NAME = {"linux": "ping", "windows": REGEDIT_PROC_NAME}
 
 
 @contextmanager
@@ -132,9 +132,9 @@ def verify_stress_ng_pid_not_changed(vm, initial_pid, windows=False):
         ssh_exec=vm.ssh_exec,
         windows=windows,
     )
-    assert initial_pid == current_stress_ng_pid, (
-        f"stress-ng pid changed. Before: {initial_pid}. Current: {current_stress_ng_pid}"
-    )
+    assert (
+        initial_pid == current_stress_ng_pid
+    ), f"stress-ng pid changed. Before: {initial_pid}. Current: {current_stress_ng_pid}"
 
 
 def verify_wsl2_guest_running(vm, timeout=TIMEOUT_3MIN):
@@ -198,6 +198,7 @@ def migrate_and_verify_multi_vms(vm_list):
     for vm in vm_list:
         vms_dict[vm.name] = {
             "node_before": vm.vmi.node,
+            "vmi_source_pod": vm.vmi.virt_launcher_pod,
             "vm_mig": migrate_vm_and_verify(vm=vm, wait_for_migration_success=False),
         }
 
@@ -209,7 +210,11 @@ def migrate_and_verify_multi_vms(vm_list):
     for vm in vm_list:
         vm_sources = vms_dict[vm.name]
         try:
-            verify_vm_migrated(vm=vm, node_before=vm_sources["node_before"])
+            verify_vm_migrated(
+                vm=vm,
+                node_before=vm_sources["node_before"],
+                vmi_source_pod=vm_sources["vmi_source_pod"],
+            )
         except (AssertionError, TimeoutExpiredError):
             failed_migrations_list.append(vm.name)
 
@@ -319,11 +324,10 @@ def enable_aaq_feature_gate(client, hco_namespace, hyperconverged_resource, enab
 
 
 def pause_optional_migrate_unpause_and_check_connectivity(vm, migrate=False):
-    vmi = VirtualMachineInstance(client=get_client(), name=vm.vmi.name, namespace=vm.vmi.namespace)
-    vmi.pause(wait=True)
+    vm.vmi.pause(wait=True)
     if migrate:
         migrate_vm_and_verify(vm=vm, wait_for_interfaces=False, check_ssh_connectivity=False)
-    vmi.unpause(wait=True)
+    vm.vmi.unpause(wait=True)
     LOGGER.info("Verify VM is running and ready after unpause")
     wait_for_running_vm(vm=vm)
 
@@ -340,9 +344,9 @@ def validate_pause_optional_migrate_unpause_linux_vm(vm, pre_pause_pid=None, mig
     pause_optional_migrate_unpause_and_check_connectivity(vm=vm, migrate=migrate)
     post_pause_pid = fetch_pid_from_linux_vm(vm=vm, process_name=proc_name)
     kill_processes_by_name_linux(vm=vm, process_name=proc_name)
-    assert post_pause_pid == pre_pause_pid, (
-        f"PID mismatch!\nPre pause PID is: {pre_pause_pid}\nPost pause PID is: {post_pause_pid}"
-    )
+    assert (
+        post_pause_pid == pre_pause_pid
+    ), f"PID mismatch!\nPre pause PID is: {pre_pause_pid}\nPost pause PID is: {post_pause_pid}"
 
 
 def validate_pause_optional_migrate_unpause_windows_vm(vm, pre_pause_pid=None, migrate=False):
@@ -352,9 +356,9 @@ def validate_pause_optional_migrate_unpause_windows_vm(vm, pre_pause_pid=None, m
     pause_optional_migrate_unpause_and_check_connectivity(vm=vm, migrate=migrate)
     post_pause_pid = fetch_pid_from_windows_vm(vm=vm, process_name=proc_name)
     kill_processes_by_name_windows(vm=vm, process_name=proc_name)
-    assert post_pause_pid == pre_pause_pid, (
-        f"PID mismatch!\nPre pause PID is: {pre_pause_pid}\nPost pause PID is: {post_pause_pid}"
-    )
+    assert (
+        post_pause_pid == pre_pause_pid
+    ), f"PID mismatch!\nPre pause PID is: {pre_pause_pid}\nPost pause PID is: {post_pause_pid}"
 
 
 def get_match_expressions_dict(nodes_list):
@@ -378,20 +382,6 @@ def wait_for_virt_launcher_pod(vmi):
     except TimeoutExpiredError:
         LOGGER.error(f"Virt-laucher pod for VMI {vmi.name} was not found!")
         raise
-
-
-def validate_machine_type(vm, expected_machine_type):
-    vm_machine_type = vm.instance.spec.template.spec.domain.machine.type
-    vmi_machine_type = vm.vmi.instance.spec.domain.machine.type
-
-    assert vm_machine_type == vmi_machine_type == expected_machine_type, (
-        "Created VM's machine type does not match the request. "
-        f"Expected: {expected_machine_type} VM: {vm_machine_type}, VMI: {vmi_machine_type}"
-    )
-    vmi_xml_machine_type = vm.privileged_vmi.xml_dict["domain"]["os"]["type"]["@machine"]
-    assert vmi_xml_machine_type == expected_machine_type, (
-        f"libvirt machine type {vmi_xml_machine_type} does not match expected type {expected_machine_type}"
-    )
 
 
 def patch_hco_cr_with_mdev_permitted_hostdevices(hyperconverged_resource, supported_gpu_device):
@@ -419,12 +409,7 @@ def patch_hco_cr_with_mdev_permitted_hostdevices(hyperconverged_resource, suppor
 
 def fetch_gpu_device_name_from_vm_instance(vm):
     devices = vm.vmi.instance.spec.domain.devices
-    if devices.get("gpus"):
-        return devices.gpus[0].deviceName
-    elif devices.get("hostDevices"):
-        return devices.hostDevices[0].deviceName
-    else:
-        raise ValueError(f"No GPU devices found in VM {vm.name}")
+    return devices.gpus[0].deviceName if devices.get("gpus") else devices.hostDevices[0].deviceName
 
 
 def get_num_gpu_devices_in_rhel_vm(vm):
@@ -472,55 +457,10 @@ def verify_gpu_device_exists_in_vm(vm, supported_gpu_device):
             if "vgpu" in vm.name
             else supported_gpu_device[GPU_PRETTY_NAME_STR]
         )
-        assert expected_gpu_name in get_gpu_device_name_from_windows_vm(vm=vm), (
-            f"GPU device {expected_gpu_name} does not exist in windows vm {vm.name}"
-        )
+        assert expected_gpu_name in get_gpu_device_name_from_windows_vm(
+            vm=vm
+        ), f"GPU device {expected_gpu_name} does not exist in windows vm {vm.name}"
     else:
-        assert get_num_gpu_devices_in_rhel_vm(vm=vm) == 1, (
-            f"GPU device {fetch_gpu_device_name_from_vm_instance(vm=vm)} does not exist in rhel vm {vm.name}"
-        )
-
-
-def assert_migration_post_copy_mode(vm):
-    migration_state = vm.vmi.instance.status.migrationState
-    assert migration_state.mode == "PostCopy", f"Migration mode is not PostCopy! VMI MigrationState {migration_state}"
-
-
-def get_allocatable_memory_per_node(schedulable_nodes):
-    """
-    Gets allocatable memory for each schedulable node.
-    A node's allocatable memory is preferred, but if it's not set,
-    the capacity value is used as a fallback.
-    Args:
-        schedulable_nodes (list): List of node objects`.
-    Returns:
-        dict: A dictionary mapping each node to its allocatable memory.
-    """
-    nodes_memory = {}
-    for node in schedulable_nodes:
-        # memory format does not include the Bytes suffix(e.g: 23514144Ki)
-        memory = getattr(
-            node.instance.status.allocatable,
-            "memory",
-            node.instance.status.capacity.memory,
-        )
-        nodes_memory[node] = bitmath.parse_string_unsafe(s=memory).to_KiB()
-        LOGGER.info(f"Node {node.name} has {nodes_memory[node].to_GiB()} of allocatable memory")
-    return nodes_memory
-
-
-def get_boot_time_for_multiple_vms(vm_list):
-    from tests.virt.upgrade.utils import get_vm_boot_time
-
-    return {vm.name: get_vm_boot_time(vm=vm) for vm in vm_list}
-
-
-def verify_guest_boot_time(vm_list, initial_boot_time):
-    from tests.virt.upgrade.utils import get_vm_boot_time
-
-    rebooted_vms = {}
-    for vm in vm_list:
-        current_boot_time = get_vm_boot_time(vm=vm)
-        if initial_boot_time[vm.name] != current_boot_time:
-            rebooted_vms[vm.name] = {"initial": initial_boot_time[vm.name], "current": current_boot_time}
-    assert not rebooted_vms, f"Boot time changed for VMs:\n {rebooted_vms}"
+        assert (
+            get_num_gpu_devices_in_rhel_vm(vm=vm) == 1
+        ), f"GPU device {fetch_gpu_device_name_from_vm_instance(vm=vm)} does not exist in rhel vm {vm.name}"

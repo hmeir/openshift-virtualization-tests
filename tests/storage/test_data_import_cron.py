@@ -15,8 +15,8 @@ from ocp_resources.storage_profile import StorageProfile
 from ocp_resources.volume_snapshot import VolumeSnapshot
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
+from tests.storage.utils import get_image_from_image_stream
 from utilities.constants import (
-    BIND_IMMEDIATE_ANNOTATION,
     OUTDATED,
     TIMEOUT_1MIN,
     TIMEOUT_3MIN,
@@ -96,7 +96,8 @@ def rhel8_latest_image_truncated_sha_from_image_stream(namespace, rhel8_image_st
     samples = TimeoutSampler(
         wait_timeout=TIMEOUT_1MIN,
         sleep=TIMEOUT_5SEC,
-        func=lambda: rhel8_image_stream.instance.status.tags[0]["items"][0]["image"],
+        func=get_image_from_image_stream,
+        image_stream=rhel8_image_stream,
     )
     for sample in samples:
         if sample:
@@ -112,25 +113,15 @@ def data_import_cron_image_stream(namespace, storage_class_name_scope_function):
     with DataImportCron(
         name=f"{RHEL8_STR}-image-import-cron",
         namespace=namespace.name,
-        garbage_collect=OUTDATED,
-        imports_to_keep=1,
-        managed_data_source=RHEL8_STR,
+        image_stream=RHEL8_IMAGE_STREAM,
+        storage_class=storage_class_name_scope_function,
+        pull_method="node",
+        size=Images.Rhel.DEFAULT_DV_SIZE,
         schedule=WILDCARD_CRON_EXPRESSION,
-        annotations=BIND_IMMEDIATE_ANNOTATION,
-        template={
-            "spec": {
-                "source": {
-                    "registry": {
-                        "imageStream": RHEL8_IMAGE_STREAM,
-                        "pullMethod": "node",
-                    }
-                },
-                "storage": {
-                    "resources": {"requests": {"storage": Images.Rhel.DEFAULT_DV_SIZE}},
-                    "storageClassName": storage_class_name_scope_function,
-                },
-            }
-        },
+        garbage_collect=OUTDATED,
+        managed_data_source=RHEL8_STR,
+        imports_to_keep=1,
+        bind_immediate_annotation=True,
     ) as data_import_cron:
         yield data_import_cron
 
@@ -220,6 +211,6 @@ def test_data_import_cron_garbage_collection(
 ):
     assert_first_imported_object_was_deleted(namespace=namespace.name, name=first_object_name)
     resource_class = VolumeSnapshot if storage_with_import_cron_source_snapshot else PersistentVolumeClaim
-    assert resource_class(namespace=namespace.name, name=second_object_name).exists, (
-        f"Second {resource_class.kind} '{second_object_name}' does not exist"
-    )
+    assert resource_class(
+        namespace=namespace.name, name=second_object_name
+    ).exists, f"Second {resource_class.kind} '{second_object_name}' does not exist"

@@ -11,15 +11,11 @@ from utilities.virt import running_vm
 
 pytestmark = [
     pytest.mark.upgrade_custom,
-    pytest.mark.cnv_upgrade,
-    pytest.mark.ocp_upgrade,
-    pytest.mark.special_infra,
     pytest.mark.usefixtures(
         "non_existent_mdev_bus_nodes",
         "hco_cr_with_mdev_permitted_hostdevices_scope_session",
-        "vgpu_on_nodes",
+        "skip_on_psi_cluster",
     ),
-    pytest.mark.gpu,
 ]
 
 
@@ -29,7 +25,7 @@ class TestUpgradeVGPU:
     @pytest.mark.polarion("CNV-11782")
     @pytest.mark.order(before=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
     @pytest.mark.dependency(name=f"{VIRT_NODE_ID_PREFIX}::test_vgpu_vm_before_upgrade")
-    def test_vgpu_vm_before_upgrade(self, supported_gpu_device, rhel_vm_for_upgrade_session_scope):
+    def test_vgpu_vm_before_upgrade(self, supported_gpu_device, vgpu_on_nodes, rhel_vm_for_upgrade_session_scope):
         running_vm(vm=rhel_vm_for_upgrade_session_scope, wait_for_cloud_init=True)
         verify_gpu_device_exists_in_vm(vm=rhel_vm_for_upgrade_session_scope, supported_gpu_device=supported_gpu_device)
 
@@ -44,6 +40,6 @@ class TestUpgradeVGPU:
         ],
         scope="session",
     )
-    def test_vgpu_vm_after_upgrade(self, supported_gpu_device, rhel_vm_for_upgrade_session_scope):
+    def test_vgpu_vm_after_upgrade(self, supported_gpu_device, vgpu_on_nodes, rhel_vm_for_upgrade_session_scope):
         running_vm(vm=rhel_vm_for_upgrade_session_scope, wait_for_cloud_init=True)
         verify_gpu_device_exists_in_vm(vm=rhel_vm_for_upgrade_session_scope, supported_gpu_device=supported_gpu_device)

@@ -1,6 +1,6 @@
 import pytest
 
-pytestmark = [pytest.mark.sno, pytest.mark.skip_must_gather_collection]
+pytestmark = pytest.mark.sno
 
 
 @pytest.mark.polarion("CNV-4751")

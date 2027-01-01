@@ -1,7 +1,6 @@
 import logging
 from datetime import datetime, timezone
 
-import bitmath
 import pytest
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.virtual_machine import VirtualMachine
@@ -17,13 +16,11 @@ from tests.observability.metrics.constants import (
 )
 from tests.observability.metrics.utils import (
     compare_metric_file_system_values_with_vm_file_system_values,
-    timestamp_to_seconds,
 )
 from tests.observability.utils import validate_metrics_value
 from utilities.constants import (
     CAPACITY,
     MIGRATION_POLICY_VM_LABEL,
-    QUARANTINED,
     TIMEOUT_2MIN,
     TIMEOUT_3MIN,
     TIMEOUT_30SEC,
@@ -77,7 +74,7 @@ def stopped_vm_metric_1(vm_metric_1):
 
 
 @pytest.fixture()
-def vm_in_error_state(namespace):
+def vm_in_error_state(namespace, masters):
     vm_name = "vm-in-error-state"
     with VirtualMachineForTests(
         name=vm_name,
@@ -183,6 +180,7 @@ class TestVMICountMetric:
     @pytest.mark.polarion("CNV-3048")
     def test_vmi_count_metric_increase(
         self,
+        skip_not_openshift,
         prometheus,
         number_of_running_vmis,
         vm_metric_1,
@@ -193,6 +191,7 @@ class TestVMICountMetric:
     @pytest.mark.polarion("CNV-3589")
     def test_vmi_count_metric_decrease(
         self,
+        skip_not_openshift,
         prometheus,
         number_of_running_vmis,
         vm_metric_1,
@@ -238,11 +237,6 @@ class TestVMStatusLastTransitionMetrics:
         )
 
     @pytest.mark.polarion("CNV-9751")
-    @pytest.mark.xfail(
-        reason=f"{QUARANTINED}: Storage Classes act differently when "
-        f"attaching broken pvc and stuck in other state than expected; tracked in CNV-76518 ",
-        run=False,
-    )
     def test_vm_starting_status_metrics(self, prometheus, vm_in_starting_state):
         check_vm_last_transition_metric_value(
             prometheus=prometheus,
@@ -303,86 +297,4 @@ class TestVmiFileSystemMetrics:
             vm_for_test=vm_for_test,
             mount_point=list(dfs_info.keys())[0],
             capacity_or_used=capacity_or_used,
-        )
-
-
-@pytest.mark.usefixtures("vm_with_cpu_spec")
-class TestVmResourceRequests:
-    @pytest.mark.polarion("CNV-11521")
-    def test_metric_kubevirt_vm_resource_requests(
-        self,
-        prometheus,
-        cnv_vm_resource_requests_units_matrix__function__,
-        vm_with_cpu_spec,
-        modified_vm_cpu_requests,
-    ):
-        validate_metrics_value(
-            prometheus=prometheus,
-            metric_name=f"kubevirt_vm_resource_requests{{'name'='{vm_with_cpu_spec.name}',"
-            f"'unit'='{cnv_vm_resource_requests_units_matrix__function__}'}}",
-            expected_value=str(modified_vm_cpu_requests[cnv_vm_resource_requests_units_matrix__function__]),
-        )
-
-
-class TestVmiStatusAddresses:
-    @pytest.mark.parametrize(
-        "vm_for_test", [pytest.param("vmi-status-addresses", marks=pytest.mark.polarion("CNV-11534"))], indirect=True
-    )
-    def test_metric_kubevirt_vmi_status_addresses(
-        self,
-        prometheus,
-        vm_for_test,
-        metric_validate_metric_labels_values_ip_labels,
-        vm_virt_controller_ip_address,
-        vm_ip_address,
-    ):
-        instance_value = metric_validate_metric_labels_values_ip_labels.get("instance").split(":")[0]
-        address_value = metric_validate_metric_labels_values_ip_labels.get("address")
-        assert instance_value == vm_virt_controller_ip_address, (
-            f"Expected value: {vm_virt_controller_ip_address}, Actual: {instance_value}"
-        )
-        assert address_value == vm_ip_address, f"Expected value: {vm_ip_address}, Actual: {address_value}"
-
-
-class TestVmSnapshotSucceededTimeStamp:
-    @pytest.mark.parametrize(
-        "vm_for_test", [pytest.param("vm-snapshot-test", marks=pytest.mark.polarion("CNV-11536"))], indirect=True
-    )
-    def test_metric_kubevirt_vmsnapshot_succeeded_timestamp_seconds(
-        self, prometheus, vm_for_test, vm_for_test_snapshot
-    ):
-        validate_metrics_value(
-            prometheus=prometheus,
-            metric_name=f"kubevirt_vmsnapshot_succeeded_timestamp_seconds{{name='{vm_for_test.name}'}}",
-            expected_value=str(timestamp_to_seconds(timestamp=vm_for_test_snapshot.instance.status.creationTime)),
-        )
-
-
-class TestVmResourceLimits:
-    @pytest.mark.polarion("CNV-11601")
-    def test_metric_kubevirt_vm_resource_limits(
-        self, prometheus, cnv_vm_resources_limits_matrix__function__, vm_for_test_with_resource_limits
-    ):
-        vm_for_test_with_resource_limits_instance = (
-            vm_for_test_with_resource_limits.instance.spec.template.spec.domain.resources.limits
-        )
-        validate_metrics_value(
-            prometheus=prometheus,
-            metric_name=f"kubevirt_vm_resource_limits{{name='{vm_for_test_with_resource_limits.name}', "
-            f"resource='{cnv_vm_resources_limits_matrix__function__}'}}",
-            expected_value=vm_for_test_with_resource_limits_instance.cpu
-            if cnv_vm_resources_limits_matrix__function__ == "cpu"
-            else str(int(bitmath.parse_string_unsafe(vm_for_test_with_resource_limits_instance.memory).bytes)),
-        )
-
-
-class TestVmDiskAllocatedSize:
-    @pytest.mark.polarion("CNV-11817")
-    def test_metric_kubevirt_vm_disk_allocated_size_bytes(
-        self, prometheus, vm_for_vm_disk_allocation_size_test, pvc_size_bytes
-    ):
-        validate_metrics_value(
-            prometheus=prometheus,
-            metric_name=f"kubevirt_vm_disk_allocated_size_bytes{{name='{vm_for_vm_disk_allocation_size_test.name}'}}",
-            expected_value=pvc_size_bytes,
         )

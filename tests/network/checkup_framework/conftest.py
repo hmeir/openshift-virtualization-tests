@@ -51,7 +51,7 @@ LOGGER = logging.getLogger(__name__)
 LATENCY_DISCONNECTED_CONFIGMAP = "latency-disconnected-configmap"
 KUBEVIRT_DPDK_CHECKUP = "kubevirt-dpdk-checkup"
 DEFAULT_DPDK_CONFIGMAP_NAME = "dpdk-checkup-config"
-VM_UNDER_TEST = "quay.io/openshift-cnv/kubevirt-dpdk-checkup-vm:latest"
+VM_UNDER_TEST = "quay.io/openshift-cnv/kubevirt-dpdk-checkup-vm:dpdk_rhel_8_feb24"
 NAD_NAME = "sriov-dpdk-test-network"
 DPDK_HIGH_TRAFFIC = "7m"
 DPDK_NORMAL_TRAFFIC = "1m"
@@ -154,7 +154,7 @@ def framework_resources(
 
 
 @pytest.fixture(scope="module")
-def checkup_linux_bridge_device(nodes_available_nics, label_checkup_nodes):
+def checkup_linux_bridge_device(skip_if_no_multinic_nodes, nodes_available_nics, label_checkup_nodes):
     bridge_name = "checkup-br"
     with network_device(
         interface_type=LINUX_BRIDGE,
@@ -239,7 +239,6 @@ def default_latency_configmap(
         network_attachment_definition_namespace=checkup_ns.name,
         network_attachment_definition_name=network_nad_name,
         configmap_name=f"default-latency-configmap-{next(index_number)}",
-        max_desired_latency_milliseconds=MAX_DESIRED_LATENCY_MILLISECONDS,
     ) as configmap:
         yield configmap
 
@@ -289,7 +288,6 @@ def latency_disconnected_configmap(
         namespace_name=checkup_ns.name,
         network_attachment_definition_namespace=disconnected_checkup_nad.namespace,
         network_attachment_definition_name=disconnected_checkup_nad.name,
-        max_desired_latency_milliseconds=MAX_DESIRED_LATENCY_MILLISECONDS,
     ) as configmap:
         yield configmap
 
@@ -304,7 +302,6 @@ def latency_disconnected_configmap_sriov(
         namespace_name=checkup_ns.name,
         network_attachment_definition_namespace=checkup_ns.name,
         network_attachment_definition_name=checkup_sriov_disconnected_network.name,
-        max_desired_latency_milliseconds=MAX_DESIRED_LATENCY_MILLISECONDS,
     ) as configmap:
         yield configmap
 
@@ -351,7 +348,6 @@ def latency_same_node_configmap(
         source_node=worker_node1.hostname,
         target_node=worker_node1.hostname,
         configmap_name="latency-same-node-configmap",
-        max_desired_latency_milliseconds=MAX_DESIRED_LATENCY_MILLISECONDS,
     ) as configmap:
         yield configmap
 
@@ -369,7 +365,6 @@ def latency_nonexistent_node_configmap(
         source_node=worker_node1.hostname,
         target_node="non-existent-node",
         configmap_name="latency-nonexistent-node-configmap",
-        max_desired_latency_milliseconds=MAX_DESIRED_LATENCY_MILLISECONDS,
     ) as configmap:
         yield configmap
 
@@ -383,7 +378,6 @@ def latency_nonexistent_nad_configmap(
         network_attachment_definition_namespace=checkup_ns.name,
         network_attachment_definition_name="non-existing-nad",
         configmap_name="latency-nonexistent-nad-configmap",
-        max_desired_latency_milliseconds=MAX_DESIRED_LATENCY_MILLISECONDS,
     ) as configmap:
         yield configmap
 
@@ -398,7 +392,6 @@ def latency_nonexistent_namespace_configmap(
         network_attachment_definition_namespace="non-existing-namespace",
         network_attachment_definition_name=network_nad_name,
         configmap_name="latency-nonexistent-ns-configmap",
-        max_desired_latency_milliseconds=MAX_DESIRED_LATENCY_MILLISECONDS,
     ) as configmap:
         yield configmap
 
@@ -414,7 +407,6 @@ def latency_one_second_timeout_configmap(
         network_attachment_definition_name=checkup_nad.name,
         namespace_name=checkup_ns.name,
         timeout="1s",
-        max_desired_latency_milliseconds=MAX_DESIRED_LATENCY_MILLISECONDS,
     ) as configmap:
         yield configmap
 

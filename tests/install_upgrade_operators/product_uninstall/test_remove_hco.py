@@ -5,10 +5,8 @@ from kubernetes.dynamic.exceptions import BadRequestError
 from ocp_resources.config_map import ConfigMap
 from ocp_resources.hyperconverged import HyperConverged
 from ocp_resources.secret import Secret
-from ocp_resources.virtual_machine import VirtualMachine
 from pytest_testconfig import config as py_config
 
-from tests.install_upgrade_operators.product_uninstall.constants import BLOCK_REMOVAL_TEST_NODE_ID
 from utilities.constants import CDI_SECRETS, DEFAULT_HCO_CONDITIONS, TIMEOUT_10MIN
 from utilities.hco import (
     ResourceEditorValidateHCOReconcile,
@@ -37,7 +35,7 @@ def assert_expected_strategy(resource_objects, expected_strategy):
     }
 
     assert not incorrect_components, (
-        f"Incorrect uninstallStrategy found for following component(s) {incorrect_components}"
+        "Incorrect uninstallStrategy found for following component(s) " f"{incorrect_components}"
     )
 
 
@@ -63,20 +61,18 @@ def delete_cdi_configmap_and_secret(hco_namespace_name):
         resource.clean_up()
 
 
-def assert_mismatch_related_objects(actual: list[dict[str, str]], expected: list[dict[str, str]]) -> None:
-    """Asserts that actual and expected HCO related objects match by name, kind, and namespace."""
+def assert_mismatch_related_objects(actual, expected):
+    mismatch_objects = []
+    for idx, obj_record in enumerate(expected):
+        if (
+            obj_record["name"] != actual[idx]["name"]
+            or obj_record["kind"] != actual[idx]["kind"]
+            or (obj_record.get("namespace") and obj_record["namespace"] != actual[idx]["namespace"])
+        ):
+            mismatch_objects.append(obj_record)
 
-    def _obj_key(obj: dict[str, str]) -> tuple[str, str, str]:
-        return (obj["name"], obj["kind"], obj.get("namespace", ""))
-
-    actual_keys = {_obj_key(obj) for obj in actual}
-    expected_keys = {_obj_key(obj) for obj in expected}
-
-    missing_from_actual = expected_keys - actual_keys
-    extra_in_actual = actual_keys - expected_keys
-
-    assert not missing_from_actual and not extra_in_actual, (
-        f"Related Objects mismatch after hco recreation. Missing: {missing_from_actual}, Extra: {extra_in_actual}"
+    assert not mismatch_objects, (
+        "Related Objects missing after hco recreation" f"List of missing related objects are: {mismatch_objects}"
     )
 
 
@@ -100,7 +96,7 @@ def assert_missing_resources(resource_objects):
     }
 
     assert not missing_resources, (
-        f"Resource objects are expected to exist but missing.Missing objects are: {missing_resources}"
+        f"Resource objects are expected to exist but missing." f"Missing objects are: {missing_resources}"
     )
 
 
@@ -153,7 +149,7 @@ def hco_fedora_vm(unprivileged_client, namespace):
         namespace=namespace.name,
         body=fedora_vm_body(name=name),
         client=unprivileged_client,
-        run_strategy=VirtualMachine.RunStrategy.ALWAYS,
+        running=True,
     ) as vm:
         running_vm(vm=vm, check_ssh_connectivity=False)
         yield vm
@@ -284,7 +280,6 @@ class TestAttemptRemoveHCO:
 @pytest.mark.destructive
 class TestRemoveHCO:
     @pytest.mark.polarion("CNV-8726")
-    @pytest.mark.dependency(name=BLOCK_REMOVAL_TEST_NODE_ID)
     def test_block_strategy_no_dv_and_no_vm(
         self,
         removed_hco,
@@ -309,7 +304,9 @@ class TestRemoveHCO:
         Remove HCO when DV exists with no VMs
         """
         assert not hyperconverged_resource_scope_function.exists, "hco still exists after test removed it"
-        LOGGER.info(f"Successfully removed HCO  with {REMOVE_STRATEGY} uninstallStrategy, with DV and no VM in cluster")
+        LOGGER.info(
+            f"Successfully removed HCO  with {REMOVE_STRATEGY} " "uninstallStrategy, with DV and no VM in cluster"
+        )
 
     @pytest.mark.polarion("CNV-8617")
     @pytest.mark.parametrize("data_volume_scope_function", [pytest.param(DV_PARAMS)], indirect=True)
@@ -326,7 +323,9 @@ class TestRemoveHCO:
         RemoveWorkloads, with VMs and DVs
         """
         assert not hyperconverged_resource_scope_function.exists, "hco still exists after test removed it"
-        LOGGER.info(f"Successfully removed HCO with f{REMOVE_STRATEGY} uninstallStrategywith VM and DV in the cluster")
+        LOGGER.info(
+            f"Successfully removed HCO with f{REMOVE_STRATEGY} uninstallStrategy" "with VM and DV in the cluster"
+        )
 
     @pytest.mark.polarion("CNV-8751")
     def test_recreate_hco(
@@ -358,11 +357,10 @@ class TestRemoveHCO:
         )
 
         # Validate related objects before HCO removal and after recreating HCO
-        # hco-bearer-auth is not reliably recreated on 4.18 (CNV-59519) — exclude from comparison
         related_objects_after_hco_created = hyperconverged_resource_scope_function.instance.status.relatedObjects
         assert_mismatch_related_objects(
-            actual=[obj for obj in related_objects_after_hco_created if obj.get("name") != "hco-bearer-auth"],
-            expected=[obj for obj in hco_status_related_objects if obj.get("name") != "hco-bearer-auth"],
+            actual=related_objects_after_hco_created,
+            expected=hco_status_related_objects,
         )
 
         # validate hco version after HCO creation
@@ -371,5 +369,5 @@ class TestRemoveHCO:
             hco_ns_name=hco_namespace.name,
         )
         assert hco_version_scope_class == hco_version_updated, (
-            f"HCO version mismatch, expected {hco_version_scope_class}, but found {hco_version_updated}"
+            f"HCO version mismatch, expected {hco_version_scope_class}, " f"but found {hco_version_updated}"
         )

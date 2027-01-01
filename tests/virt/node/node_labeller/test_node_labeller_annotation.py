@@ -34,9 +34,9 @@ def worker1_supported_cpu_models_labels(worker_node1):
         for label_name, label_value in worker_node1.labels.items()
         if label_name.startswith(CPU_MODEL_LABEL_PREFIX) and label_value == ENABLED_CPU_LABEL_VALUE
     ]
-    assert node_cpu_models_labels, (
-        f"Node {worker_node1.name} does not have labels starting with {CPU_MODEL_LABEL_PREFIX}"
-    )
+    assert (
+        node_cpu_models_labels
+    ), f"Node {worker_node1.name} does not have labels starting with {CPU_MODEL_LABEL_PREFIX}"
     return node_cpu_models_labels
 
 

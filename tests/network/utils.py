@@ -1,18 +1,21 @@
 import logging
 import shlex
+from collections import OrderedDict
 
 import pexpect
 from kubernetes.dynamic.exceptions import ResourceNotFoundError
 from ocp_resources.deployment import Deployment
 from ocp_resources.node_network_state import NodeNetworkState
 from ocp_resources.service import Service
+from ocp_resources.service_mesh_member_roll import ServiceMeshMemberRoll
 from pyhelper_utils.shell import run_ssh_commands
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
-from tests.network.constants import SERVICE_MESH_PORT
+from tests.network.constants import BRCNV, SERVICE_MESH_PORT
 from utilities import console
 from utilities.constants import (
     IPV4_STR,
+    ISTIO_SYSTEM_DEFAULT_NS,
     OS_FLAVOR_FEDORA,
     SSH_PORT_22,
     TIMEOUT_1MIN,
@@ -20,13 +23,27 @@ from utilities.constants import (
     TIMEOUT_10SEC,
 )
 from utilities.network import (
+    compose_cloud_init_data_dict,
     get_ip_from_vm_or_virt_handler_pod,
     get_vmi_ip_v4_by_name,
     ping,
 )
-from utilities.virt import VirtualMachineForTests, fedora_vm_body
+from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 LOGGER = logging.getLogger(__name__)
+DHCP_SERVICE_RESTART = "sudo systemctl start dhcpd"
+DHCP_SERVER_CONF_FILE = """
+cat <<EOF >> /etc/dhcp/dhcpd.conf
+default-lease-time 3600;
+max-lease-time 7200;
+authoritative;
+subnet {DHCP_IP_SUBNET}.0 netmask 255.255.255.0 {{
+option subnet-mask 255.255.255.0;
+range {DHCP_IP_RANGE_START} {DHCP_IP_RANGE_END};
+}}
+EOF
+"""
+SERVICE_MESH_VM_MEMORY_REQ = "128M"
 SERVICE_MESH_INJECT_ANNOTATION = "sidecar.istio.io/inject"
 
 
@@ -52,6 +69,27 @@ class ServiceMeshDeploymentService(Service):
         ]
         if self.port_name:
             self.res["spec"]["ports"][0]["name"] = self.port_name
+
+
+class ServiceMeshMemberRollForTests(ServiceMeshMemberRoll):
+    def __init__(
+        self,
+        members,
+    ):
+        """
+        Service Mesh Member Roll creation
+        Args:
+            members (list): Namespaces to be added to Service Mesh
+        """
+        super().__init__(
+            name="default",
+            namespace=ISTIO_SYSTEM_DEFAULT_NS,
+        )
+        self.members = members
+
+    def to_dict(self):
+        super().to_dict()
+        self.res["spec"] = {"members": self.members}
 
 
 class FedoraVirtualMachineForServiceMesh(VirtualMachineForTests):
@@ -211,13 +249,15 @@ def assert_ssh_alive(ssh_vm, src_ip):
         sleep=1,
         func=run_ssh_commands,
         host=ssh_vm.ssh_exec,
-        commands=[shlex.split(f"sudo ss -o state established '( sport = 22 ) and dst = {src_ip}' --no-header")],
+        commands=[shlex.split("sudo netstat -tulpan | grep ssh")],
     )
     try:
         for sample in sampler:
             if sample:
-                LOGGER.info(f"SSH connection from {src_ip} to {ssh_vm.name} is alive")
-                return
+                for line in sample:
+                    if src_ip in line and "ESTABLISHED" in line:
+                        LOGGER.info(f"SSH connection from {src_ip} to {ssh_vm.name} is alive")
+                        return
     except TimeoutExpiredError:
         LOGGER.error(f"SSH connection from {src_ip} is not alive")
         raise
@@ -283,7 +323,7 @@ def authentication_request(vm, expected_output, **kwargs):
 
 def assert_service_mesh_request(expected_output, request_response):
     assert expected_output in request_response, (
-        f"Server response error.Expected output - {expected_output}received - {request_response}"
+        "Server response error." f"Expected output - {expected_output}" f"received - {request_response}"
     )
 
 
@@ -315,6 +355,36 @@ def verify_console_command_output(
             return expected_output
         except pexpect.exceptions.TIMEOUT:
             return vmc.before
+
+
+def vm_for_brcnv_tests(
+    vm_name,
+    namespace,
+    unprivileged_client,
+    nads,
+    address_suffix,
+    node_selector=None,
+):
+    vm_name = f"{BRCNV}-{vm_name}"
+    networks = OrderedDict()
+    network_data = {"ethernets": {}}
+    for idx, nad in enumerate(nads, start=1):
+        networks[nad.name] = nad.name
+        network_data["ethernets"][f"eth{idx}"] = {"addresses": [f"10.0.20{idx}.{address_suffix}/24"]}
+    cloud_init_data = compose_cloud_init_data_dict(network_data=network_data)
+
+    with VirtualMachineForTests(
+        namespace=namespace.name,
+        name=vm_name,
+        body=fedora_vm_body(name=vm_name),
+        networks=networks,
+        interfaces=networks.keys(),
+        node_selector=node_selector,
+        cloud_init_data=cloud_init_data,
+        client=unprivileged_client,
+    ) as vm:
+        running_vm(vm=vm)
+        yield vm
 
 
 def get_vlan_index_number(vlans_list):

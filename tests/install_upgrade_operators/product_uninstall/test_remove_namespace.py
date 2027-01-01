@@ -4,15 +4,17 @@ from http import HTTPStatus
 import pytest
 from kubernetes.client.rest import ApiException
 
-from tests.install_upgrade_operators.product_uninstall.constants import BLOCK_REMOVAL_TEST_NODE_ID
-from utilities.constants import TIMEOUT_10MIN
+from tests.install_upgrade_operators.product_uninstall.constants import (
+    BLOCK_REMOVAL_TEST_NODE_ID,
+)
+from utilities.constants import DEPENDENCY_SCOPE_SESSION, TIMEOUT_10MIN
 
 LOGGER = logging.getLogger(__name__)
 
 DELETION_ERROR_MESSAGE = (
     r"denied the request.*"
     r"HyperConverged CR is still present.*"
-    r"please remove it before deleting the containing hcoNamespace"
+    r"please remove it before deleting the containing namespace"
 )
 
 
@@ -47,18 +49,18 @@ class TestRemoveNamespace:
         ) as excinfo:
             hco_namespace.delete()
 
-        assert excinfo.value.status == HTTPStatus.FORBIDDEN, (
-            f"Unexpected HTTP status {excinfo.value.status} when deleting HCO namespace"
-        )
+        assert (
+            excinfo.value.status == HTTPStatus.FORBIDDEN
+        ), f"Unexpected HTTP status {excinfo.value.status} when deleting HCO namespace"
 
         assert hco_namespace.exists, "HCO namespace does not exist"
 
-        assert hyperconverged_resource_scope_function.instance.metadata.get("deletionTimestamp") is None, (
-            "deletionTimestamp is set on HCO namespace"
-        )
+        assert (
+            hyperconverged_resource_scope_function.instance.metadata.get("deletionTimestamp") is None
+        ), "deletionTimestamp is set on HCO namespace"
 
     @pytest.mark.polarion("CNV-5847")
-    @pytest.mark.dependency(depends=[BLOCK_REMOVAL_TEST_NODE_ID], scope="package")
+    @pytest.mark.dependency(depends=[BLOCK_REMOVAL_TEST_NODE_ID], scope=DEPENDENCY_SCOPE_SESSION)
     def test_unblock_namespace_removal(
         self,
         remove_hyperconverged_resource,

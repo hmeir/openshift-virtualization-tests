@@ -20,9 +20,9 @@ class TestEnableCommonBootImageImport:
         self,
         ssp_cr_spec,
     ):
-        assert ssp_cr_spec[COMMON_TEMPLATES_KEY_NAME][SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME], (
-            f"SSP CR commonTemplates is empty: ssp_cr_spec={ssp_cr_spec}"
-        )
+        assert ssp_cr_spec[COMMON_TEMPLATES_KEY_NAME][
+            SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME
+        ], f"SSP CR commonTemplates is empty: ssp_cr_spec={ssp_cr_spec}"
 
 
 @pytest.mark.polarion("CNV-7778")
@@ -33,6 +33,6 @@ def test_enable_and_delete_featuregate_enable_common_boot_image_import_hco_cr(
     hyperconverged_resource_scope_function,
 ):
     wait_for_auto_boot_config_stabilization(admin_client=admin_client, hco_namespace=hco_namespace)
-    assert not hyperconverged_resource_scope_function.instance.spec["featureGates"][ENABLE_COMMON_BOOT_IMAGE_IMPORT], (
-        f"FeatureGate {ENABLE_COMMON_BOOT_IMAGE_IMPORT} was not disabled."
-    )
+    assert not hyperconverged_resource_scope_function.instance.spec["featureGates"][
+        ENABLE_COMMON_BOOT_IMAGE_IMPORT
+    ], f"FeatureGate {ENABLE_COMMON_BOOT_IMAGE_IMPORT} was not disabled."

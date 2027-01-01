@@ -23,8 +23,6 @@ from utilities.virt import (
 
 LOGGER = logging.getLogger(__name__)
 
-pytestmark = pytest.mark.data_collector_scope(scope="module")
-
 
 def wait_for_vm_uid_mismatch(vmi, vmi_old_uid):
     samples = TimeoutSampler(
@@ -48,9 +46,14 @@ def assert_vm_restarts_after_node_drain(source_node, vmi, vmi_old_uid):
 
 @pytest.fixture()
 def drained_node(admin_client, vm_from_template_scope_class):
-    source_node = vm_from_template_scope_class.privileged_vmi.node
+    source_node = vm_from_template_scope_class.vmi.node
     with node_mgmt_console(admin_client=admin_client, node=source_node, node_mgmt="drain"):
         yield source_node
+
+
+@pytest.fixture()
+def source_virt_launcher_pod(vm_from_template_scope_class):
+    return vm_from_template_scope_class.vmi.virt_launcher_pod
 
 
 @pytest.fixture()
@@ -93,9 +96,9 @@ def test_evictionstrategy_not_in_templates(base_templates):
         for template in base_templates
         if EVICTIONSTRATEGY in template.instance.objects[0].spec.template.spec.keys()
     ]
-    assert not templates_with_evictionstrategy, (
-        f"{EVICTIONSTRATEGY} field present in templates {templates_with_evictionstrategy}"
-    )
+    assert (
+        not templates_with_evictionstrategy
+    ), f"{EVICTIONSTRATEGY} field present in templates {templates_with_evictionstrategy}"
 
 
 @pytest.mark.gating
@@ -129,7 +132,7 @@ def test_evictionstrategy_in_kubevirt(sno_cluster, kubevirt_config_scope_module)
     ],
     indirect=True,
 )
-@pytest.mark.usefixtures("skip_access_mode_rwo_scope_class", "cluster_cpu_model_scope_class")
+@pytest.mark.usefixtures("skip_if_sno_cluster", "skip_access_mode_rwo_scope_class", "cluster_cpu_model_scope_class")
 class TestEvictionStrategy:
     @pytest.mark.polarion("CNV-10087")
     def test_hco_evictionstrategy_livemigrate_vm_no_evictionstrategy(
@@ -137,11 +140,15 @@ class TestEvictionStrategy:
         unprivileged_client,
         skip_if_no_common_cpu,
         vm_from_template_scope_class,
+        vmi_old_uid,
+        source_virt_launcher_pod,
         drained_node,
     ):
         check_migration_process_after_node_drain(
-            client=unprivileged_client,
+            dyn_client=unprivileged_client,
+            source_pod=source_virt_launcher_pod,
             vm=vm_from_template_scope_class,
+            vmi_old_uid=vmi_old_uid,
         )
 
     @pytest.mark.polarion("CNV-10088")
@@ -200,9 +207,12 @@ class TestEvictionStrategy:
         hco_cr_with_evictionstrategy_none,
         added_vm_evictionstrategy,
         vmi_old_uid,
+        source_virt_launcher_pod,
         drained_node,
     ):
         check_migration_process_after_node_drain(
-            client=unprivileged_client,
+            dyn_client=unprivileged_client,
+            source_pod=source_virt_launcher_pod,
             vm=vm_from_template_scope_class,
+            vmi_old_uid=vmi_old_uid,
         )

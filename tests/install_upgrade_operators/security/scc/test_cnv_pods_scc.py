@@ -14,15 +14,9 @@ from utilities.constants import (
     HOSTPATH_PROVISIONER,
     HOSTPATH_PROVISIONER_CSI,
     LINUX_BRIDGE,
-    PASST_BINDING_CNI,
 )
 
-pytestmark = [
-    pytest.mark.post_upgrade,
-    pytest.mark.sno,
-    pytest.mark.gating,
-    pytest.mark.skip_must_gather_collection,
-]
+pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno, pytest.mark.gating]
 
 
 LOGGER = logging.getLogger(__name__)
@@ -38,7 +32,6 @@ POD_SCC_ALLOWLIST = [
     "ovs-cni-marker",
     "kubevirt-handler",
     "kubevirt-node-labeller",
-    PASST_BINDING_CNI,
 ]
 
 
@@ -59,7 +52,7 @@ def test_openshift_io_scc_exists(cnv_pods):
 
 
 @pytest.fixture()
-def pods_not_allowed_or_anyuid(cnv_pods):
+def pods_not_whitelisted_or_anyuid(cnv_pods):
     pod_names = []
     for pod in cnv_pods:
         annotations = pod.instance.metadata.annotations.get("openshift.io/scc")
@@ -71,10 +64,10 @@ def pods_not_allowed_or_anyuid(cnv_pods):
 
 
 @pytest.mark.polarion("CNV-4211")
-def test_pods_scc_in_allowlist(pods_not_allowed_or_anyuid):
+def test_pods_scc_in_allowlist(pods_not_whitelisted_or_anyuid):
     """
     Validate that Pods in openshift-cnv have SCC from a predefined allowlist
     """
-    assert not pods_not_allowed_or_anyuid, (
-        f"Pods not conforming to SCC annotation conditions: pods={pods_not_allowed_or_anyuid}"
-    )
+    assert (
+        not pods_not_whitelisted_or_anyuid
+    ), f"Pods not conforming to SCC annotation conditions: pods={pods_not_whitelisted_or_anyuid}"

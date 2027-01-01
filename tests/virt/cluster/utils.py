@@ -5,9 +5,9 @@ LOGGER = logging.getLogger(__name__)
 
 def verify_pods_priority_class_value(pods, expected_value):
     failed_pods_list = [pod.name for pod in pods if pod.instance.spec["priorityClassName"] != expected_value]
-    assert not failed_pods_list, (
-        f"priorityClassName not set correctly in pods: {failed_pods_list}, should be {expected_value}"
-    )
+    assert (
+        not failed_pods_list
+    ), f"priorityClassName not set correctly in pods: {failed_pods_list}, should be {expected_value}"
 
 
 def check_vm_xml_smbios(vm, cm_values):
@@ -17,7 +17,7 @@ def check_vm_xml_smbios(vm, cm_values):
     """
 
     LOGGER.info("Verify VM XML - SMBIOS values.")
-    smbios_vm = vm.privileged_vmi.xml_dict["domain"]["sysinfo"]["system"]["entry"]
+    smbios_vm = vm.vmi.xml_dict["domain"]["sysinfo"]["system"]["entry"]
     smbios_vm_dict = {entry["@name"]: entry["#text"] for entry in smbios_vm}
     assert smbios_vm, "VM XML missing SMBIOS values."
     results = {

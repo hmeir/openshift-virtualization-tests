@@ -26,7 +26,6 @@ from tests.utils import (
 )
 from utilities.constants import (
     CNV_SUPPLEMENTAL_TEMPLATES_URL,
-    PUBLIC_DNS_SERVER_IP,
     SRIOV,
     TSC_FREQUENCY,
     VIRTIO,
@@ -164,9 +163,9 @@ def assert_vm_cpu_matches_node_cpu(node_lscpu_configuration, guest_cpu_config):
     # Verify host-passthrough configuration is enforced and VM CPU model is identical to the host's CPU model
     node_cpu_model = node_lscpu_configuration["model_name"]
     guest_cpu_model = guest_cpu_config["model_name"]
-    assert node_cpu_model == guest_cpu_model, (
-        f"Guest CPU model {guest_cpu_model} does not match host CPU model {node_cpu_model}"
-    )
+    assert (
+        node_cpu_model == guest_cpu_model
+    ), f"Guest CPU model {guest_cpu_model} does not match host CPU model {node_cpu_model}"
 
 
 def verify_libvirt_huge_pages_configuration(template, vmi_xml_dict):
@@ -178,9 +177,9 @@ def verify_libvirt_huge_pages_configuration(template, vmi_xml_dict):
     libvirt_hugepages_size = bitmath.parse_string(
         f"{libvirt_huge_pages['@size']}{libvirt_huge_pages['@unit']}"
     ).to_GiB()
-    assert libvirt_hugepages_size == bitmath.parse_string_unsafe(expected_huge_pages), (
-        f"Wrong huge pages configuration. Expected: {expected_huge_pages}, actual: {libvirt_hugepages_size}"
-    )
+    assert libvirt_hugepages_size == bitmath.parse_string_unsafe(
+        expected_huge_pages
+    ), f"Wrong huge pages configuration. Expected: {expected_huge_pages}, actual: {libvirt_hugepages_size}"
 
 
 def verify_libvirt_memory_configuration(expected_memory, vmi_xml_dict):
@@ -188,9 +187,9 @@ def verify_libvirt_memory_configuration(expected_memory, vmi_xml_dict):
     calculated_libvirt_memory = bitmath.parse_string(
         f"{libvirt_expected_memory['#text']}{libvirt_expected_memory['@unit']}"
     ).to_GiB()
-    assert calculated_libvirt_memory == bitmath.parse_string_unsafe(expected_memory), (
-        f"Wrong memory configuration. Expected: {expected_memory}, actual: {libvirt_expected_memory}"
-    )
+    assert calculated_libvirt_memory == bitmath.parse_string_unsafe(
+        expected_memory
+    ), f"Wrong memory configuration. Expected: {expected_memory}, actual: {libvirt_expected_memory}"
 
 
 def assert_node_huge_pages_size(utility_pods, sap_hana_node, vm):
@@ -208,9 +207,9 @@ def assert_node_huge_pages_size(utility_pods, sap_hana_node, vm):
 
     vm_memory_size = vm.instance.spec.template.spec.domain.memory.guest
     formatted_vm_memory_size = int(re.match(r"(\d+).*", vm_memory_size).group(1))
-    assert node_allocated_huge_pages == formatted_vm_memory_size, (
-        f"Node huge pages allocation  {node_allocated_huge_pages} does not match VM's memory {formatted_vm_memory_size}"
-    )
+    assert (
+        node_allocated_huge_pages == formatted_vm_memory_size
+    ), f"Node huge pages allocation  {node_allocated_huge_pages} does not match VM's memory {formatted_vm_memory_size}"
 
 
 def get_num_cores_from_domain_xml(vmi_xml_dict):
@@ -221,17 +220,17 @@ def assert_vm_devices_queues(vm, vmi_xml_dict, libvirt_disks):
     vm_cores = get_num_cores_from_domain_xml(vmi_xml_dict=vmi_xml_dict)
     vm_boot_disk = [disk for disk in libvirt_disks if disk["alias"]["@name"].strip("ua-") in vm.name][0]
     boot_disk_queues = int(vm_boot_disk["driver"]["@queues"])
-    assert vm_cores == boot_disk_queues, (
-        f"VM disks number of queues {boot_disk_queues} does not match its number of cores {vm_cores}"
-    )
+    assert (
+        vm_cores == boot_disk_queues
+    ), f"VM disks number of queues {boot_disk_queues} does not match its number of cores {vm_cores}"
 
 
 def assert_vm_spec_memory_configuration(expected_memory_configuration, vm):
     vm_memory = vm.instance.spec.template.spec.domain.memory.guest
     expected_memory = expected_memory_configuration["MEMORY"]
-    assert vm_memory == expected_memory, (
-        f"VM memory {vm_memory} does not match 'MEMORY' template parameter value {expected_memory}"
-    )
+    assert (
+        vm_memory == expected_memory
+    ), f"VM memory {vm_memory} does not match 'MEMORY' template parameter value {expected_memory}"
 
 
 def assert_vm_memory_dump_metrics(metrics_dict, vmi_xml_dict):
@@ -243,7 +242,7 @@ def assert_vm_memory_dump_metrics(metrics_dict, vmi_xml_dict):
     }["value"]
     libvirt_expected_memory = vmi_xml_dict["memory"]["#text"]
     assert vm_allocated_memory == libvirt_expected_memory, (
-        f"VM metrics memeory {vm_allocated_memory} does not match expected value {libvirt_expected_memory}"
+        f"VM metrics memeory {vm_allocated_memory} does not match " f"expected value {libvirt_expected_memory}"
     )
 
 
@@ -255,9 +254,9 @@ def assert_vm_cpu_dump_metrics(metrics_dict, vmi_xml_dict):
         if metric["name"] == "NumberOfPhysicalCPUs"
     }["value"]
     libvirt_expected_num_cores = get_num_cores_from_domain_xml(vmi_xml_dict=vmi_xml_dict)
-    assert int(vm_allocated_cpus) == libvirt_expected_num_cores, (
-        f"VM metrics cpu count {vm_allocated_cpus} does not match expected count {libvirt_expected_num_cores}"
-    )
+    assert (
+        int(vm_allocated_cpus) == libvirt_expected_num_cores
+    ), f"VM metrics cpu count {vm_allocated_cpus} does not match expected count {libvirt_expected_num_cores}"
 
 
 def get_template_params_dict(sriov_nads):
@@ -278,16 +277,16 @@ def assert_vm_disks_virtio_bus(libvirt_disks):
 
 def assert_vm_downwardapi_disk(libvirt_disks):
     downwardapi = "downwardapi"
-    assert any([f"{downwardapi}-disks" in disk["source"]["@file"] for disk in libvirt_disks]), (
-        f"Missing {downwardapi} disk, disks: {libvirt_disks}"
-    )
+    assert any([
+        f"{downwardapi}-disks" in disk["source"]["@file"] for disk in libvirt_disks
+    ]), f"Missing {downwardapi} disk, disks: {libvirt_disks}"
 
 
 def verify_vm_reserved_cpus_on_node(vm_cpu_list, crio_cpuset):
     # node_cpuset contains a CPU dedicated for emulator thread along with VM's dedicated CPUs
-    assert set(vm_cpu_list).issubset(crio_cpuset), (
-        f"VM CPUs {vm_cpu_list} are not reserved, CPUs on the node: {crio_cpuset}"
-    )
+    assert set(vm_cpu_list).issubset(
+        crio_cpuset
+    ), f"VM CPUs {vm_cpu_list} are not reserved, CPUs on the node: {crio_cpuset}"
 
 
 def calculate_first_numa_num_cpus(utility_pods, node):
@@ -327,9 +326,9 @@ def sriov_network_node_policy(admin_client, sriov_namespace):
         )
         if "sriov-network-policy" in policy.name
     ]
-    assert len(sriov_available_node_policies) == REQUIRED_NUMBER_OF_NETWORKS, (
-        f"Cluster should be configured with {REQUIRED_NUMBER_OF_NETWORKS} SR-IOV networks"
-    )
+    assert (
+        len(sriov_available_node_policies) == REQUIRED_NUMBER_OF_NETWORKS
+    ), f"Cluster should be configured with {REQUIRED_NUMBER_OF_NETWORKS} SR-IOV networks"
 
     return sriov_available_node_policies
 
@@ -426,27 +425,27 @@ def hana_node_invtsc_labels(sap_hana_node):
         label_name: label_value for label_name, label_value in sap_hana_node.labels.items() if INVTSC in label_name
     }
     assert node_invtsc_labels, f"Node {sap_hana_node.name} does not have {INVTSC} labels."
-    assert all([label_value == "true" for label_value in node_invtsc_labels.values()]), (
-        f"Some {INVTSC} lables are disabled: {node_invtsc_labels}"
-    )
+    assert all([
+        label_value == "true" for label_value in node_invtsc_labels.values()
+    ]), f"Some {INVTSC} lables are disabled: {node_invtsc_labels}"
 
 
 @pytest.fixture()
 def hana_node_cpu_tsc_frequency_labels(sap_hana_node):
     node_tsc_frequency_labels = get_node_labels_by_name_subset(node=sap_hana_node, label_name_subset=TSC_FREQUENCY)
     assert_node_label_exists(node=sap_hana_node, label_name=TSC_FREQUENCY)
-    assert int(node_tsc_frequency_labels[f"{CPU_TIMER_LABEL_PREFIX}/{TSC_FREQUENCY}"]) > 0, (
-        f"Wrong {TSC_FREQUENCY}, value: {node_tsc_frequency_labels}"
-    )
+    assert (
+        int(node_tsc_frequency_labels[f"{CPU_TIMER_LABEL_PREFIX}/{TSC_FREQUENCY}"]) > 0
+    ), f"Wrong {TSC_FREQUENCY}, value: {node_tsc_frequency_labels}"
 
 
 @pytest.fixture()
 def hana_node_nonstop_tsc_cpu_flag(sap_hana_node_lscpu_configuration, sap_hana_node):
     nonstop_tsc_flag = "nonstop_tsc"
     node_cpu_flags = sap_hana_node_lscpu_configuration["cpu_flags"]
-    assert nonstop_tsc_flag in node_cpu_flags, (
-        f"Node {sap_hana_node.name} does not have {nonstop_tsc_flag} flag; existing flags: {node_cpu_flags}"
-    )
+    assert (
+        nonstop_tsc_flag in node_cpu_flags
+    ), f"Node {sap_hana_node.name} does not have {nonstop_tsc_flag} flag; existing flags: {node_cpu_flags}"
 
 
 @pytest.fixture()
@@ -454,9 +453,9 @@ def hana_node_cpu_tsc_scalable_label(sap_hana_node):
     tsc_scalable = "tsc-scalable"
     node_tsc_scalable_label = get_node_labels_by_name_subset(node=sap_hana_node, label_name_subset=tsc_scalable)
     assert_node_label_exists(node=sap_hana_node, label_name=tsc_scalable)
-    assert node_tsc_scalable_label[f"{CPU_TIMER_LABEL_PREFIX}/{tsc_scalable}"] == "true", (
-        f"{tsc_scalable} is disabled on {sap_hana_node.name}"
-    )
+    assert (
+        node_tsc_scalable_label[f"{CPU_TIMER_LABEL_PREFIX}/{tsc_scalable}"] == "true"
+    ), f"{tsc_scalable} is disabled on {sap_hana_node.name}"
 
 
 @pytest.fixture(scope="module")
@@ -710,17 +709,17 @@ class TestSAPHANAVirtualMachine:
         guaranteed = "Guaranteed"
         LOGGER.info(f"Verify {sap_hana_vm.name} virt-launcher pod QoS is {guaranteed}")
         virt_launcher_pod_qos = vm_virt_launcher_pod_instance.status.qosClass
-        assert virt_launcher_pod_qos == guaranteed, (
-            f"Virt-launcher QoS is {virt_launcher_pod_qos}, expected: {guaranteed}"
-        )
+        assert (
+            virt_launcher_pod_qos == guaranteed
+        ), f"Virt-launcher QoS is {virt_launcher_pod_qos}, expected: {guaranteed}"
 
     @pytest.mark.dependency(depends=[SAP_HANA_VM_TEST_NAME])
     @pytest.mark.polarion("CNV-7761")
     def test_sap_hana_vm_isolate_emulator_thread(self, sap_hana_vm):
         vm_isolated_emulator_thread = sap_hana_vm.instance.spec.template.spec.domain.cpu.isolateEmulatorThread
-        assert vm_isolated_emulator_thread, (
-            f"VM isolateEmulatorThread is not enabled, value: {vm_isolated_emulator_thread}"
-        )
+        assert (
+            vm_isolated_emulator_thread
+        ), f"VM isolateEmulatorThread is not enabled, value: {vm_isolated_emulator_thread}"
         validate_iothreads_emulatorthread_on_same_pcpu(vm=sap_hana_vm)
 
     @pytest.mark.dependency(depends=[SAP_HANA_VM_TEST_NAME])
@@ -813,15 +812,15 @@ class TestSAPHANAVirtualMachine:
             LOGGER.info(f"Verify {sap_hana_vm.name} network connectivity via interface {interface}.")
             if not is_destination_pingable_from_vm(
                 src_vm=sap_hana_vm,
-                dst_ip=PUBLIC_DNS_SERVER_IP,
+                dst_ip="8.8.8.8",
                 count=10,
                 interface=interface,
             ):
                 failed_pingable_interfaces.append(interface)
 
-        assert not failed_pingable_interfaces, (
-            f"{sap_hana_vm.name} failed to ping interfaces {failed_pingable_interfaces}."
-        )
+        assert (
+            not failed_pingable_interfaces
+        ), f"{sap_hana_vm.name} failed to ping interfaces {failed_pingable_interfaces}."
 
     @pytest.mark.dependency(depends=[SAP_HANA_VM_TEST_NAME])
     @pytest.mark.polarion("CNV-7869")
@@ -844,6 +843,6 @@ class TestSAPHANAVirtualMachineMultipleNUMANodes:
     )
     def test_hana_vm_cpus_on_multiple_numa_nodes(self, sap_hana_vm, vm_cpu_list):
         expected_num_cores = sap_hana_vm.instance.spec.template.spec.domain.cpu.cores
-        assert len(vm_cpu_list) == expected_num_cores, (
-            f"VM number of CPUs {vm_cpu_list} is not as expected {expected_num_cores}"
-        )
+        assert (
+            len(vm_cpu_list) == expected_num_cores
+        ), f"VM number of CPUs {vm_cpu_list} is not as expected {expected_num_cores}"

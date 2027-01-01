@@ -1,52 +1,40 @@
+import http
 import logging
 import re
 import shlex
 import tarfile
 from contextlib import contextmanager
 from io import BytesIO
-from typing import Generator, Optional
 
 import bitmath
 import requests
 import xmltodict
-from kubernetes.dynamic import DynamicClient
+from bs4 import BeautifulSoup
 from kubernetes.dynamic.exceptions import ResourceNotFoundError
-from ocp_resources.datavolume import DataVolume
 from ocp_resources.kubevirt import KubeVirt
 from ocp_resources.resource import ResourceEditor
 from ocp_resources.template import Template
-from ocp_resources.virtual_machine import VirtualMachine
 from ocp_resources.virtual_machine_instance_migration import VirtualMachineInstanceMigration
 from pyhelper_utils.shell import run_ssh_commands
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from utilities.constants import (
     DISK_SERIAL,
-    HCO_DEFAULT_CPU_MODEL_KEY,
-    OS_FLAVOR_CIRROS,
     RHSM_SECRET_NAME,
     TIMEOUT_1SEC,
     TIMEOUT_5SEC,
     TIMEOUT_10MIN,
     TIMEOUT_10SEC,
     TIMEOUT_30MIN,
-    Images,
 )
-from utilities.hco import ResourceEditorValidateHCOReconcile
-from utilities.infra import (
-    ExecCommandOnPod,
-    get_artifactory_config_map,
-    get_artifactory_header,
-    get_artifactory_secret,
-    get_http_image_url,
-)
+from utilities.hco import ResourceEditorValidateHCOReconcile, update_hco_annotations
+from utilities.infra import ExecCommandOnPod, get_artifactory_header
 from utilities.virt import (
     VirtualMachineForTests,
     VirtualMachineForTestsFromTemplate,
     fedora_vm_body,
     get_created_migration_job,
     prepare_cloud_init_user_data,
-    running_vm,
     wait_for_migration_finished,
     wait_for_ssh_connectivity,
     wait_for_updated_kv_value,
@@ -91,7 +79,7 @@ def create_vms(
             body=fedora_vm_body(name=vm_name),
             node_selector_labels=node_selector_labels,
             teardown=False,
-            run_strategy=VirtualMachine.RunStrategy.ALWAYS,
+            running=True,
             ssh=ssh,
             client=client,
         ) as vm:
@@ -130,6 +118,27 @@ def wait_for_cr_labels_change(expected_value, component, timeout=TIMEOUT_10MIN):
         raise
 
 
+def validate_runbook_url_exists(url, alert_name=None, production=False):
+    response = requests.get(url, allow_redirects=False)
+    LOGGER.info(response)
+    if response.status_code != http.HTTPStatus.OK:
+        return f"{url} validation failed: {response}"
+    if production:
+        assert alert_name
+        url_link = f"#virt-runbook-{alert_name}"
+        if NOT_PUBLISHED_MESSAGE in response.text:
+            LOGGER.error(f"{url} found with message {NOT_PUBLISHED_MESSAGE}: {response.content}")
+            return f"{url} not published yet."
+        soup = BeautifulSoup(response.content)
+        for link in soup.findAll("a"):
+            url_str = link.get("href")
+            if url_str and url_str.endswith(url_link):
+                LOGGER.info(f"Alert link is found : {link}")
+                return
+        LOGGER.warning(f"Alert url {url} not found for alert {alert_name}")
+        return f"Alert url {url} not found"
+
+
 def get_image_from_csv(image_string, csv_related_images):
     for image in csv_related_images:
         if image_string in image["image"]:
@@ -150,26 +159,23 @@ def hotplug_resource_and_wait_hotplug_migration_finish(vm, client, sockets=None,
     assert sockets or memory_guest, "No resource for update provided!!!"
     assert not (sockets and memory_guest), "Hotpluging both cpu and memory at once is not supported!"
 
-    if vm.instance.spec.get("instancetype"):
-        hotplug_instance_type_vm(vm=vm, sockets=sockets, memory_guest=memory_guest)
-    else:
-        hotplug_spec_vm(vm=vm, sockets=sockets, memory_guest=memory_guest)
+    hotplug_resource(vm=vm, sockets=sockets, memory_guest=memory_guest)
     vmim = get_created_migration_job(vm=vm, client=client)
     wait_for_migration_finished(vm=vm, migration=vmim, timeout=TIMEOUT_30MIN if "windows" in vm.name else TIMEOUT_10MIN)
     wait_for_ssh_connectivity(vm=vm)
 
     vmi_spec_domain = vm.vmi.instance.spec.domain
     if sockets:
-        assert vmi_spec_domain.cpu.sockets == sockets, (
-            f"Hotplug CPU not added to VMI spec! VMI spec {vmi_spec_domain.cpu}"
-        )
+        assert (
+            vmi_spec_domain.cpu.sockets == sockets
+        ), f"Hotplug CPU not added to VMI spec! VMI spec {vmi_spec_domain.cpu}"
     if memory_guest:
-        assert vmi_spec_domain.memory.guest == memory_guest, (
-            f"Hotplug memory not added to VMI spec! VMI spec: {vmi_spec_domain.memory}"
-        )
+        assert (
+            vmi_spec_domain.memory.guest == memory_guest
+        ), f"Hotplug memory not added to VMI spec! VMI spec: {vmi_spec_domain.memory}"
 
 
-def hotplug_spec_vm(vm, sockets=None, memory_guest=None):
+def hotplug_resource(vm, sockets=None, memory_guest=None):
     patch = {
         vm: {
             "spec": {
@@ -182,14 +188,6 @@ def hotplug_spec_vm(vm, sockets=None, memory_guest=None):
         }
     }
     ResourceEditor(patches=patch).update()
-
-
-def hotplug_instance_type_vm(vm, sockets=None, memory_guest=None):
-    patch = {
-        vm.vm_instance_type: {"spec": {"cpu": {"guest": sockets} if sockets else {"memory": {"guest": memory_guest}}}}
-    }
-    ResourceEditor(patches=patch).update()
-    ResourceEditor(patches={vm: {"spec": {"instancetype": {"revisionName": ""}}}}).update()
 
 
 def clean_up_migration_jobs(client, vm):
@@ -218,16 +216,16 @@ def get_os_memory_value(vm):
 
 def assert_guest_os_cpu_count(vm, spec_cpu_amount):
     guest_os_cpu_amount = get_os_cpu_count(vm=vm)
-    assert guest_os_cpu_amount == spec_cpu_amount, (
-        f"Wrong amount of CPUs! Guest: {guest_os_cpu_amount}; VMI: {spec_cpu_amount}"
-    )
+    assert (
+        guest_os_cpu_amount == spec_cpu_amount
+    ), f"Wrong amount of CPUs! Guest: {guest_os_cpu_amount}; VMI: {spec_cpu_amount}"
 
 
 def assert_guest_os_memory_amount(vm, spec_memory_amount):
     guest_os_memory_amount = get_os_memory_value(vm=vm)
-    assert guest_os_memory_amount == spec_memory_amount, (
-        f"Wrong amount of memory! Guest: {guest_os_memory_amount}; VMI: {spec_memory_amount}"
-    )
+    assert (
+        guest_os_memory_amount == spec_memory_amount
+    ), f"Wrong amount of memory! Guest: {guest_os_memory_amount}; VMI: {spec_memory_amount}"
 
 
 def assert_restart_required_codition(vm, expected_message):
@@ -251,10 +249,10 @@ def assert_restart_required_codition(vm, expected_message):
 
 @contextmanager
 def update_cluster_cpu_model(admin_client, hco_namespace, hco_resource, cpu_model):
-    with ResourceEditorValidateHCOReconcile(
-        patches={hco_resource: {"spec": {HCO_DEFAULT_CPU_MODEL_KEY: cpu_model}}},
-        list_resource_reconcile=[KubeVirt],
-        wait_for_reconcile_post_update=True,
+    with update_hco_annotations(
+        resource=hco_resource,
+        path="cpuModel",
+        value=cpu_model,
     ):
         wait_for_updated_kv_value(
             admin_client=admin_client,
@@ -267,9 +265,7 @@ def update_cluster_cpu_model(admin_client, hco_namespace, hco_resource, cpu_mode
 
 
 def get_vm_cpu_list(vm):
-    vcpuinfo = vm.privileged_vmi.virt_launcher_pod.execute(
-        command=shlex.split(f"virsh vcpuinfo {vm.namespace}_{vm.name}")
-    )
+    vcpuinfo = vm.vmi.virt_launcher_pod.execute(command=shlex.split(f"virsh vcpuinfo {vm.namespace}_{vm.name}"))
 
     return [cpu.split()[1] for cpu in vcpuinfo.split("\n") if re.search(r"^CPU:", cpu)]
 
@@ -286,7 +282,7 @@ def get_numa_node_cpu_dict(vm):
         Example:
             {'<numa_node_id>': [cpu_list]}
     """
-    out = vm.privileged_vmi.virt_launcher_pod.execute(command=shlex.split("virsh capabilities"))
+    out = vm.vmi.virt_launcher_pod.execute(command=shlex.split("virsh capabilities"))
     numa = xmltodict.parse(out)["capabilities"]["host"]["cache"]["bank"]
 
     return {elem["@id"]: elem["@cpus"].split(",") for elem in numa}
@@ -325,11 +321,11 @@ def get_sriov_pci_address(vm):
             ['0000:3b:0a.2']
     """
     sriov_pci_addresses = []
-    hostdev_devices = vm.privileged_vmi.xml_dict["domain"]["devices"]["hostdev"]
+    hostdev_devices = vm.vmi.xml_dict["domain"]["devices"]["hostdev"]
     for device in hostdev_devices:
         addr = device["source"]["address"]
         sriov_pci_addresses.append(
-            f"{addr['@domain'][2:]}:{addr['@bus'][2:]}:{addr['@slot'][2:]}.{addr['@function'][2:]}"
+            f'{addr["@domain"][2:]}:{addr["@bus"][2:]}:{addr["@slot"][2:]}.{addr["@function"][2:]}'
         )
 
     return sriov_pci_addresses
@@ -363,11 +359,11 @@ def validate_dedicated_emulatorthread(vm):
             )[0],
         ).group(1)
     )
-    assert nproc_output == template_flavor_expected_cpu_count, (
-        f"Guest CPU count {nproc_output} is not as expected, {template_flavor_expected_cpu_count}"
-    )
+    assert (
+        nproc_output == template_flavor_expected_cpu_count
+    ), f"Guest CPU count {nproc_output} is not as expected, {template_flavor_expected_cpu_count}"
     LOGGER.info("Verify VM XML - Isolate Emulator Thread.")
-    cputune = vm.privileged_vmi.xml_dict["domain"]["cputune"]
+    cputune = vm.vmi.xml_dict["domain"]["cputune"]
     emulatorpin_cpuset = cputune["emulatorpin"]["@cpuset"]
     if template_flavor_expected_cpu_count == 1:
         vcpupin_cpuset = cputune["vcpupin"]["@cpuset"]
@@ -384,7 +380,7 @@ def validate_dedicated_emulatorthread(vm):
 
 def validate_iothreads_emulatorthread_on_same_pcpu(vm):
     LOGGER.info(f"Verify IO Thread Policy in VM {vm.name} domain XML.")
-    cputune = vm.privileged_vmi.xml_dict["domain"]["cputune"]
+    cputune = vm.vmi.xml_dict["domain"]["cputune"]
     emulatorpin_cpuset = cputune["emulatorpin"]["@cpuset"]
     iothreadpin_cpuset = cputune["iothreadpin"]["@cpuset"]
     # When dedicatedCPUPlacement is True, isolateEmulatorThread is True,
@@ -410,9 +406,9 @@ def assert_virt_launcher_pod_cpu_manager_node_selector(virt_launcher_pod):
 
 
 def assert_numa_cpu_allocation(vm_cpus, numa_nodes):
-    assert get_numa_cpu_allocation(vm_cpus=vm_cpus, numa_nodes=numa_nodes), (
-        f"Not all vCPUs are pinned in one numa node! VM vCPUS {vm_cpus}, NUMA node CPU lists {numa_nodes}"
-    )
+    assert get_numa_cpu_allocation(
+        vm_cpus=vm_cpus, numa_nodes=numa_nodes
+    ), f"Not all vCPUs are pinned in one numa node! VM vCPUS {vm_cpus}, NUMA node CPU lists {numa_nodes}"
 
 
 def assert_cpus_and_sriov_on_same_node(vm, utility_pods):
@@ -422,9 +418,9 @@ def assert_cpus_and_sriov_on_same_node(vm, utility_pods):
     )
     sriov_alloc = get_numa_sriov_allocation(vm=vm, utility_pods=utility_pods)
 
-    assert set(cpu_alloc) == set(sriov_alloc), (
-        f"SR-IOV and CPUs are on different NUMA nodes! CPUs allocated to node {cpu_alloc}, SR-IOV to node {sriov_alloc}"
-    )
+    assert set(cpu_alloc) == set(
+        sriov_alloc
+    ), f"SR-IOV and CPUs are on different NUMA nodes! CPUs allocated to node {cpu_alloc}, SR-IOV to node {sriov_alloc}"
 
 
 def get_parameters_from_template(template, parameter_subset):
@@ -535,50 +531,3 @@ def vm_object_from_template(
         network_multiqueue=param_dict.get("network_multiqueue"),
         ssh=param_dict.get("ssh", True),
     )
-
-
-@contextmanager
-def create_cirros_vm(
-    storage_class: str,
-    namespace: str,
-    client: DynamicClient,
-    dv_name: str,
-    vm_name: str,
-    node: Optional[str] = None,
-    wait_running: Optional[bool] = True,
-    volume_mode: Optional[str] = None,
-    cpu_model: Optional[str] = None,
-    annotations: Optional[str] = None,
-) -> Generator[VirtualMachineForTests, None, None]:
-    artifactory_secret = get_artifactory_secret(namespace=namespace)
-    artifactory_config_map = get_artifactory_config_map(namespace=namespace)
-
-    dv = DataVolume(
-        name=dv_name,
-        namespace=namespace,
-        source="http",
-        url=get_http_image_url(image_directory=Images.Cirros.DIR, image_name=Images.Cirros.QCOW2_IMG),
-        storage_class=storage_class,
-        size=Images.Cirros.DEFAULT_DV_SIZE,
-        api_name="storage",
-        volume_mode=volume_mode,
-        secret=artifactory_secret,
-        cert_configmap=artifactory_config_map.name,
-    )
-    dv.to_dict()
-    dv_metadata = dv.res["metadata"]
-    with VirtualMachineForTests(
-        client=client,
-        name=vm_name,
-        namespace=dv_metadata["namespace"],
-        os_flavor=OS_FLAVOR_CIRROS,
-        memory_requests=Images.Cirros.DEFAULT_MEMORY_SIZE,
-        data_volume_template={"metadata": dv_metadata, "spec": dv.res["spec"]},
-        node_selector=node,
-        run_strategy=VirtualMachine.RunStrategy.ALWAYS,
-        cpu_model=cpu_model,
-        annotations=annotations,
-    ) as vm:
-        if wait_running:
-            running_vm(vm=vm, wait_for_interfaces=False)
-        yield vm

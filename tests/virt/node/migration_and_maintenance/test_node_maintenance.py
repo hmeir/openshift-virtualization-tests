@@ -19,7 +19,7 @@ from tests.os_params import (
     WINDOWS_LATEST_OS,
 )
 from tests.virt.utils import running_sleep_in_linux
-from utilities.constants import OS_PROC_NAME, TIMEOUT_30SEC
+from utilities.constants import TIMEOUT_30SEC
 from utilities.virt import (
     VirtualMachineForTests,
     check_migration_process_after_node_drain,
@@ -32,31 +32,48 @@ from utilities.virt import (
 
 pytestmark = [
     pytest.mark.post_upgrade,
-    pytest.mark.data_collector_scope(scope="module"),
+    pytest.mark.usefixtures("skip_when_one_node"),
 ]
 
 
 LOGGER = logging.getLogger(__name__)
 
 
-def drain_using_console(admin_client, source_node, vm):
+def drain_using_console(admin_client, source_node, source_pod, vm):
+    vmi_old_uid = vm.vmi.instance.metadata.uid
     with running_sleep_in_linux(vm=vm):
         with node_mgmt_console(admin_client=admin_client, node=source_node, node_mgmt="drain"):
-            check_migration_process_after_node_drain(client=admin_client, vm=vm)
+            check_migration_process_after_node_drain(
+                dyn_client=admin_client,
+                source_pod=source_pod,
+                vm=vm,
+                vmi_old_uid=vmi_old_uid,
+            )
 
 
-def drain_using_console_windows(admin_client, source_node, vm):
-    process_name = OS_PROC_NAME["windows"]
+def drain_using_console_windows(
+    admin_client,
+    source_node,
+    source_pod,
+    vm,
+):
+    vmi_old_uid = vm.vmi.instance.metadata.uid
+    process_name = "mspaint.exe"
     pre_migrate_processid = start_and_fetch_processid_on_windows_vm(
         vm=vm,
         process_name=process_name,
     )
     with node_mgmt_console(admin_client=admin_client, node=source_node, node_mgmt="drain"):
-        check_migration_process_after_node_drain(client=admin_client, vm=vm)
-        post_migrate_processid = fetch_pid_from_windows_vm(vm=vm, process_name=process_name)
-        assert post_migrate_processid == pre_migrate_processid, (
-            f"Post migrate processid is: {post_migrate_processid}. Pre migrate processid is: {pre_migrate_processid}"
+        check_migration_process_after_node_drain(
+            dyn_client=admin_client, source_pod=source_pod, vm=vm, vmi_old_uid=vmi_old_uid
         )
+        post_migrate_processid = fetch_pid_from_windows_vm(
+            vm=vm,
+            process_name=process_name,
+        )
+        assert (
+            post_migrate_processid == pre_migrate_processid
+        ), f"Post migrate processid is: {post_migrate_processid}. Pre migrate processid is: {pre_migrate_processid}"
 
 
 def node_filter(pod, schedulable_nodes):
@@ -72,9 +89,9 @@ def node_filter(pod, schedulable_nodes):
 
 @pytest.fixture()
 def vm_container_disk_fedora(
-    unprivileged_client,
-    cpu_for_migration,
+    cluster_cpu_model_scope_module,
     namespace,
+    unprivileged_client,
 ):
     name = "vm-nodemaintenance"
     with VirtualMachineForTests(
@@ -82,33 +99,32 @@ def vm_container_disk_fedora(
         namespace=namespace.name,
         body=fedora_vm_body(name=name),
         client=unprivileged_client,
-        cpu_model=cpu_for_migration,
     ) as vm:
         running_vm(vm=vm)
         yield vm
 
 
-def get_migration_job(client, namespace):
-    for migration_job in VirtualMachineInstanceMigration.get(dyn_client=client, namespace=namespace):
+def get_migration_job(dyn_client, namespace):
+    for migration_job in VirtualMachineInstanceMigration.get(dyn_client=dyn_client, namespace=namespace):
         return migration_job
 
 
 @pytest.fixture()
 def no_migration_job(admin_client, golden_image_vm_instance_from_template_multi_storage_scope_class):
     migration_job = get_migration_job(
-        client=admin_client,
+        dyn_client=admin_client,
         namespace=golden_image_vm_instance_from_template_multi_storage_scope_class.namespace,
     )
     if migration_job:
         migration_job.delete(wait=True)
 
 
-def migration_job_sampler(client, namespace):
+def migration_job_sampler(dyn_client, namespace):
     samples = TimeoutSampler(
         wait_timeout=TIMEOUT_30SEC,
         sleep=2,
         func=get_migration_job,
-        client=client,
+        dyn_client=dyn_client,
         namespace=namespace,
     )
     for sample in samples:
@@ -118,12 +134,15 @@ def migration_job_sampler(client, namespace):
 
 @pytest.mark.polarion("CNV-3006")
 def test_node_drain_using_console_fedora(
+    skip_when_one_node,
     admin_client,
     vm_container_disk_fedora,
 ):
-    privileged_virt_launcher_pod = vm_container_disk_fedora.privileged_vmi.virt_launcher_pod
     drain_using_console(
-        admin_client=admin_client, source_node=privileged_virt_launcher_pod.node, vm=vm_container_disk_fedora
+        admin_client=admin_client,
+        source_node=vm_container_disk_fedora.vmi.virt_launcher_pod.node,
+        source_pod=vm_container_disk_fedora.vmi.virt_launcher_pod,
+        vm=vm_container_disk_fedora,
     )
 
 
@@ -152,20 +171,25 @@ def test_node_drain_using_console_fedora(
     "golden_image_data_volume_multi_storage_scope_class",
 )
 @pytest.mark.ibm_bare_metal
-@pytest.mark.usefixtures("no_migration_job")
 class TestNodeMaintenanceRHEL:
     @pytest.mark.polarion("CNV-2292")
     def test_node_drain_using_console_rhel(
         self,
+        no_migration_job,
         golden_image_vm_instance_from_template_multi_storage_scope_class,
         admin_client,
     ):
-        vm = golden_image_vm_instance_from_template_multi_storage_scope_class
-        drain_using_console(admin_client=admin_client, source_node=vm.privileged_vmi.virt_launcher_pod.node, vm=vm)
+        drain_using_console(
+            admin_client=admin_client,
+            source_node=golden_image_vm_instance_from_template_multi_storage_scope_class.vmi.virt_launcher_pod.node,
+            source_pod=golden_image_vm_instance_from_template_multi_storage_scope_class.vmi.virt_launcher_pod,
+            vm=golden_image_vm_instance_from_template_multi_storage_scope_class,
+        )
 
     @pytest.mark.polarion("CNV-4995")
     def test_migration_when_multiple_nodes_unschedulable_using_console_rhel(
         self,
+        no_migration_job,
         golden_image_vm_instance_from_template_multi_storage_scope_class,
         schedulable_nodes,
         admin_client,
@@ -185,11 +209,16 @@ class TestNodeMaintenanceRHEL:
         """
         vm = golden_image_vm_instance_from_template_multi_storage_scope_class
         cordon_nodes = node_filter(
-            pod=vm.privileged_vmi.virt_launcher_pod,
+            pod=vm.vmi.virt_launcher_pod,
             schedulable_nodes=schedulable_nodes,
         )
         with node_mgmt_console(admin_client=admin_client, node=cordon_nodes[0], node_mgmt="cordon"):
-            drain_using_console(admin_client=admin_client, source_node=vm.privileged_vmi.virt_launcher_pod.node, vm=vm)
+            drain_using_console(
+                admin_client=admin_client,
+                source_node=golden_image_vm_instance_from_template_multi_storage_scope_class.vmi.virt_launcher_pod.node,
+                source_pod=golden_image_vm_instance_from_template_multi_storage_scope_class.vmi.virt_launcher_pod,
+                vm=golden_image_vm_instance_from_template_multi_storage_scope_class,
+            )
 
 
 @pytest.mark.parametrize(
@@ -206,46 +235,46 @@ class TestNodeMaintenanceRHEL:
                 "vm_name": "wind-template-node-cordon-and-drain",
                 "template_labels": WINDOWS_LATEST_LABELS,
             },
-            marks=[pytest.mark.special_infra, pytest.mark.high_resource_vm],
         ),
     ],
     indirect=True,
 )
 @pytest.mark.usefixtures(
+    "skip_on_psi_cluster",
     "skip_if_no_common_modern_cpu",
     "skip_access_mode_rwo_scope_class",
     "cluster_modern_cpu_model_scope_class",
     "golden_image_data_volume_multi_storage_scope_class",
 )
 @pytest.mark.ibm_bare_metal
-@pytest.mark.usefixtures("no_migration_job")
 class TestNodeCordonAndDrain:
     @pytest.mark.polarion("CNV-2048")
     def test_node_drain_template_windows(
         self,
+        no_migration_job,
         golden_image_vm_instance_from_template_multi_storage_scope_class,
         admin_client,
     ):
         vm = golden_image_vm_instance_from_template_multi_storage_scope_class
         drain_using_console_windows(
-            admin_client=admin_client, source_node=vm.privileged_vmi.virt_launcher_pod.node, vm=vm
+            admin_client=admin_client,
+            source_node=vm.vmi.virt_launcher_pod.node,
+            source_pod=vm.vmi.virt_launcher_pod,
+            vm=vm,
         )
 
     @pytest.mark.polarion("CNV-4906")
     def test_node_cordon_template_windows(
         self,
+        no_migration_job,
         golden_image_vm_instance_from_template_multi_storage_scope_class,
         admin_client,
     ):
         vm = golden_image_vm_instance_from_template_multi_storage_scope_class
-        with node_mgmt_console(
-            admin_client=admin_client,
-            node=vm.privileged_vmi.virt_launcher_pod.node,
-            node_mgmt="cordon",
-        ):
+        with node_mgmt_console(admin_client=admin_client, node=vm.vmi.virt_launcher_pod.node, node_mgmt="cordon"):
             with pytest.raises(TimeoutExpiredError):
                 migration_job_sampler(
-                    client=admin_client,
+                    dyn_client=admin_client,
                     namespace=vm.namespace,
                 )
                 pytest.fail("Cordon of a Node should not trigger VMI migration.")

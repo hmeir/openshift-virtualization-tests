@@ -155,7 +155,7 @@ def reconciled_cr_post_hco_update(
         hco_related_objects=hco_status_related_objects_scope_function, resource=resource
     )
     assert start_resource_version is not None, (
-        f"For resource: {resource.name}, no resource version found from hco.status.relatedObject"
+        f"For resource: {resource.name}, no resource version found " "from hco.status.relatedObject"
     )
     LOGGER.info(
         f"For resource: {resource.name}, kind: {resource.kind}, starting resource version: {start_resource_version}"

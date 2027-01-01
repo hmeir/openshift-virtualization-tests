@@ -5,9 +5,6 @@ import pytest
 from ocp_resources.migration_policy import MigrationPolicy
 from pytest_testconfig import config as py_config
 
-from tests.utils import clean_up_migration_jobs
-from tests.virt.constants import VM_LABEL
-from tests.virt.utils import assert_migration_post_copy_mode
 from utilities.constants import (
     REGEDIT_PROC_NAME,
     TIMEOUT_15MIN,
@@ -24,18 +21,17 @@ from utilities.virt import (
     start_and_fetch_processid_on_windows_vm,
 )
 
-pytestmark = [
-    pytest.mark.usefixtures(
-        "skip_if_no_common_modern_cpu",
-        "skip_access_mode_rwo_scope_module",
-        "created_post_copy_migration_policy",
-    ),
-    pytest.mark.data_collector_scope(scope="module"),
-]
+pytestmark = pytest.mark.usefixtures(
+    "skip_when_one_node",
+    "skip_if_no_common_modern_cpu",
+    "skip_access_mode_rwo_scope_module",
+    "created_post_copy_migration_policy",
+)
 
 
 LOGGER = logging.getLogger(__name__)
 TESTS_CLASS_NAME = "TestPostCopyMigration"
+VM_LABEL = {"post-copy-vm": "true"}
 
 
 def assert_same_pid_after_migration(orig_pid, vm):
@@ -44,6 +40,11 @@ def assert_same_pid_after_migration(orig_pid, vm):
     else:
         new_pid = fetch_pid_from_linux_vm(vm=vm, process_name="ping")
     assert new_pid == orig_pid, f"PID mismatch after migration! orig_pid: {orig_pid}; new_pid: {new_pid}"
+
+
+def assert_migration_post_copy_mode(vm):
+    migration_state = vm.vmi.instance.status.migrationState
+    assert migration_state.mode == "PostCopy", f"Migration mode is not PostCopy! VMI MigrationState {migration_state}"
 
 
 @pytest.fixture(scope="module")
@@ -78,9 +79,15 @@ def migrated_hotplugged_vm(hotplugged_vm):
 
 @pytest.fixture()
 def drained_node_with_hotplugged_vm(admin_client, hotplugged_vm):
-    with node_mgmt_console(admin_client=admin_client, node=hotplugged_vm.privileged_vmi.node, node_mgmt="drain"):
-        check_migration_process_after_node_drain(client=admin_client, vm=hotplugged_vm)
-    clean_up_migration_jobs(client=admin_client, vm=hotplugged_vm)
+    vmi_old_uid = hotplugged_vm.vmi.instance.metadata.uid
+    source_node = hotplugged_vm.vmi.node
+    with node_mgmt_console(admin_client=admin_client, node=source_node, node_mgmt="drain"):
+        check_migration_process_after_node_drain(
+            dyn_client=admin_client,
+            source_pod=hotplugged_vm.vmi.virt_launcher_pod,
+            vm=hotplugged_vm,
+            vmi_old_uid=vmi_old_uid,
+        )
 
 
 @pytest.mark.parametrize(
@@ -113,7 +120,6 @@ def drained_node_with_hotplugged_vm(admin_client, hotplugged_vm):
                 "additional_labels": VM_LABEL,
             },
             id="WIN-VM",
-            marks=[pytest.mark.special_infra, pytest.mark.high_resource_vm],
         ),
     ],
     indirect=True,

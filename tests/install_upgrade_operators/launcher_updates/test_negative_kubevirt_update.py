@@ -1,8 +1,9 @@
 import pytest
 
-from tests.install_upgrade_operators.constants import WORKLOAD_UPDATE_STRATEGY_KEY_NAME, WORKLOADUPDATEMETHODS
+from tests.install_upgrade_operators.constants import WORKLOADUPDATEMETHODS
 from tests.install_upgrade_operators.launcher_updates.constants import (
-    CUSTOM_WORKLOAD_UPDATE_STRATEGY,
+    CUSTOM_STRATEGY,
+    WORKLOAD_UPDATE_STRATEGY_KEY_NAME,
 )
 from tests.install_upgrade_operators.utils import wait_for_spec_change
 from utilities.hco import get_hco_spec
@@ -74,12 +75,12 @@ class TestLauncherUpdateNegative:
     ):
         """Negative tests to validate, workload update strategy fields of kubevirt gets reconciled"""
         wait_for_spec_change(
-            expected=CUSTOM_WORKLOAD_UPDATE_STRATEGY,
+            expected=CUSTOM_STRATEGY,
             get_spec_func=lambda: get_hco_spec(admin_client=admin_client, hco_namespace=hco_namespace),
             base_path=[WORKLOAD_UPDATE_STRATEGY_KEY_NAME],
         )
         wait_for_spec_change(
-            expected=CUSTOM_WORKLOAD_UPDATE_STRATEGY,
+            expected=CUSTOM_STRATEGY,
             get_spec_func=lambda: get_hyperconverged_kubevirt(
                 admin_client=admin_client, hco_namespace=hco_namespace
             ).instance.to_dict()["spec"],

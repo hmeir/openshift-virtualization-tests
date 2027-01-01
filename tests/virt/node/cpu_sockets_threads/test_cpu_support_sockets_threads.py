@@ -11,7 +11,7 @@ pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 
 
 def check_vm_dumpxml(vm, cores=None, sockets=None, threads=None):
-    cpu = vm.privileged_vmi.xml_dict["domain"]["cpu"]["topology"]
+    cpu = vm.vmi.xml_dict["domain"]["cpu"]["topology"]
     if sockets:
         assert cpu["@sockets"] == str(sockets), f"CPU sockets: Expected {sockets}, Found: {cpu['@sockets']}"
     if cores:

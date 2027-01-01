@@ -30,9 +30,9 @@ def check_vm_system_tablet_device(vm, expected_device):
         commands=shlex.split(r"grep -rs '^QEMU *.* Tablet' /sys/devices ||true"),
     )[0]
 
-    assert re.search(rf"/sys/devices/pci(.*)QEMU {expected_device} Tablet", output), (
-        f"Wrong tablet device in VM: {output}, expected: {expected_device}"
-    )
+    assert re.search(
+        rf"/sys/devices/pci(.*)QEMU {expected_device} Tablet", output
+    ), f"Wrong tablet device in VM: {output}, expected: {expected_device}"
 
 
 @pytest.mark.parametrize(
@@ -65,13 +65,21 @@ class TestRHELTabletDevice:
         indirect=True,
     )
     def test_tablet_virtio_tablet_device(
-        self, golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function
+        self,
+        unprivileged_client,
+        namespace,
+        golden_image_data_volume_multi_storage_scope_class,
+        golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function,
     ):
         LOGGER.info("Test tablet device - virtio bus.")
 
-        vm = golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function
-        check_vm_system_tablet_device(vm=vm, expected_device="Virtio")
-        check_vm_xml_tablet_device(vm=vm)
+        check_vm_system_tablet_device(
+            vm=golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function,
+            expected_device="Virtio",
+        )
+        check_vm_xml_tablet_device(
+            vm=golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function
+        )
 
     @pytest.mark.parametrize(
         "golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function",
@@ -90,13 +98,20 @@ class TestRHELTabletDevice:
     )
     def test_tablet_usb_tablet_device(
         self,
+        unprivileged_client,
+        namespace,
+        golden_image_data_volume_multi_storage_scope_class,
         golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function,
     ):
         LOGGER.info("Test tablet device -  USB bus.")
 
-        vm = golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function
-        check_vm_system_tablet_device(vm=vm, expected_device="USB")
-        check_vm_xml_tablet_device(vm=vm)
+        check_vm_system_tablet_device(
+            vm=golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function,
+            expected_device="USB",
+        )
+        check_vm_xml_tablet_device(
+            vm=golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function
+        )
 
     @pytest.mark.parametrize(
         "golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function",
@@ -115,13 +130,20 @@ class TestRHELTabletDevice:
     )
     def test_tablet_default_bus_tablet_device(
         self,
+        unprivileged_client,
+        namespace,
+        golden_image_data_volume_multi_storage_scope_class,
         golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function,
     ):
         LOGGER.info("Test tablet device - default device bus - USB.")
 
-        vm = golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function
-        check_vm_system_tablet_device(vm=vm, expected_device="USB")
-        check_vm_xml_tablet_device(vm=vm)
+        check_vm_system_tablet_device(
+            vm=golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function,
+            expected_device="USB",
+        )
+        check_vm_xml_tablet_device(
+            vm=golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function
+        )
 
     @pytest.mark.parametrize(
         "golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function",
@@ -143,6 +165,9 @@ class TestRHELTabletDevice:
         skip_access_mode_rwo_scope_class,
         cluster_cpu_model_scope_class,
         skip_if_no_common_cpu,
+        unprivileged_client,
+        namespace,
+        golden_image_data_volume_multi_storage_scope_class,
         golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function,
     ):
         migrate_vm_and_verify(
@@ -200,7 +225,11 @@ class TestRHELTabletDeviceNegative:
         indirect=True,
     )
     def test_tablet_invalid_usb_tablet_device(
-        self, golden_image_vm_object_from_template_multi_storage_dv_scope_class_vm_scope_function
+        self,
+        unprivileged_client,
+        namespace,
+        golden_image_data_volume_multi_storage_scope_class,
+        golden_image_vm_object_from_template_multi_storage_dv_scope_class_vm_scope_function,
     ):
         LOGGER.info("Test tablet device - wrong device bus.")
 
@@ -225,7 +254,11 @@ class TestRHELTabletDeviceNegative:
         indirect=True,
     )
     def test_tablet_invalid_type_tablet_device(
-        self, golden_image_vm_object_from_template_multi_storage_dv_scope_class_vm_scope_function
+        self,
+        unprivileged_client,
+        namespace,
+        golden_image_data_volume_multi_storage_scope_class,
+        golden_image_vm_object_from_template_multi_storage_dv_scope_class_vm_scope_function,
     ):
         LOGGER.info("Test tablet device - wrong device type.")
 

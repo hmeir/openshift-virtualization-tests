@@ -2,11 +2,10 @@ import logging
 import os
 
 import pexpect
-from timeout_sampler import TimeoutSampler, retry
+from timeout_sampler import TimeoutSampler
 
 from utilities.constants import (
     TIMEOUT_5MIN,
-    TIMEOUT_10SEC,
     VIRTCTL,
 )
 from utilities.data_collector import get_data_collector_base_directory
@@ -36,11 +35,10 @@ class Console(object):
         self.timeout = timeout
         self.child = None
         self.login_prompt = "login:"
-        self.prompt = prompt if prompt else [r"\$"]
+        self.prompt = prompt if prompt else "#" if self.username == "root" else [r"\$"]
         self.cmd = self._generate_cmd()
         self.base_dir = get_data_collector_base_directory()
 
-    @retry(wait_timeout=TIMEOUT_5MIN, sleep=TIMEOUT_10SEC)
     def connect(self):
         LOGGER.info(f"Connect to {self.vm.name} console")
         self.console_eof_sampler(func=pexpect.spawn, command=self.cmd, timeout=self.timeout)
@@ -52,27 +50,16 @@ class Console(object):
     def _connect(self):
         self.child.send("\n\n")
         if self.username:
-            # Wait for either "login:" or a shell prompt (e.g., "$" or "#")
-            patterns = [self.login_prompt] + (self.prompt if isinstance(self.prompt, list) else [self.prompt])
-            matched_index = self.child.expect(patterns)
+            self.child.expect(self.login_prompt, timeout=TIMEOUT_5MIN)
+            LOGGER.info(f"{self.vm.name}: Using username {self.username}")
+            self.child.sendline(self.username)
+            if self.password:
+                self.child.expect("Password:")
+                LOGGER.info(f"{self.vm.name}: Using password {self.password}")
+                self.child.sendline(self.password)
 
-            # Index 0 = login prompt, other indices = shell prompt
-            if matched_index == 0:
-                # Need to login
-                LOGGER.info(f"{self.vm.name}: Using username {self.username}")
-                self.child.sendline(self.username)
-                if self.password:
-                    self.child.expect("Password:")
-                    LOGGER.info(f"{self.vm.name}: Using password {self.password}")
-                    self.child.sendline(self.password)
-            else:
-                # Already logged in, skip login sequence
-                LOGGER.info(f"{self.vm.name}: Already at shell prompt, skipping login")
-                return
-
-        LOGGER.info(f"{self.vm.name}: waiting for terminal prompt '{self.prompt}'")
-        self.child.expect(self.prompt)
-        LOGGER.info(f"{self.vm.name}: Got prompt {self.prompt}")
+        self.child.expect(self.prompt, timeout=150)
+        LOGGER.info(f"{self.vm.name}: Got prompt.")
 
     def disconnect(self):
         if self.child.terminated:

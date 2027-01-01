@@ -82,7 +82,7 @@ def compare_resource_contents(resource, file_content, checks):
 
         for part in check:
             oc_part = getattr(oc_part, part)
-            file_part = file_part.get(part)
+            file_part = file_part[part]
         with ResourceFieldEqBugWorkaround():
             if oc_part != file_part:
                 raise ResourceMismatch(
@@ -142,7 +142,8 @@ class NodeResourceException(Exception):
 
     def __str__(self):
         return (
-            f"File content created by must-gather is different from the expected command output:\n{''.join(self.diff)}"
+            "File content created by must-gather is different from the expected command output:\n"
+            f"{''.join(self.diff)}"
         )
 
 
@@ -172,7 +173,7 @@ def compare_node_data(file_content, cmd_output, compare_method):
     else:
         raise NotImplementedError(f"{compare_method} not implemented")
 
-    if any(line.startswith(("- ", "+ ")) and "istio-cni" not in line for line in diff):
+    if any(line.startswith(("- ", "+ ")) for line in diff):
         raise NodeResourceException(diff)
 
 
@@ -331,9 +332,9 @@ def assert_files_exists_for_running_vms(base_path, running_vms):
         if files_not_present:
             files_not_collected[vm.name] = files_not_present
 
-    assert not files_not_collected, (
-        f"Files are not present:{files_not_collected} for running VM's. Current data:{files_info}"
-    )
+    assert (
+        not files_not_collected
+    ), f"Files are not present:{files_not_collected} for running VM's. Current data:{files_info}"
 
 
 def assert_path_not_exists_for_stopped_vms(base_path, stopped_vms):
@@ -384,7 +385,7 @@ def validate_must_gather_vm_file_collection(
             nftables_ruleset_from_utility_pods=nftables_ruleset_from_utility_pods,
         )
     assert all(entry in str(exeption_found.value) for entry in not_collected_vm_names + ["path_not_found"]), (
-        f"Failed to find {not_collected_vm_names} in exception message: {str(exeption_found.value)}"
+        f"Failed to find {not_collected_vm_names} " "in exception message:" f" {str(exeption_found.value)}"
     )
 
 
@@ -404,9 +405,9 @@ def assert_must_gather_stopped_vm_yaml_file_collection(base_path, must_gather_st
         if vm_yaml_file_path_exists:
             with open(vm_yaml_file_path) as vm_yaml:
                 file_content = yaml.safe_load(vm_yaml.read())
-                # VM's ["status"]["ready"] has boolean value.
-                if file_content.get("status", {}).get("ready"):
-                    vms_path_and_running_status["vm_running_status"][vm_name] = vm.ready or False
+                # VM's ["spec"]["running"] has boolean value.
+                if file_content["spec"]["running"]:
+                    vms_path_and_running_status["vm_running_status"][vm_name] = vm.instance.spec.running
         else:
             vms_path_and_running_status["path_not_exists"][vm_name] = vm_yaml_file_path_exists
     assert not vms_path_and_running_status, (
@@ -484,7 +485,7 @@ def check_disks_exists_in_blockjob_file(
             extracted_data_from_must_gather_file_multiple_disks,
             re.MULTILINE | re.IGNORECASE,
         )
-        LOGGER.info(f"Results from search: {matches}")
+        LOGGER.info(f"Results from search: " f"{matches}")
         if not matches:
             mismatches.append(disk)
 
@@ -514,9 +515,9 @@ def extracted_data_from_must_gather_on_vm_node(
             missing_files.append(file)
         if not os.path.getsize(gathered_data_path):
             empty_files.append(file)
-    assert not (empty_files or missing_files), (
-        f"There are missing/empty files: Missing:{missing_files}, empty: {empty_files}"
-    )
+    assert not (
+        empty_files or missing_files
+    ), f"There are missing/empty files: Missing:{missing_files}, empty: {empty_files}"
 
 
 def missing_and_duplicate_files(missing_files, duplicate_files, file_name, file_str, must_gather_vm_file_list):

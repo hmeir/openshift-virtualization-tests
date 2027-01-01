@@ -205,6 +205,6 @@ def test_vm_from_golden_image_missing_default_storage_class(
     volume_status = vm_from_golden_image.instance.status.volumeSnapshotStatuses[0]
     status_failing_reason = volume_status.reason
     assert not volume_status.enabled, "Volume creation succeeded, expected failure"
-    assert status_failing_reason == PVC_NOT_FOUND_ERROR, (
-        f"Reason for failing creation is: {status_failing_reason}, expected: {PVC_NOT_FOUND_ERROR}"
-    )
+    assert (
+        status_failing_reason == PVC_NOT_FOUND_ERROR
+    ), f"Reason for failing creation is: {status_failing_reason}, expected: {PVC_NOT_FOUND_ERROR}"

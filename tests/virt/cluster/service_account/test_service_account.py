@@ -38,7 +38,7 @@ def test_vm_with_specified_service_account(service_account_vm):
     Verifies VM with specified ServiceAccount
     """
 
-    pod_sa = service_account_vm.privileged_vmi.virt_launcher_pod.execute(
+    pod_sa = service_account_vm.vmi.virt_launcher_pod.execute(
         command=["cat", "/var/run/secrets/kubernetes.io/serviceaccount/namespace"],
         container="compute",
     )

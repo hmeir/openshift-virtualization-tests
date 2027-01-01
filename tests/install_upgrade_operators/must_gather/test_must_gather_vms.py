@@ -30,32 +30,19 @@ from tests.install_upgrade_operators.must_gather.utils import (
     validate_no_empty_files_collected_must_gather_vm,
 )
 from tests.os_params import FEDORA_LATEST
-from utilities.constants import ARM_64, COUNT_FIVE
+from utilities.constants import AMD_64, COUNT_FIVE
 
-pytestmark = [pytest.mark.post_upgrade, pytest.mark.skip_must_gather_collection]
+pytestmark = [pytest.mark.sno, pytest.mark.post_upgrade, pytest.mark.skip_must_gather_collection]
 
 LOGGER = logging.getLogger(__name__)
 
 
 @pytest.fixture(scope="session")
-def kubevirt_architecture_configuration_scope_session(
-    kubevirt_resource_scope_session,
-    nodes_cpu_architecture,
-):
-    kubevirt_architecture_config = kubevirt_resource_scope_session.instance.to_dict()["spec"]["configuration"][
-        "architectureConfiguration"
-    ][nodes_cpu_architecture]
-
-    # Default value of kubevirt.spec.configuration.architectureConfiguration.arm64.ovmfPath is
-    # '/usr/share/AAVMF' but the files in this location are symlinked to
-    # '/usr/share/edk2/aarch64'. VM domain capabilities refer to symlinked file.
-    if nodes_cpu_architecture == ARM_64:
-        kubevirt_architecture_config["ovmfPath"] = "/usr/share/edk2/aarch64"
-    return kubevirt_architecture_config
+def kubevirt_architecture_configuration_scope_session(kubevirt_resource_scope_session):
+    return kubevirt_resource_scope_session.instance.spec.configuration.architectureConfiguration[AMD_64]
 
 
 @pytest.mark.usefixtures("collected_cluster_must_gather_with_vms")
-@pytest.mark.sno
 class TestMustGatherClusterWithVMs:
     @pytest.mark.parametrize(
         ("resource_type", "resource_path", "checks"),
@@ -71,7 +58,9 @@ class TestMustGatherClusterWithVMs:
             ),
             pytest.param(
                 VirtualMachine,
-                f"namespaces/{{namespace}}/{VirtualMachine.ApiGroup.KUBEVIRT_IO}/virtualmachines/custom/{{name}}.yaml",
+                "namespaces/{namespace}/"
+                f"{VirtualMachine.ApiGroup.KUBEVIRT_IO}/virtualmachines/custom"
+                "/{name}.yaml",
                 VALIDATE_FIELDS,
                 marks=(pytest.mark.polarion("CNV-3043")),
                 id="test_virtualmachine_resources",
@@ -96,7 +85,6 @@ class TestMustGatherClusterWithVMs:
         )
 
 
-@pytest.mark.sno
 class TestMustGatherVmDetails:
     @pytest.mark.parametrize(
         "extracted_data_from_must_gather_file, format_regex",
@@ -204,10 +192,10 @@ class TestMustGatherVmDetails:
             format_regex = executed_bridge_link_show_command
         elif "machine_type" in format_regex:
             format_regex = format_regex.format(
-                machine_type=kubevirt_architecture_configuration_scope_session["machineType"]
+                machine_type=kubevirt_architecture_configuration_scope_session.machineType
             )
         elif "ovmfpath" in format_regex:
-            format_regex = format_regex.format(ovmfpath=kubevirt_architecture_configuration_scope_session["ovmfPath"])
+            format_regex = format_regex.format(ovmfpath=kubevirt_architecture_configuration_scope_session.ovmfPath)
         LOGGER.info(
             f"Results from search: "
             f"{re.search(format_regex, extracted_data_from_must_gather_file, re.MULTILINE | re.IGNORECASE)}"
@@ -279,7 +267,6 @@ class TestMustGatherVmDetails:
         )
 
 
-@pytest.mark.sno
 class TestGuestConsoleLog:
     @pytest.mark.usefixtures("updated_disable_serial_console_log_false", "must_gather_vm_scope_class")
     @pytest.mark.polarion("CNV-10630")
@@ -326,7 +313,6 @@ class TestNoMultipleFilesCollected:
         )
 
 
-@pytest.mark.sno
 class TestControllerRevisionCollected:
     @pytest.mark.polarion("CNV-10978")
     def test_controller_revision_collected(

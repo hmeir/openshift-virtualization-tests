@@ -54,6 +54,7 @@ def unscheduled_node_vm(
 @pytest.mark.polarion("CNV-4157")
 def test_schedule_vm_on_cordoned_node(
     admin_client,
+    skip_when_one_node,
     skip_access_mode_rwo_scope_function,
     nodes,
     data_volume_scope_function,
@@ -77,7 +78,7 @@ def test_schedule_vm_on_cordoned_node(
         unscheduled_node_vm.start()
         unscheduled_node_vm.vmi.wait_for_status(status=VirtualMachineInstance.Status.SCHEDULING, timeout=TIMEOUT_20SEC)
     unscheduled_node_vm.vmi.wait_for_status(status=VirtualMachineInstance.Status.RUNNING)
-    vmi_node_name = unscheduled_node_vm.privileged_vmi.virt_launcher_pod.node.name
-    assert vmi_node_name == vm_node.name, (
-        f"VMI is running on {vmi_node_name} and not on the selected node {unscheduled_node_vm.node_selector}"
-    )
+    vmi_node_name = unscheduled_node_vm.vmi.virt_launcher_pod.node.name
+    assert (
+        vmi_node_name == vm_node.name
+    ), f"VMI is running on {vmi_node_name} and not on the selected node {unscheduled_node_vm.node_selector}"

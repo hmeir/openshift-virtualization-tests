@@ -13,7 +13,7 @@ from tests.os_params import (
 from utilities.constants import Images
 from utilities.virt import running_vm, vm_instance_from_template
 
-pytestmark = [pytest.mark.special_infra, pytest.mark.cpu_manager]
+pytestmark = pytest.mark.usefixtures("skip_if_no_cpumanager_workers")
 
 
 LOGGER = logging.getLogger(__name__)
@@ -24,13 +24,13 @@ WINDOWS_TESTS_CLASS_NAME = "TestHighPerformanceTemplatesWindows"
 
 def key_is_in_cputune(vm, key):
     LOGGER.info(f"Verify {key} is in <{CPUTUNE}> section of virsh dumpxml")
-    return key in vm.privileged_vmi.xml_dict["domain"][CPUTUNE]
+    return key in vm.vmi.xml_dict["domain"][CPUTUNE]
 
 
 def check_vcpupin_count(vm):
     cpu_dict = vm.instance.spec.template.spec.domain.cpu
     expected_vcpupin_count = cpu_dict["cores"] * cpu_dict["threads"]
-    vcpupin_count = len(vm.privileged_vmi.xml_dict["domain"][CPUTUNE]["vcpupin"])
+    vcpupin_count = len(vm.vmi.xml_dict["domain"][CPUTUNE]["vcpupin"])
 
     LOGGER.info(f"Verify that <vcpupin> count is as expected: ({expected_vcpupin_count})")
     return vcpupin_count == expected_vcpupin_count
@@ -59,7 +59,7 @@ def high_performance_vm(request, golden_image_data_source_scope_class, unprivile
 @pytest.fixture(scope="class")
 def cputune_is_in_dumpxml(high_performance_vm):
     LOGGER.info(f"Verify that {CPUTUNE} is in virsh dumpxml")
-    if CPUTUNE not in high_performance_vm.privileged_vmi.xml_dict["domain"]:
+    if CPUTUNE not in high_performance_vm.vmi.xml_dict["domain"]:
         pytest.fail(f"{CPUTUNE} key not found in virsh xml dump of {high_performance_vm.name}")
 
 
@@ -158,7 +158,6 @@ class TestHighPerformanceTemplatesRHEL:
     ],
     indirect=True,
 )
-@pytest.mark.high_resource_vm
 @pytest.mark.usefixtures("high_performance_vm", "cputune_is_in_dumpxml")
 class TestHighPerformanceTemplatesWindows:
     @pytest.mark.dependency(name=f"{WINDOWS_TESTS_CLASS_NAME}::win_cpu_request")

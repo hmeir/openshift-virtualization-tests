@@ -9,7 +9,7 @@ from ocp_resources.resource import ResourceEditor
 from ocp_resources.virtual_machine import VirtualMachine
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
-from tests.utils import clean_up_migration_jobs, hotplug_resource_and_wait_hotplug_migration_finish, hotplug_spec_vm
+from tests.utils import clean_up_migration_jobs, hotplug_resource, hotplug_resource_and_wait_hotplug_migration_finish
 from tests.virt.cluster.aaq.constants import (
     ACRQ_QUOTA_HARD_SPEC,
     ARQ_QUOTA_HARD_SPEC,
@@ -23,13 +23,13 @@ from tests.virt.cluster.aaq.utils import (
     wait_for_aacrq_object_created,
 )
 from tests.virt.constants import AAQ_NAMESPACE_LABEL, ACRQ_NAMESPACE_LABEL, ACRQ_TEST
-from tests.virt.utils import enable_aaq_feature_gate, wait_for_virt_launcher_pod, wait_when_pod_in_gated_state
+from tests.virt.utils import enable_aaq_feature_gate, wait_when_pod_in_gated_state
 from utilities.constants import (
+    FEDORA_IMAGE,
     POD_CONTAINER_SPEC,
     POD_SECURITY_CONTEXT_SPEC,
     TIMEOUT_1MIN,
     TIMEOUT_5SEC,
-    Images,
 )
 from utilities.hco import ResourceEditorValidateHCOReconcile
 from utilities.infra import create_ns, get_pod_by_name_prefix, label_project
@@ -143,10 +143,9 @@ def vm_for_aaq_test_in_gated_state(namespace, unprivileged_client):
         memory_guest=VM_MEMORY_GUEST,
         body=fedora_vm_body(name=vm_name),
         client=unprivileged_client,
-        run_strategy=VirtualMachine.RunStrategy.ALWAYS,
+        running=True,
     ) as vm:
         vm.wait_for_specific_status(status=VirtualMachine.Status.STARTING)
-        wait_for_virt_launcher_pod(vmi=vm.vmi)
         wait_when_pod_in_gated_state(pod=vm.vmi.virt_launcher_pod)
         yield vm
 
@@ -248,7 +247,7 @@ def hotplug_vm_for_aaq_test(namespace, unprivileged_client, cpu_for_migration):
         memory_max_guest=MEMORY_MAX_GUEST,
         cpu_sockets=1,
         memory_guest="1Gi",
-        image=Images.Fedora.FEDORA_CONTAINER_IMAGE,
+        image=FEDORA_IMAGE,
         client=unprivileged_client,
         cpu_model=cpu_for_migration,
     ) as vm:
@@ -270,7 +269,7 @@ def hotplugged_resource(request, unprivileged_client, hotplug_vm_for_aaq_test):
 
 @pytest.fixture()
 def hotplugged_resource_exceeding_quota(request, hotplug_vm_for_aaq_test):
-    hotplug_spec_vm(
+    hotplug_resource(
         vm=hotplug_vm_for_aaq_test, sockets=request.param.get("sockets"), memory_guest=request.param.get("memory_guest")
     )
     get_created_migration_job(vm=hotplug_vm_for_aaq_test)

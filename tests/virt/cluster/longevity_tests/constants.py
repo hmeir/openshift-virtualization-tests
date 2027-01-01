@@ -3,7 +3,7 @@ import os
 from ocp_resources.template import Template
 
 from tests.utils import generate_attached_rhsm_secret_dict, generate_rhsm_cloud_init_data
-from utilities.constants import AMD, INTEL, REGEDIT_PROC_NAME, WIN_10, WIN_11, Images, StorageClassNames
+from utilities.constants import AMD, INTEL, REGEDIT_PROC_NAME, Images, StorageClassNames
 from utilities.virt import (
     fetch_pid_from_linux_vm,
     fetch_pid_from_windows_vm,
@@ -119,7 +119,7 @@ WINDOWS_VM_PARAMS = [
     {
         "windows-multi-mig-ocsdisk-vm": {
             "os_labels": {
-                "os": WIN_10,
+                "os": "win10",
                 "workload": Template.Workload.DESKTOP,
                 "flavor": Template.Flavor.MEDIUM,
             },
@@ -129,7 +129,7 @@ WINDOWS_VM_PARAMS = [
     {
         "windows-multi-mig-nfsdisk-vm": {
             "os_labels": {
-                "os": WIN_10,
+                "os": "win10",
                 "workload": Template.Workload.DESKTOP,
                 "flavor": Template.Flavor.MEDIUM,
             },
@@ -142,7 +142,7 @@ WSL2_VM_PARAMS = [
     {
         "windows-multi-mig-win10-wsl2-vm": {
             "os_labels": {
-                "os": WIN_10,
+                "os": "win10",
                 "workload": Template.Workload.DESKTOP,
                 "flavor": Template.Flavor.MEDIUM,
             },
@@ -156,7 +156,7 @@ WSL2_VM_PARAMS = [
     {
         "windows-multi-mig-win11-wsl2-vm": {
             "os_labels": {
-                "os": WIN_11,
+                "os": "win11",
                 "workload": Template.Workload.DESKTOP,
                 "flavor": Template.Flavor.MEDIUM,
             },

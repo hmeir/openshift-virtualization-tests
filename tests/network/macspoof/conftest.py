@@ -8,7 +8,6 @@ from ocp_resources.resource import ResourceEditor
 from pyhelper_utils.shell import run_ssh_commands
 from timeout_sampler import TimeoutSampler
 
-from libs.net.ip import random_ipv4_address
 from utilities.constants import LINUX_BRIDGE, TIMEOUT_30SEC
 from utilities.infra import get_node_selector_dict, name_prefix
 from utilities.network import (
@@ -18,7 +17,7 @@ from utilities.network import (
     network_device,
     network_nad,
 )
-from utilities.virt import VirtualMachineForTests, fedora_vm_body
+from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 ETH1_INTERFACE_NAME = "eth1"
 BRIDGE_NAME = "br1macspoof"
@@ -57,7 +56,7 @@ def set_vm_interface_network_mac(vm, mac):
 
 
 @pytest.fixture(scope="class")
-def linux_bridge_device_worker_1(nodes_available_nics, worker_node1):
+def linux_bridge_device_worker_1(skip_if_no_multinic_nodes, nodes_available_nics, worker_node1):
     with network_device(
         interface_type=LINUX_BRIDGE,
         nncp_name=f"bridge-{name_prefix(worker_node1.hostname)}",
@@ -69,7 +68,7 @@ def linux_bridge_device_worker_1(nodes_available_nics, worker_node1):
 
 
 @pytest.fixture(scope="class")
-def linux_bridge_device_worker_2(nodes_available_nics, worker_node2):
+def linux_bridge_device_worker_2(skip_if_no_multinic_nodes, nodes_available_nics, worker_node2):
     with network_device(
         interface_type=LINUX_BRIDGE,
         nncp_name=f"bridge-{name_prefix(worker_node2.hostname)}",
@@ -103,9 +102,7 @@ def linux_bridge_attached_vma(
     linux_macspoof_nad,
 ):
     name = "vma"
-    networks, network_data_data = _networks_data(
-        nad=linux_macspoof_nad, ip=f"{random_ipv4_address(net_seed=0, host_address=1)}/24"
-    )
+    networks, network_data_data = _networks_data(nad=linux_macspoof_nad, ip="10.200.0.1/24")
     cloud_init_data = compose_cloud_init_data_dict(
         network_data=network_data_data,
     )
@@ -131,9 +128,7 @@ def linux_bridge_attached_vmb(
     linux_macspoof_nad,
 ):
     name = "vmb"
-    networks, network_data_data = _networks_data(
-        nad=linux_macspoof_nad, ip=f"{random_ipv4_address(net_seed=0, host_address=2)}/24"
-    )
+    networks, network_data_data = _networks_data(nad=linux_macspoof_nad, ip="10.200.0.2/24")
     cloud_init_data = compose_cloud_init_data_dict(
         network_data=network_data_data,
     )
@@ -154,14 +149,12 @@ def linux_bridge_attached_vmb(
 
 @pytest.fixture(scope="class")
 def linux_bridge_attached_running_vma(linux_bridge_attached_vma):
-    linux_bridge_attached_vma.wait_for_agent_connected()
-    return linux_bridge_attached_vma
+    return running_vm(vm=linux_bridge_attached_vma, wait_for_cloud_init=True)
 
 
 @pytest.fixture(scope="class")
 def linux_bridge_attached_running_vmb(linux_bridge_attached_vmb):
-    linux_bridge_attached_vmb.wait_for_agent_connected()
-    return linux_bridge_attached_vmb
+    return running_vm(vm=linux_bridge_attached_vmb, wait_for_cloud_init=True)
 
 
 @pytest.fixture(scope="class")
@@ -218,4 +211,4 @@ def vms_without_mac_spoof(
         vm.start(wait=True)
 
     for vm in stopped_vms:
-        vm.wait_for_agent_connected()
+        running_vm(vm=vm, wait_for_cloud_init=True)

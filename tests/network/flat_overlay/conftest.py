@@ -7,7 +7,7 @@ from ocp_resources.multi_network_policy import MultiNetworkPolicy
 from ocp_resources.network_config_openshift_io import Network
 from ocp_resources.resource import ResourceEditor
 
-from libs.net.ip import random_ipv4_address
+from tests.network.constants import IPV4_ADDRESS_SUBNET_PREFIX
 from tests.network.flat_overlay.constants import (
     CONNECTION_REQUESTS,
     HTTP_SUCCESS_RESPONSE_STR,
@@ -323,7 +323,7 @@ def vmb_ingress_multi_network_policy(
         network_name=flat_overlay_vma_vmb_nad.name,
         policy_types=["Ingress"],
         ingress=create_ip_block(
-            ip_address=f"{random_ipv4_address(net_seed=0, host_address=123)}/{SPECIFIC_HOST_MASK}",
+            ip_address=f"{IPV4_ADDRESS_SUBNET_PREFIX}.123/{SPECIFIC_HOST_MASK}",
         ),
     ) as mnp:
         yield mnp

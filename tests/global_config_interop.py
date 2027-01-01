@@ -1,5 +1,3 @@
-from typing import Any
-
 import pytest_testconfig
 
 from utilities.infra import generate_latest_os_dict
@@ -12,8 +10,6 @@ fedora_os_matrix = [
 ]
 
 for _dir in dir():
-    if not config:  # noqa: F821
-        config: dict[str, Any] = {}
     val = locals()[_dir]
     if type(val) not in [bool, list, dict, str]:
         continue

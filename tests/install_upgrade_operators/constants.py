@@ -13,8 +13,10 @@ KEY_PATH_SEPARATOR = "->"
 TEMPLATE_VALIDATOR = "templateValidator"
 DEVELOPER_CONFIGURATION = "developerConfiguration"
 # featuregates:
+DEPLOY_TEKTON_TASK = "deployTektonTaskResources"
 DEPLOY_KUBE_SECONDARY_DNS = "deployKubeSecondaryDNS"
 NON_ROOT = "nonRoot"
+WITH_HOST_PASSTHROUGH_CPU = "withHostPassthroughCPU"
 DISABLE_MDEV_CONFIGURATION = "disableMDevConfiguration"
 PERSISTENT_RESERVATION = "persistentReservation"
 FG_DISABLED = False
@@ -25,13 +27,16 @@ RESOURCE_TYPE_STR = "resource_type"
 RESOURCE_NAME_STR = "resource_name"
 RESOURCE_NAMESPACE_STR = "resource_namespace"
 KEY_NAME_STR = "key_name"
-EXPECTED_KUBEVIRT_HARDCODED_FEATUREGATES = {
+EXPECTED_KUBEVIRT_HARDCODED_FEATUREGATES = [
     "CPUManager",
     "Snapshot",
     "HotplugVolumes",
+    "HotplugNICs",
     "ExpandDisks",
     "GPU",
     "HostDevices",
+    "CommonInstancetypesDeploymentGate",
+    "NUMA",
     "NetworkBindingPlugins",
     "WithHostModelCPU",
     "HypervStrictCheck",
@@ -40,29 +45,29 @@ EXPECTED_KUBEVIRT_HARDCODED_FEATUREGATES = {
     "DisableCustomSELinuxPolicy",
     "VMPersistentState",
     "VMLiveUpdateFeatures",
-    "DynamicPodInterfaceNaming",
-    "VolumeMigration",
-    "VolumesUpdateStrategy",
-}
-EXPECTED_CDI_HARDCODED_FEATUREGATES = {
+]
+EXPECTED_CDI_HARDCODED_FEATUREGATES = [
     "DataVolumeClaimAdoption",
     "HonorWaitForFirstConsumer",
-    "WebhookPvcRendering",
-}
+]
 HCO_DEFAULT_FEATUREGATES = {
     DEPLOY_KUBE_SECONDARY_DNS: FG_DISABLED,
+    DEPLOY_TEKTON_TASK: FG_DISABLED,
     DISABLE_MDEV_CONFIGURATION: FG_DISABLED,
     ENABLE_COMMON_BOOT_IMAGE_IMPORT: FG_ENABLED,
     PERSISTENT_RESERVATION: FG_DISABLED,
+    NON_ROOT: FG_ENABLED,
+    WITH_HOST_PASSTHROUGH_CPU: FG_DISABLED,
     "deployVmConsoleProxy": FG_DISABLED,
+    "enableManagedTenantQuota": FG_DISABLED,
     "autoResourceLimits": FG_DISABLED,
     "alignCPUs": FG_DISABLED,
     "enableApplicationAwareQuota": FG_DISABLED,
     "downwardMetrics": FG_DISABLED,
+    "deployKubevirtIpamController": FG_DISABLED,
+    "primaryUserDefinedNetworkBinding": FG_DISABLED,
 }
 CUSTOM_DATASOURCE_NAME = "custom-datasource"
-WORKLOAD_UPDATE_STRATEGY_KEY_NAME = "workloadUpdateStrategy"
-KUBEMACPOOL_SERVICE = "kubemacpool-service"
 
 KONFLUX_IDMS_NAME = "zz-cnv-icsp-fallback"
 KONFLUX_MIRROR_BASE_URL = "quay.io/openshift-virtualization/konflux-builds"

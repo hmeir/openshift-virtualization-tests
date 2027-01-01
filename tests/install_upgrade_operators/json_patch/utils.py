@@ -55,7 +55,7 @@ def wait_for_firing_alert_clean_up(prometheus, alert_name):
 
 def get_metrics_value_with_annotation(prometheus, query_string, component_name):
     annotation_name = get_annotation_name_for_component(component_name=component_name)
-    query = f'{query_string}{{annotation_name="{annotation_name}"}}'
+    query = f"{query_string}" '{annotation_name="' f'{annotation_name}"' "}"
     metric_results = prometheus.query(query=query)["data"]["result"]
     return int(metric_results[0]["value"][1]) if metric_results else 0
 
@@ -63,15 +63,8 @@ def get_metrics_value_with_annotation(prometheus, query_string, component_name):
 def filter_metric_by_component(metrics, metric_name, component_name):
     annotation_name = get_annotation_name_for_component(component_name=component_name)
     for metric in metrics:
-        if (
-            metric.get("metric", {}).get("annotation_name") == annotation_name
-            and metric.get("metric", {}).get("__name__") == metric_name
-        ):
-            metric_value = metric.get("value", [])
-            if len(metric_value) > 1:
-                return int(metric_value[1])
-    LOGGER.warning(f"No results found when filtering for {metric_name} and annotation {annotation_name} in {metrics}.")
-    return 0
+        if metric["metric"]["annotation_name"] == annotation_name and metric["metric"]["__name__"] == metric_name:
+            return int(metric["value"][1])
 
 
 def wait_for_metrics_value_update(prometheus, component_name, query_string, previous_value):
@@ -85,7 +78,7 @@ def wait_for_metrics_value_update(prometheus, component_name, query_string, prev
     )
     try:
         for sample in samples:
-            if sample and sample == previous_value + 1:
+            if sample == previous_value + 1:
                 return sample
     except TimeoutExpiredError:
         LOGGER.error(f"Query string: {query_string} for component: {component_name}, previous value: {previous_value}.")
@@ -95,12 +88,12 @@ def wait_for_metrics_value_update(prometheus, component_name, query_string, prev
 def validate_kubevirt_json_patch(kubevirt_resource):
     migration_current_value = kubevirt_resource.instance.spec.configuration.migrations
     assert migration_current_value.get(DISABLE_TLS), (
-        f"Unable to json patch kubevirt to set {DISABLE_TLS}. Current Value: {migration_current_value}."
+        f"Unable to json patch kubevirt to set {DISABLE_TLS}. " f"Current Value: {migration_current_value}."
     )
 
 
 def validate_cdi_json_patch(cdi_resource, before_value):
     cdi_current_feature_gates = cdi_resource.instance.spec.config.get("featureGates", [])
-    assert len(before_value) - len(cdi_current_feature_gates) == 1, (
-        f"Json patch to remove {PATH_CDI} from CDI was unsuccessful. Current value: {cdi_current_feature_gates}"
-    )
+    assert (
+        len(before_value) - len(cdi_current_feature_gates) == 1
+    ), f"Json patch to remove {PATH_CDI} from CDI was unsuccessful. Current value: {cdi_current_feature_gates}"

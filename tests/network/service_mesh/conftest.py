@@ -32,11 +32,12 @@ from tests.network.utils import (
     FedoraVirtualMachineForServiceMesh,
     ServiceMeshDeployments,
     ServiceMeshDeploymentService,
+    ServiceMeshMemberRollForTests,
     authentication_request,
 )
 from utilities.constants import PORT_80, TIMEOUT_4MIN, TIMEOUT_10SEC
-from utilities.infra import add_scc_to_service_account, create_ns, label_project, unique_name
-from utilities.virt import vm_console_run_commands, wait_for_console
+from utilities.infra import add_scc_to_service_account, create_ns, unique_name
+from utilities.virt import running_vm, vm_console_run_commands, wait_for_console
 
 LOGGER = logging.getLogger(__name__)
 
@@ -174,18 +175,11 @@ def ns_outside_of_service_mesh(admin_client):
     yield from create_ns(admin_client=admin_client, name="outside-mesh")
 
 
-@pytest.fixture(scope="module")
-def service_mesh_tests_namespace(namespace, admin_client):
-    # The namespace used for the ServiceMesh tests must be added the `istio-injection` label.
-    label_project(name=namespace.name, label={"istio-injection": "enabled"}, admin_client=admin_client)
-    return namespace
-
-
 @pytest.fixture(scope="class")
-def httpbin_deployment_service_mesh(service_mesh_tests_namespace):
+def httpbin_deployment_service_mesh(namespace):
     with ServiceMeshDeployments(
         name="httpbin",
-        namespace=service_mesh_tests_namespace.name,
+        namespace=namespace.name,
         version=ServiceMeshDeployments.ApiVersion.V1,
         image=HTTPBIN_IMAGE,
         command=shlex.split(HTTPBIN_COMMAND),
@@ -221,22 +215,28 @@ def httpbin_service_service_mesh(httpbin_deployment_service_mesh, httpbin_servic
 
 
 @pytest.fixture(scope="module")
+def service_mesh_member_roll(skip_if_service_mesh_not_installed, namespace):
+    with ServiceMeshMemberRollForTests(members=[namespace.name]) as smmr:
+        yield smmr
+
+
+@pytest.fixture(scope="module")
 def vm_fedora_with_service_mesh_annotation(
     unprivileged_client,
-    service_mesh_tests_namespace,
+    namespace,
+    service_mesh_member_roll,
 ):
     vm_name = "service-mesh-vm"
     with FedoraVirtualMachineForServiceMesh(
         client=unprivileged_client,
         name=vm_name,
-        namespace=service_mesh_tests_namespace.name,
+        namespace=namespace.name,
     ) as vm:
         vm.custom_service_enable(
             service_name=vm_name,
             port=SERVICE_MESH_PORT,
         )
-        vm.start(wait=True)
-        vm.wait_for_agent_connected()
+        running_vm(vm=vm, wait_for_interfaces=False, check_ssh_connectivity=False)
         yield vm
 
 
@@ -255,8 +255,7 @@ def outside_mesh_vm_fedora_with_service_mesh_annotation(
             service_name=vm_name,
             port=SERVICE_MESH_PORT,
         )
-        vm.start(wait=True)
-        vm.wait_for_agent_connected()
+        running_vm(vm=vm, wait_for_interfaces=False, check_ssh_connectivity=False)
         yield vm
 
 
@@ -277,10 +276,10 @@ def outside_mesh_console_ready_vm(
 
 
 @pytest.fixture(scope="class")
-def server_deployment_v1(service_mesh_tests_namespace):
+def server_deployment_v1(namespace):
     with ServiceMeshDeployments(
         name=SERVER_DEMO_NAME,
-        namespace=service_mesh_tests_namespace.name,
+        namespace=namespace.name,
         version=ServiceMeshDeployments.ApiVersion.V1,
         image=SERVER_V1_IMAGE,
         strategy=SERVER_DEPLOYMENT_STRATEGY,
@@ -413,21 +412,20 @@ def change_routing_to_v2(
 
 
 @pytest.fixture(scope="class")
-def peer_authentication_strict_service_mesh(service_mesh_tests_namespace):
-    with PeerAuthenticationForTests(
-        name="default",
-        namespace=service_mesh_tests_namespace.name,
-    ) as pa:
+def peer_authentication_strict_service_mesh(service_mesh_member_roll, namespace):
+    with PeerAuthenticationForTests(name=service_mesh_member_roll.name, namespace=namespace.name) as pa:
         yield pa
 
 
 @pytest.fixture(scope="class")
 def peer_authentication_service_mesh_deployment(
     istio_system_namespace,
-    peer_authentication_strict_service_mesh,
+    namespace,
+    service_mesh_member_roll,
     vm_fedora_with_service_mesh_annotation,
     ns_outside_of_service_mesh,
     httpbin_service_service_mesh,
+    peer_authentication_strict_service_mesh,
     service_mesh_vm_console_connection_ready,
 ):
     wait_service_mesh_components_convergence(

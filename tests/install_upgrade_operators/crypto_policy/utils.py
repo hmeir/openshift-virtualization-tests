@@ -100,7 +100,7 @@ def wait_for_crypto_policy_update(resource, resource_namespace, resource_name, k
                 return
     except TimeoutExpiredError:
         error_message = (
-            f"For resource {resource} {resource_name}, expected policy {expected_policy}, did not match {sample} "
+            f"For resource {resource} {resource_name}, expected policy {expected_policy}," f" did not match {sample} "
         )
         LOGGER.error(error_message)
         return error_message
@@ -152,7 +152,8 @@ def assert_no_crypto_policy_in_hco(crypto_policy, hco_namespace, hco_name):
         namespace=hco_namespace,
     )
     assert not hco_crypto_policy, (
-        f"On updating APIServer {CLUSTER} with {crypto_policy}, HCO crypto policy was set up to {hco_crypto_policy}:"
+        f"On updating APIServer {CLUSTER} with {crypto_policy}, HCO crypto policy "
+        f"was set up to {hco_crypto_policy}:"
     )
 
 
@@ -172,7 +173,7 @@ def assert_tls_version_connection(utility_pods, node, services, minimal_version,
         LOGGER.info(f"Checking service: {service_name}")
         for version in set(MIN_TLS_VERSIONS.values()):
             if version == skip_tls_version and fips_enabled:
-                LOGGER.info(f"Skipping connection validation for TLSv{skip_tls_version} as it is not supported")
+                LOGGER.info(f"Skipping connection validation for TLSv{skip_tls_version} " "as it is not supported")
                 continue
             cmd = compose_openssl_command(
                 service_spec=service_instance.spec,
@@ -182,11 +183,15 @@ def assert_tls_version_connection(utility_pods, node, services, minimal_version,
             out = ExecCommandOnPod(utility_pods=utility_pods, node=node).exec(command=cmd, ignore_rc=True)
             # All TLS versions below the `minimal` configured version should be blocked
             if Version(version) < Version(minimal_version) and version in out:
-                failed_service[service_name] = f"TLS v{version} should be blocked. Expected minimal v{minimal_version}"
+                failed_service[service_name] = (
+                    f"TLS v{version} should be blocked. " f"Expected minimal v{minimal_version}"
+                )
 
             # All versions equal or greater to `minimal` configured should be accepted (present in output)
             if Version(version) >= Version(minimal_version) and version not in out:
-                failed_service[service_name] = f"Can't connect with TLS v{version}. Expected minimal v{minimal_version}"
+                failed_service[service_name] = (
+                    f"Can't connect with TLS v{version}. " f"Expected minimal v{minimal_version}"
+                )
 
     assert not failed_service, f"Some services connections failed:\n {failed_service}"
 
@@ -209,7 +214,7 @@ def assert_tls_ciphers_blocked(utility_pods, node, services, tls_version, allowe
                 out = ExecCommandOnPod(utility_pods=utility_pods, node=node).exec(command=cmd, ignore_rc=True)
                 if cipher_openssl in out:
                     failed_service[service_name] = (
-                        f"Cipher {cipher_openssl} should be blocked. Allowed ciphers: {allowed_ciphers}"
+                        f"Cipher {cipher_openssl} should be blocked. " f"Allowed ciphers: {allowed_ciphers}"
                     )
 
     assert not failed_service, f"Some services connections failed:\n {failed_service}"

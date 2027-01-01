@@ -1,5 +1,4 @@
 import pytest
-from kubernetes.dynamic.exceptions import ResourceNotFoundError
 from ocp_resources.cluster_role_binding import ClusterRoleBinding
 from ocp_resources.config_map import ConfigMap
 from ocp_resources.data_import_cron import DataImportCron
@@ -11,7 +10,6 @@ from ocp_resources.role_binding import RoleBinding
 from ocp_resources.service_account import ServiceAccount
 from ocp_resources.storage_class import StorageClass
 from ocp_resources.storage_profile import StorageProfile
-from timeout_sampler import TimeoutExpiredError
 
 from tests.storage.checkups.constants import (
     ACCESS_MODES,
@@ -22,17 +20,16 @@ from tests.storage.checkups.constants import (
     STORAGE_CHECKUP_STR,
 )
 from tests.storage.checkups.utils import update_storage_profile
-from tests.utils import create_cirros_vm, get_image_from_csv
+from tests.storage.utils import create_cirros_vm
+from tests.utils import get_image_from_csv
 from utilities.constants import (
-    BIND_IMMEDIATE_ANNOTATION,
     OUTDATED,
     TIMEOUT_10MIN,
     VALUE_STR,
     WILDCARD_CRON_EXPRESSION,
     StorageClassNames,
 )
-from utilities.exceptions import StorageCheckupConditionTimeoutExpiredError
-from utilities.infra import create_ns, get_pods
+from utilities.infra import create_ns
 from utilities.storage import update_default_sc
 
 KUBEVIRT_STORAGE_CHECKUP = "kubevirt-storage-checkup"
@@ -110,7 +107,6 @@ def checkup_configmap(checkups_namespace):
 
 @pytest.fixture(scope="function")
 def checkup_job(
-    admin_client,
     request,
     checkups_namespace,
     checkup_image_url,
@@ -139,28 +135,12 @@ def checkup_job(
         restart_policy="Never",
         backoff_limit=0,
         containers=containers,
-        client=admin_client,
     ) as job:
-        try:
-            job.wait_for_condition(
-                condition=request.param["expected_condition"],
-                status=job.Condition.Status.TRUE,
-                timeout=TIMEOUT_10MIN,
-            )
-        except TimeoutExpiredError:
-            job_pods = get_pods(
-                dyn_client=admin_client,
-                namespace=checkups_namespace,
-                label=f"job-name={job.name}",
-            )
-            if not job_pods:
-                raise ResourceNotFoundError(f"{job.name} job failed. No pod found for the job {job.name}.")
-
-            job_pod = job_pods[0]
-            raise StorageCheckupConditionTimeoutExpiredError(
-                f"{job.name} job failed. Log of {job_pod.name} pod:\n{job_pod.log()}"
-            )
-
+        job.wait_for_condition(
+            condition=request.param["expected_condition"],
+            status=job.Condition.Status.TRUE,
+            timeout=TIMEOUT_10MIN,
+        )
         yield job
 
 
@@ -219,31 +199,17 @@ def broken_data_import_cron(golden_images_namespace):
     with DataImportCron(
         name="broken-data-import-cron",
         namespace=golden_images_namespace.name,
+        image_stream=NON_EXISTENT_STR,
+        pull_method="node",
+        size="30Gi",
         schedule=WILDCARD_CRON_EXPRESSION,
         garbage_collect=OUTDATED,
         managed_data_source=data_source.name,
-        annotations=BIND_IMMEDIATE_ANNOTATION,
-        template={
-            "spec": {
-                "source": {
-                    "registry": {
-                        "imageStream": NON_EXISTENT_STR,
-                        "pullMethod": "node",
-                    }
-                },
-                "storage": {
-                    "resources": {
-                        "requests": {
-                            "storage": "30Gi",
-                        }
-                    }
-                },
-            }
-        },
+        bind_immediate_annotation=True,
     ) as data_import_cron:
         yield data_import_cron
     # DataImportCron created a DataSource, but it is not supposed to clean it up
-    data_source.clean_up(wait=True)
+    data_source.clean_up()
 
 
 @pytest.fixture()

@@ -76,5 +76,7 @@ def assert_expected_vs_actual_labels_and_values_get_mismatches(
         if expected_label_value != actual_labels[expected_label_key]
     }
     assert not results, (
-        f"{related_object_name}\nFound mismatch in label values:  mismatch_results=\n{json.dumps(results, indent=4)}"
+        f"{related_object_name}\n"
+        "Found mismatch in label values:  mismatch_results=\n"
+        f"{json.dumps(results, indent=4)}"
     )

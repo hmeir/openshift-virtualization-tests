@@ -1,54 +1,42 @@
 import logging
-import re
 import shlex
 
 import pytest
-from ocp_resources.data_source import DataSource
 from ocp_resources.deployment import Deployment
-from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.pod import Pod
-from ocp_resources.resource import ResourceEditor
 from ocp_resources.storage_class import StorageClass
+from ocp_resources.virtual_machine import VirtualMachine
 from pytest_testconfig import py_config
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from tests.observability.metrics.constants import (
     KUBEVIRT_CONSOLE_ACTIVE_CONNECTIONS_BY_VMI,
-    KUBEVIRT_VMI_STATUS_ADDRESSES,
     KUBEVIRT_VNC_ACTIVE_CONNECTIONS_BY_VMI,
 )
 from tests.observability.metrics.utils import (
     SINGLE_VM,
+    ZERO_CPU_CORES,
     disk_file_system_info,
     enable_swap_fedora_vm,
+    get_not_running_prometheus_pods,
     metric_result_output_dict_by_mountpoint,
+    run_vm_commands,
+    wait_for_metric_vmi_request_cpu_cores_output,
 )
 from tests.observability.utils import validate_metrics_value
 from tests.utils import create_vms
 from utilities import console
 from utilities.constants import (
-    ONE_CPU_CORE,
-    OS_FLAVOR_FEDORA,
     SSP_OPERATOR,
     TIMEOUT_2MIN,
-    TIMEOUT_4MIN,
     TIMEOUT_15SEC,
-    TWO_CPU_CORES,
-    TWO_CPU_SOCKETS,
-    TWO_CPU_THREADS,
     VIRT_TEMPLATE_VALIDATOR,
-    Images,
 )
 from utilities.hco import ResourceEditorValidateHCOReconcile
-from utilities.infra import create_ns, get_pod_by_name_prefix, unique_name
+from utilities.infra import create_ns, get_node_selector_dict, get_pod_by_name_prefix, unique_name
 from utilities.monitoring import get_metrics_value
-from utilities.network import assert_ping_successful
 from utilities.ssp import verify_ssp_pod_is_running
-from utilities.storage import (
-    data_volume_template_with_source_ref_dict,
-    is_snapshot_supported_by_sc,
-    vm_snapshot,
-)
+from utilities.storage import is_snapshot_supported_by_sc
 from utilities.virt import (
     VirtualMachineForTests,
     fedora_vm_body,
@@ -58,8 +46,7 @@ from utilities.vnc_utils import VNCConnection
 
 UPLOAD_STR = "upload"
 CDI_UPLOAD_PRIME = "cdi-upload-prime"
-IP_RE_PATTERN_FROM_INTERFACE = r"eth0.*?inet (\d+\.\d+\.\d+\.\d+)/\d+"
-IP_ADDR_SHOW_COMMAND = shlex.split("ip addr show")
+RSS_MEMORY_COMMAND = shlex.split("bash -c \"cat /sys/fs/cgroup/memory.stat | grep '^anon ' | awk '{print $2}'\"")
 LOGGER = logging.getLogger(__name__)
 
 
@@ -73,6 +60,44 @@ def unique_namespace(unprivileged_client):
     """
     namespace_name = unique_name(name="key-metrics")
     yield from create_ns(unprivileged_client=unprivileged_client, name=namespace_name)
+
+
+@pytest.fixture()
+def stopped_metrics_vm(running_metric_vm):
+    running_metric_vm.stop(wait=True)
+    yield
+
+
+@pytest.fixture()
+def starting_metrics_vm(running_metric_vm):
+    running_metric_vm.start(wait=True)
+    yield
+
+
+@pytest.fixture()
+def paused_metrics_vm(running_metric_vm):
+    running_metric_vm.vmi.pause(wait=True)
+    yield
+
+
+@pytest.fixture(scope="module")
+def initial_metric_cpu_value_zero(prometheus):
+    wait_for_metric_vmi_request_cpu_cores_output(prometheus=prometheus, expected_cpu=ZERO_CPU_CORES)
+
+
+@pytest.fixture(scope="class")
+def error_state_vm(unique_namespace, unprivileged_client):
+    vm_name = "vm-in-error-state"
+    with VirtualMachineForTests(
+        name=vm_name,
+        namespace=unique_namespace.name,
+        body=fedora_vm_body(name=vm_name),
+        client=unprivileged_client,
+        node_selector=get_node_selector_dict(node_selector="non-existent-node"),
+    ) as vm:
+        vm.start()
+        vm.wait_for_specific_status(status=VirtualMachine.Status.ERROR_UNSCHEDULABLE)
+        yield
 
 
 @pytest.fixture(scope="module")
@@ -93,6 +118,28 @@ def vm_list(unique_namespace):
     yield vms_list
     for vm in vms_list:
         vm.clean_up()
+
+
+@pytest.fixture(scope="module", autouse=True)
+def metrics_sanity(admin_client):
+    """
+    Perform verification in order to ensure that the cluster is ready for metrics-related tests
+    """
+    LOGGER.info("Verify that Prometheus pods exist and running as expected")
+    samples = TimeoutSampler(
+        wait_timeout=TIMEOUT_2MIN,
+        sleep=1,
+        func=get_not_running_prometheus_pods,
+        admin_client=admin_client,
+    )
+    sample = None
+    try:
+        for sample in samples:
+            if not sample:
+                break
+    except TimeoutExpiredError:
+        LOGGER.error(f"timeout awaiting all Prometheus pods to be in Running status: violating_pods={sample}")
+        raise
 
 
 @pytest.fixture()
@@ -176,98 +223,12 @@ def connected_vnc_console(prometheus, vm_for_test):
 
 @pytest.fixture()
 def generated_network_traffic(vm_for_test):
-    assert_ping_successful(
-        src_vm=vm_for_test,
-        dst_ip=vm_for_test.privileged_vmi.interfaces[0]["ipAddress"],
-        count=20,
-    )
+    run_vm_commands(vms=[vm_for_test], commands=[f"ping -c 20 {vm_for_test.vmi.interfaces[0]['ipAddress']}"])
 
 
 @pytest.fixture(scope="class")
 def vm_for_test_interface_name(vm_for_test):
     return vm_for_test.vmi.interfaces[0].interfaceName
-
-
-@pytest.fixture(scope="class")
-def vm_with_cpu_spec(namespace, unprivileged_client):
-    name = "vm-resource-test"
-    with VirtualMachineForTests(
-        name=name,
-        namespace=namespace.name,
-        cpu_cores=TWO_CPU_CORES,
-        cpu_sockets=TWO_CPU_SOCKETS,
-        cpu_threads=TWO_CPU_THREADS,
-        body=fedora_vm_body(name=name),
-        client=unprivileged_client,
-    ) as vm:
-        running_vm(vm=vm)
-        yield vm
-
-
-@pytest.fixture(scope="class")
-def modified_vm_cpu_requests(vm_with_cpu_spec):
-    vm_cpu_spec = vm_with_cpu_spec.instance.to_dict()["spec"]["template"]["spec"]["domain"]["cpu"]
-    for cpu_param in vm_cpu_spec:
-        vm_cpu_spec[cpu_param] += 1
-    with ResourceEditor(patches={vm_with_cpu_spec: {"spec": {"template": {"spec": {"domain": {"cpu": vm_cpu_spec}}}}}}):
-        yield vm_cpu_spec
-
-
-@pytest.fixture()
-def vm_ip_address(vm_for_test):
-    vm_ip = re.search(
-        IP_RE_PATTERN_FROM_INTERFACE,
-        vm_for_test.privileged_vmi.virt_launcher_pod.execute(command=IP_ADDR_SHOW_COMMAND),
-        re.DOTALL,
-    )
-    assert vm_ip, f"Failed to find {vm_for_test.name} vm ip."
-    return vm_ip.group(1)
-
-
-@pytest.fixture()
-def metric_validate_metric_labels_values_ip_labels(request, prometheus, vm_for_test):
-    samples = TimeoutSampler(
-        wait_timeout=TIMEOUT_4MIN,
-        sleep=TIMEOUT_15SEC,
-        func=prometheus.query_sampler,
-        query=KUBEVIRT_VMI_STATUS_ADDRESSES.format(vm_name=vm_for_test.name),
-    )
-    sample = None
-    try:
-        for sample in samples:
-            if sample:
-                # Validate that the relevant labels exists
-                metric_result = sample[0].get("metric")
-                if all(metric_result.get(label) for label in ["instance", "address"]):
-                    return metric_result
-    except TimeoutExpiredError:
-        LOGGER.info(f"Metric missing instance/address values: {sample}")
-        raise
-
-
-@pytest.fixture()
-def vm_virt_controller_ip_address(
-    prometheus, admin_client, hco_namespace, metric_validate_metric_labels_values_ip_labels
-):
-    virt_controller_pod_name = metric_validate_metric_labels_values_ip_labels.get("pod")
-    assert virt_controller_pod_name, "virt-controller not found"
-    virt_controller_pod_ip = re.search(
-        IP_RE_PATTERN_FROM_INTERFACE,
-        get_pod_by_name_prefix(
-            dyn_client=admin_client,
-            pod_prefix=virt_controller_pod_name,
-            namespace=hco_namespace.name,
-        ).execute(command=IP_ADDR_SHOW_COMMAND),
-        re.DOTALL,
-    )
-    assert virt_controller_pod_ip, f"virt-controller: {virt_controller_pod_name} ip not found."
-    return virt_controller_pod_ip.group(1)
-
-
-@pytest.fixture()
-def vm_for_test_snapshot(vm_for_test):
-    with vm_snapshot(vm=vm_for_test, name=f"{vm_for_test.name}-snapshot") as snapshot:
-        yield snapshot
 
 
 @pytest.fixture()
@@ -300,20 +261,6 @@ def file_system_metric_mountpoints_existence(request, prometheus, vm_for_test, d
     except TimeoutExpiredError:
         LOGGER.info(f"There is at least one mount point with value zero: {mount_points_with_value_zero}")
         raise
-
-
-@pytest.fixture(scope="class")
-def vm_for_test_with_resource_limits(namespace):
-    vm_name = "vm-with-limits"
-    with VirtualMachineForTests(
-        name=vm_name,
-        namespace=namespace.name,
-        cpu_limits=ONE_CPU_CORE,
-        memory_limits=Images.Fedora.DEFAULT_MEMORY_SIZE,
-        body=fedora_vm_body(name=vm_name),
-    ) as vm:
-        running_vm(vm=vm)
-        yield vm
 
 
 @pytest.fixture()
@@ -354,45 +301,3 @@ def deleted_ssp_operator_pod(admin_client, hco_namespace):
 @pytest.fixture(scope="class")
 def initiate_metric_value(request, prometheus):
     return get_metrics_value(prometheus=prometheus, metrics_name=request.param)
-
-
-@pytest.fixture()
-def vm_migration_state(vm_for_migration_metrics_test):
-    return vm_for_migration_metrics_test.vmi.instance.status.migrationState
-
-
-@pytest.fixture()
-def vm_for_vm_disk_allocation_size_test(namespace, unprivileged_client, golden_images_namespace):
-    with VirtualMachineForTests(
-        client=unprivileged_client,
-        name="disk-allocation-size-vm",
-        namespace=namespace.name,
-        data_volume_template=data_volume_template_with_source_ref_dict(
-            data_source=DataSource(name=OS_FLAVOR_FEDORA, namespace=golden_images_namespace.name),
-            storage_class=py_config["default_storage_class"],
-        ),
-        memory_guest=Images.Fedora.DEFAULT_MEMORY_SIZE,
-    ) as vm:
-        running_vm(vm=vm)
-        yield vm
-
-
-@pytest.fixture()
-def pvc_size_bytes(vm_for_vm_disk_allocation_size_test):
-    return PersistentVolumeClaim(
-        name=vm_for_vm_disk_allocation_size_test.instance.spec.dataVolumeTemplates[0].metadata.name,
-        namespace=vm_for_vm_disk_allocation_size_test.namespace,
-    ).instance.spec.resources.requests.storage
-
-
-@pytest.fixture(scope="class")
-def expected_cpu_affinity_metric_value(vm_with_cpu_spec):
-    """Calculate expected kubevirt_vmi_node_cpu_affinity metric value."""
-    # Calculate VM CPU count
-    vm_cpu = vm_with_cpu_spec.vmi.instance.spec.domain.cpu
-    cpu_count_from_vm = (vm_cpu.threads or 1) * (vm_cpu.cores or 1) * (vm_cpu.sockets or 1)
-    # Get node CPU capacity
-    cpu_count_from_vm_node = int(vm_with_cpu_spec.privileged_vmi.node.instance.status.capacity.cpu)
-
-    # return multiplication for multi-CPU VMs
-    return str(cpu_count_from_vm_node * cpu_count_from_vm)

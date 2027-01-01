@@ -16,9 +16,7 @@ from tests.virt.node.migration_and_maintenance.utils import (
     wait_for_virt_handler_pods_network_updated,
 )
 from tests.virt.utils import migrate_and_verify_multi_vms
-from utilities.constants import VIRT_HANDLER
 from utilities.hco import wait_for_hco_conditions
-from utilities.infra import get_daemonset_by_name
 from utilities.virt import (
     VirtualMachineForTestsFromTemplate,
     migrate_vm_and_verify,
@@ -28,19 +26,10 @@ from utilities.virt import (
     wait_for_updated_kv_value,
 )
 
-pytestmark = [pytest.mark.destructive, pytest.mark.special_infra]
+pytestmark = pytest.mark.destructive
 
 LOGGER = logging.getLogger(__name__)
 TESTS_CLASS_NAME = "TestDedicatedLiveMigrationNetwork"
-
-
-@pytest.fixture(scope="module")
-def virt_handler_daemonset_scope_module(hco_namespace, admin_client):
-    return get_daemonset_by_name(
-        admin_client=admin_client,
-        daemonset_name=VIRT_HANDLER,
-        namespace_name=hco_namespace.name,
-    )
 
 
 @pytest.fixture(scope="module")
@@ -170,9 +159,9 @@ def vms_deployed_on_same_node(migration_vm_1, migration_vm_2):
     vm_source_node_1 = migration_vm_1.vmi.node
     vm_source_node_2 = migration_vm_2.vmi.node
     # To check concurrent VM migration via dedicated network, VMs should be on same node
-    assert vm_source_node_1.name == vm_source_node_2.name, (
-        f"VMs should be on same node! VM1 node: {vm_source_node_1.name}, VM2 node: {vm_source_node_2.name}"
-    )
+    assert (
+        vm_source_node_1.name == vm_source_node_2.name
+    ), f"VMs should be on same node! VM1 node: {vm_source_node_1.name}, VM2 node: {vm_source_node_2.name}"
     return vm_source_node_1
 
 
@@ -190,6 +179,7 @@ def vms_deployed_on_same_node(migration_vm_1, migration_vm_2):
     ],
     indirect=True,
 )
+@pytest.mark.usefixtures("skip_when_one_node", "skip_if_no_multinic_nodes")
 class TestDedicatedLiveMigrationNetwork:
     @pytest.mark.dependency(name=f"{TESTS_CLASS_NAME}::migrate_vm")
     @pytest.mark.polarion("CNV-7877")

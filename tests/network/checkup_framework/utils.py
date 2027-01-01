@@ -108,7 +108,7 @@ def create_latency_configmap(
     namespace_name,
     configmap_name,
     timeout="5m",
-    max_desired_latency_milliseconds="",
+    max_desired_latency_milliseconds=MAX_DESIRED_LATENCY_MILLISECONDS,
     network_attachment_definition_namespace=None,
     source_node=None,
     target_node=None,
@@ -138,9 +138,9 @@ def create_latency_configmap(
 
 def compose_configmap_data(
     network_attachment_definition_name,
+    max_desired_latency_milliseconds,
     sample_duration_seconds,
     timeout,
-    max_desired_latency_milliseconds="",
     network_attachment_definition_namespace=None,
     source_node=None,
     target_node=None,
@@ -155,10 +155,10 @@ def compose_configmap_data(
 
     Args:
         network_attachment_definition_name (str): NAD name.
+        max_desired_latency_milliseconds (str): Maximum desired latency between VMs. If the latency is higher than
+            this - the checkup fails. This value should be given in milliseconds.
         sample_duration_seconds (str): Latency check duration, in seconds.
         timeout (str): Timeout to wait for the checkup to finish, in minutes.
-        max_desired_latency_milliseconds (str, default=""): Maximum desired latency between VMs. If the latency is
-             higher than this - the checkup fails. This value should be given in milliseconds.
         network_attachment_definition_namespace (str): Namespace name where the NAD was created.
         source_node (str, default=None): Node hostname. Check latency from this node to the target_node.
         target_node (str, default=None): Node hostname. Check latency from source_node to this node.
@@ -173,10 +173,9 @@ def compose_configmap_data(
     """
     data_dict = {
         "spec.timeout": timeout,
+        "spec.param.maxDesiredLatencyMilliseconds": max_desired_latency_milliseconds,
         "spec.param.sampleDurationSeconds": sample_duration_seconds,
     }
-    if max_desired_latency_milliseconds:
-        data_dict["spec.param.maxDesiredLatencyMilliseconds"] = max_desired_latency_milliseconds
     if network_attachment_definition_namespace:
         data_dict["spec.param.networkAttachmentDefinitionNamespace"] = network_attachment_definition_namespace
     if network_attachment_definition_name:
@@ -201,29 +200,29 @@ def compose_configmap_data(
 
 def assert_successful_latency_checkup(configmap):
     configmap_data = configmap.instance.to_dict()["data"]
-    assert configmap_data["status.succeeded"] == "true", (
-        f"Checkup failed. Reported reason - {configmap_data['status.failureReason']}"
-    )
+    assert (
+        configmap_data["status.succeeded"] == "true"
+    ), f"Checkup failed. Reported reason - {configmap_data['status.failureReason']}"
     # Make sure the result parameter are valid:
-    assert int(configmap_data["status.result.avgLatencyNanoSec"]) > 0, (
-        f"avgLatencyNanoSec is not valid: {configmap_data['status.result.avgLatencyNanoSec']}"
-    )
+    assert (
+        int(configmap_data["status.result.avgLatencyNanoSec"]) > 0
+    ), f"avgLatencyNanoSec is not valid: {configmap_data['status.result.avgLatencyNanoSec']}"
     assert int(configmap_data["status.result.maxLatencyNanoSec"]) > 0, (
-        f"maxLatencyNanoSec is not valid: {configmap_data['status.result.maxLatencyNanoSec']}"
+        f"maxLatencyNanoSec is not valid:" f" {configmap_data['status.result.maxLatencyNanoSec']}"
     )
-    assert int(configmap_data["status.result.maxLatencyNanoSec"]) / 1000000 < int(MAX_DESIRED_LATENCY_MILLISECONDS), (
-        f"maxLatencyNanoSec is not valid: {configmap_data['status.result.maxLatencyNanoSec']}"
-    )
-    assert int(configmap_data["status.result.minLatencyNanoSec"]) > 0, (
-        f"minLatencyNanoSec is not valid: {configmap_data['status.result.minLatencyNanoSec']}"
-    )
+    assert int(configmap_data["status.result.maxLatencyNanoSec"]) / 1000000 < int(
+        MAX_DESIRED_LATENCY_MILLISECONDS
+    ), f"maxLatencyNanoSec is not valid: {configmap_data['status.result.maxLatencyNanoSec']}"
+    assert (
+        int(configmap_data["status.result.minLatencyNanoSec"]) > 0
+    ), f"minLatencyNanoSec is not valid: {configmap_data['status.result.minLatencyNanoSec']}"
 
 
 def assert_successful_dpdk_checkup(configmap):
     configmap_data = configmap.instance.to_dict()["data"]
-    assert configmap_data["status.succeeded"] == "true", (
-        f"Checkup failed. Reported reason - {configmap_data['status.failureReason']}"
-    )
+    assert (
+        configmap_data["status.succeeded"] == "true"
+    ), f"Checkup failed. Reported reason - {configmap_data['status.failureReason']}"
 
 
 def wait_for_job_finish(client, job, checkup_ns, timeout=TIMEOUT_5MIN):
@@ -256,16 +255,13 @@ def wait_for_job_failure(job):
         job_status = TimeoutSampler(
             wait_timeout=timeout,
             sleep=1,
-            func=lambda: filter(
-                lambda cond: cond["status"] == job.Condition.Status.TRUE, job.instance.status.conditions
-            ),
+            func=lambda: job.instance.status.conditions[0],
         )
         for sample in job_status:
-            for condition in sample:
-                if condition["type"] == job.Status.FAILED:
-                    return
-                if condition["type"] == job.Status.SUCCEEDED:
-                    raise ResourceValueError(f"Job {job.name} has succeeded and should have failed.")
+            if sample["type"] == job.Status.FAILED and sample["status"] == job.Condition.Status.TRUE:
+                return
+            if sample["type"] == job.Status.SUCCEEDED and sample["status"] == job.Condition.Status.TRUE:
+                raise ResourceValueError(f"Job {job.name} has succeeded and should have failed.")
     except TimeoutExpiredError:
         for status in job_status:
             LOGGER.error(f"Job {job.name} current status is {status} and not {job.Status.FAILED} as expected.")
@@ -283,9 +279,9 @@ def get_pod_last_log_line(unprivileged_client, job, checkup_ns):
 
 def verify_failure_reason_in_log(unprivileged_client, job, checkup_ns, failure_message_regex):
     pod_last_log_line = get_pod_last_log_line(unprivileged_client=unprivileged_client, job=job, checkup_ns=checkup_ns)
-    assert re.compile(failure_message_regex).search(pod_last_log_line), (
-        f"Error message expected: {failure_message_regex}. Error message received: {pod_last_log_line}."
-    )
+    assert re.compile(failure_message_regex).search(
+        pod_last_log_line
+    ), f"Error message expected: {failure_message_regex}. Error message received: {pod_last_log_line}."
 
 
 def assert_source_and_target_nodes(configmap, expected_nodes_identical):
@@ -294,20 +290,13 @@ def assert_source_and_target_nodes(configmap, expected_nodes_identical):
     target_node = configmap_instance_data["status.result.targetNode"]
     if expected_nodes_identical:
         assert source_node == target_node, (
-            f"Target and source nodes are not identical: Source node: {source_node}, Target node: {target_node}"
+            "Target and source nodes are not identical: " f"Source node: {source_node}, Target node: {target_node}"
         )
     else:
         assert source_node != target_node, (
             "Target and source nodes should be different, but are identical: "
             f"Source node: {source_node}, Target node: {target_node}"
         )
-
-
-def assert_failure_reason_in_configmap(configmap, expected_failure_message):
-    failure_message = configmap.instance.data["status.failureReason"]
-    assert re.findall(expected_failure_message, failure_message), (
-        f"Failure massage is {failure_message} and not as expected: {expected_failure_message}"
-    )
 
 
 @contextlib.contextmanager
@@ -368,3 +357,18 @@ def get_job(client, name, namespace_name):
     if job.exists:
         return job
     raise ResourceNotFoundError(f"No jobs were found in namespace {namespace_name}")
+
+
+def assert_failed_latency_checkup(configmap: ConfigMap):
+    """
+    Asserts that the latency checkup failed as expected.
+
+    Args:
+        configmap: The configmap instance to check.
+
+    Raises:
+        AssertionError: If the latency checkup did not fail.
+    """
+    configmap_data = configmap.instance.data
+    assert configmap_data["status.succeeded"] == "false", "Expected the latency checkup to fail, but it succeeded."
+    LOGGER.info(f"Latency checkup failed as expected. Reason: {configmap_data['status.failureReason']}")
