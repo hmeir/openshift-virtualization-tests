@@ -7,14 +7,12 @@ from pytest_testconfig import py_config
 
 from utilities.constants import TIMEOUT_5MIN, TIMEOUT_5SEC, NamespacesNames
 
-pytestmark = [
-    pytest.mark.chaos,
-    pytest.mark.usefixtures(
-        "skip_if_no_storage_class_for_snapshot",
-        "chaos_namespace",
-        "cluster_monitoring_process",
-    ),
-]
+
+pytestmark = pytest.mark.usefixtures(
+    "skip_if_no_storage_class_for_snapshot",
+    "chaos_namespace",
+    "cluster_monitoring_process",
+)
 
 
 @pytest.mark.parametrize(
@@ -88,6 +86,7 @@ pytestmark = [
     ],
     indirect=True,
 )
+@pytest.mark.chaos
 def test_pod_delete_snapshot(
     chaos_vm_rhel9_for_snapshot,
     pod_deleting_process,

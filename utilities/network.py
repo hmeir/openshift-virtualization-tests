@@ -11,7 +11,6 @@ from ocp_resources.network import Network
 from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.network_attachment_definition import (
     LinuxBridgeNetworkAttachmentDefinition,
-    OVNOverlayNetworkAttachmentDefinition,
     OvsBridgeNetworkAttachmentDefinition,
 )
 from ocp_resources.node import Node
@@ -24,14 +23,12 @@ from ocp_resources.pod import Pod
 from ocp_resources.sriov_network import SriovNetwork
 from ocp_resources.sriov_network_node_policy import SriovNetworkNodePolicy
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
-from pyhelper_utils.shell import run_ssh_commands
 from pytest_testconfig import config as py_config
 
 import utilities.infra
 import utilities.virt
 from utilities.constants import (
     ACTIVE_BACKUP,
-    FLAT_OVERLAY_STR,
     IPV4_STR,
     IPV6_STR,
     LINUX_BRIDGE,
@@ -40,12 +37,11 @@ from utilities.constants import (
     SRIOV,
     TIMEOUT_1MIN,
     TIMEOUT_2MIN,
-    TIMEOUT_5SEC,
     TIMEOUT_8MIN,
-    TIMEOUT_30SEC,
     WORKERS_TYPE,
 )
 from utilities.hco import ResourceEditorValidateHCOReconcile
+
 
 LOGGER = logging.getLogger(__name__)
 IFACE_UP_STATE = NodeNetworkConfigurationPolicy.Interface.State.UP
@@ -53,7 +49,6 @@ IFACE_ABSENT_STATE = NodeNetworkConfigurationPolicy.Interface.State.ABSENT
 OVS_DS_NAME = "ovs-cni-amd64"
 DEPLOY_OVS = "deployOVS"
 BOND = "bond"
-INPROGRESS = "InProgress"
 
 
 class SriovIfaceNotFound(Exception):
@@ -480,7 +475,6 @@ NAD_TYPE = {
     LINUX_BRIDGE: LinuxBridgeNetworkAttachmentDefinition,
     OVS_BRIDGE: OvsBridgeNetworkAttachmentDefinition,
     SRIOV: SriovNetwork,
-    FLAT_OVERLAY_STR: OVNOverlayNetworkAttachmentDefinition,
 }
 
 
@@ -551,12 +545,12 @@ def network_nad(
     macspoofchk=None,
     sriov_resource_name=None,
     sriov_network_namespace=None,
-    network_name=None,
     add_resource_name=True,
     teardown=True,
 ):
     kwargs = {
         "name": nad_name,
+        "vlan": vlan,
         "namespace": namespace.name,
         "teardown": teardown,
     }
@@ -567,22 +561,16 @@ def network_nad(
         kwargs["mtu"] = mtu
         kwargs["macspoofchk"] = macspoofchk
         kwargs["add_resource_name"] = add_resource_name
-        kwargs["vlan"] = vlan
 
     if nad_type == SRIOV:
         kwargs["network_namespace"] = sriov_network_namespace
         kwargs["resource_name"] = sriov_resource_name
         kwargs["ipam"] = ipam
         kwargs["macspoofchk"] = macspoofchk
-        kwargs["vlan"] = vlan
 
     if nad_type == OVS_BRIDGE:
         kwargs["bridge_name"] = interface_name
         kwargs["mtu"] = mtu
-        kwargs["vlan"] = vlan
-
-    if nad_type == FLAT_OVERLAY_STR:
-        kwargs["network_name"] = network_name
 
     with utilities.infra.cluster_resource(NAD_TYPE[nad_type])(**kwargs) as nad:
         yield nad
@@ -772,18 +760,12 @@ def ping(
         return float(match.group(1))
 
 
-def assert_ping_successful(
-    src_vm,
-    dst_ip,
-    packet_size=None,
-    count=None,
-    interface=None,
-):
+def assert_ping_successful(src_vm, dst_ip, packet_size=None, count=None):
     if packet_size and packet_size > 1500:
-        # ICMP packet reductions:
         icmp_header = 8
         ip_header = 20
         packet_size = packet_size - ip_header - icmp_header
+
     assert (
         ping(
             src_vm=src_vm,
@@ -1079,23 +1061,9 @@ def get_cluster_cni_type(admin_client):
 
 
 def wait_for_ready_sriov_nodes(snns):
-    for status in (INPROGRESS, SriovNetworkNodePolicy.Status.SUCCEEDED):
-        for sriov_node_network_state in snns:
-            LOGGER.info(f"Checking state: {sriov_node_network_state.name}")
-            try:
-                sriov_node_network_state.wait_for_status_sync(wanted_status=status)
-            except TimeoutExpiredError:
-                if (
-                    status == INPROGRESS
-                    and sriov_node_network_state.instance.status.syncStatus
-                    == SriovNetworkNodePolicy.Status.SUCCEEDED
-                ):
-                    continue
-                else:
-                    LOGGER.error(
-                        f"Current status: {sriov_node_network_state.instance.status.syncStatus} expected: {status}"
-                    )
-                    raise
+    for status in ("InProgress", "Succeeded"):
+        for state in snns:
+            state.wait_for_status_sync(wanted_status=status)
 
 
 def create_sriov_node_policy(
@@ -1119,24 +1087,3 @@ def create_sriov_node_policy(
         wait_for_ready_sriov_nodes(snns=sriov_nodes_states)
         yield policy
     wait_for_ready_sriov_nodes(snns=sriov_nodes_states)
-
-
-def verify_dhcpd_activated(vm):
-    active = "active"
-    dhcpd = "dhcpd"
-    sample = None
-    sampler = TimeoutSampler(
-        wait_timeout=TIMEOUT_30SEC,
-        sleep=TIMEOUT_5SEC,
-        func=run_ssh_commands,
-        host=vm.ssh_exec,
-        commands=[shlex.split(f"sudo systemctl is-{active} {dhcpd}")],
-    )
-    try:
-        for sample in sampler:
-            if sample[0].strip() == active:
-                return True
-
-    except TimeoutExpiredError:
-        LOGGER.error(f"{dhcpd} status is not '{active}' but rather '{sample}'")
-        raise

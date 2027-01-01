@@ -10,6 +10,7 @@ from tests.storage.utils import create_cirros_dv
 from utilities.constants import TIMEOUT_1MIN, UNPRIVILEGED_PASSWORD, UNPRIVILEGED_USER
 from utilities.infra import login_to_account
 
+
 pytestmark = pytest.mark.post_upgrade
 
 

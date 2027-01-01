@@ -4,18 +4,11 @@ import shlex
 import bitmath
 from ocp_resources.resource import ResourceEditor
 from ocp_resources.secret import Secret
-from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from pyhelper_utils.shell import run_ssh_commands
 
 from tests.compute.contants import DISK_SERIAL, REGEDIT_PROC_NAME, RHSM_SECRET_NAME
 from tests.compute.virt.constants import VIRT_PROCESS_MEMORY_LIMITS
-from utilities.constants import (
-    RHSM_PASSWD,
-    RHSM_USER,
-    TCP_TIMEOUT_30SEC,
-    TIMEOUT_1MIN,
-    TIMEOUT_15SEC,
-)
+from utilities.constants import RHSM_PASSWD, RHSM_USER, TCP_TIMEOUT_30SEC
 from utilities.infra import base64_encode_str, cluster_resource
 from utilities.virt import (
     fetch_pid_from_linux_vm,
@@ -23,9 +16,9 @@ from utilities.virt import (
     prepare_cloud_init_user_data,
     restart_vm_wait_for_running_vm,
     start_and_fetch_processid_on_linux_vm,
-    wait_for_running_vm,
     wait_for_ssh_connectivity,
 )
+
 
 LOGGER = logging.getLogger(__name__)
 OS_PROC_NAME = {"linux": "ping", "windows": REGEDIT_PROC_NAME}
@@ -81,8 +74,7 @@ def pause_optional_migrate_unpause_and_check_connectivity(vm, migrate=False):
             vm=vm, wait_for_interfaces=False, check_ssh_connectivity=False
         )
     vm.vmi.unpause(wait=True)
-    LOGGER.info("Verify VM is running and ready after unpause")
-    wait_for_running_vm(vm=vm)
+    wait_for_ssh_connectivity(vm=vm)
 
 
 def validate_pause_optional_migrate_unpause_linux_vm(
@@ -124,10 +116,24 @@ def verify_pods_priority_class_value(pods, expected_value):
         for pod in pods
         if pod.instance.spec["priorityClassName"] != expected_value
     ]
-    assert not failed_pods_list, (
-        f"priorityClassName not set correctly in pods: {failed_pods_list}, "
-        f"should be {expected_value}"
-    )
+    assert (
+        not failed_pods_list
+    ), f"priorityClassName not set correctly in pods: {failed_pods_list}, should be {expected_value}"
+
+
+def verify_no_listed_alerts_on_cluster(prometheus, alerts_list):
+    """
+    It gets a list of alerts and verifies that none of them are firing on a cluster.
+    """
+    fired_alerts = {}
+    for alert in alerts_list:
+        alerts_by_name = prometheus.get_all_alerts_by_alert_name(alert_name=alert)
+        if alerts_by_name and alerts_by_name[0]["state"] == "firing":
+            fired_alerts[alert] = alerts_by_name
+
+    assert (
+        not fired_alerts
+    ), f"Alerts should not be fired on healthy cluster.\n {fired_alerts}"
 
 
 def generate_rhsm_cloud_init_data():
@@ -258,21 +264,3 @@ def get_virt_launcher_processes_memory_overuse(pod):
                 "memory limit": VIRT_PROCESS_MEMORY_LIMITS[process],
             }
     return memory_overuse
-
-
-def verify_wsl2_guest_works(vm):
-    echo_string = "TEST"
-    samples = TimeoutSampler(
-        wait_timeout=TIMEOUT_1MIN,
-        sleep=TIMEOUT_15SEC,
-        func=run_ssh_commands,
-        host=vm.ssh_exec,
-        commands=shlex.split(f"wsl echo {echo_string}"),
-    )
-    try:
-        for sample in samples:
-            if sample and echo_string in sample[0]:
-                return
-    except TimeoutExpiredError:
-        LOGGER.error(f"VM {vm.name} failed to start WSL2")
-        raise

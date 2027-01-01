@@ -4,19 +4,16 @@ from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 
 from utilities.constants import TIMEOUT_2MIN
 
+
 LOGGER = logging.getLogger(__name__)
 
 
-def assert_missing_golden_image_pvc(vm):
+def assert_missing_golden_image_pvc(vm, pvc_name):
     def _verify_missing_pvc_in_vm_conditions(_vm, _expected_message):
         conditions = _vm.instance.status.conditions
         if conditions:
             return any(
-                [
-                    _expected_message in condition["message"]
-                    for condition in conditions
-                    if condition["message"]
-                ]
+                [_expected_message in condition["message"] for condition in conditions]
             )
 
     expected_message = "VMI does not exist"

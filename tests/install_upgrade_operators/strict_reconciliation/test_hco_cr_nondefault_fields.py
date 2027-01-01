@@ -16,6 +16,7 @@ from tests.install_upgrade_operators.strict_reconciliation.constants import (
     OBSOLETE_CPUS_VALUE_HCO_CR,
     OBSOLETE_CPUS_VALUE_KUBEVIRT_CR,
     RESOURCE_REQUIREMENTS,
+    RESOURCE_REQUIREMENTS_KEY_HCO_CR,
     SCRATCH_SPACE_STORAGE_CLASS_KEY,
     SCRATCH_SPACE_STORAGE_CLASS_VALUE,
     STORAGE_IMPORT_KEY_HCO_CR,
@@ -24,11 +25,8 @@ from tests.install_upgrade_operators.strict_reconciliation.constants import (
 from tests.install_upgrade_operators.strict_reconciliation.utils import (
     compare_expected_with_cr,
 )
-from utilities.constants import (
-    CDI_KUBEVIRT_HYPERCONVERGED,
-    KUBEVIRT_HCO_NAME,
-    RESOURCE_REQUIREMENTS_KEY_HCO_CR,
-)
+from utilities.constants import CDI_KUBEVIRT_HYPERCONVERGED, KUBEVIRT_HCO_NAME
+
 
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 

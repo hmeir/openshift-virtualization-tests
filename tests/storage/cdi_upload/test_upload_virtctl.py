@@ -10,20 +10,14 @@ import pytest
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.route import Route
-from ocp_resources.storage_class import StorageClass
 from ocp_utilities.infra import cluster_resource
 from openshift.dynamic.exceptions import NotFoundError
 from pytest_testconfig import config as py_config
 
 import tests.storage.utils as storage_utils
-from tests.storage.utils import (
-    assert_use_populator,
-    create_vm_and_verify_image_permission,
-)
 from utilities.constants import CDI_UPLOADPROXY, OS_FLAVOR_CIRROS, TIMEOUT_1MIN, Images
 from utilities.storage import (
     ErrorMsg,
-    check_disk_count_in_vm,
     check_upload_virtctl_result,
     create_dummy_first_consumer_pod,
     create_dv,
@@ -34,23 +28,12 @@ from utilities.storage import (
 )
 from utilities.virt import VirtualMachineForTests, running_vm
 
+
 pytestmark = pytest.mark.post_upgrade
+
 
 LOGGER = logging.getLogger(__name__)
 LOCAL_PATH = f"/tmp/{Images.Cdi.QCOW2_IMG}"
-POPULATED_STR = "populated"
-NON_CSI_POPULATED_STR = "imported/cloned/updated"
-
-
-def get_population_method_by_provisioner(storage_class, cluster_csi_drivers_names):
-    return (
-        POPULATED_STR
-        if cluster_resource(StorageClass)(name=storage_class).instance.get(
-            "provisioner"
-        )
-        in cluster_csi_drivers_names
-        else NON_CSI_POPULATED_STR
-    )
 
 
 @pytest.fixture(scope="function")
@@ -192,7 +175,7 @@ def test_virtctl_image_upload_dv(
         dv = DataVolume(namespace=namespace.name, name=dv_name)
         dv.wait_for_dv_success(timeout=TIMEOUT_1MIN)
         with storage_utils.create_vm_from_dv(dv=dv, start=True) as vm:
-            check_disk_count_in_vm(vm=vm)
+            storage_utils.check_disk_count_in_vm(vm=vm)
 
 
 @pytest.mark.sno
@@ -212,21 +195,18 @@ def test_virtctl_image_upload_dv(
 )
 def test_virtctl_image_upload_with_exist_dv_image(
     data_volume_multi_storage_scope_function,
-    storage_class_name_scope_function,
     download_image,
     namespace,
-    cluster_csi_drivers_names,
 ):
     """
     Check that virtctl fails gracefully when attempting to upload an image to a data volume that already has disk.img
     """
-    dv_name = data_volume_multi_storage_scope_function.name
     with virtctl_upload_dv(
         namespace=namespace.name,
-        name=dv_name,
+        name=data_volume_multi_storage_scope_function.name,
         size="1Gi",
         image_path=LOCAL_PATH,
-        storage_class=storage_class_name_scope_function,
+        storage_class=data_volume_multi_storage_scope_function.storage_class,
         insecure=True,
         no_create=True,
     ) as res:
@@ -234,11 +214,8 @@ def test_virtctl_image_upload_with_exist_dv_image(
             result=res,
             expected_success=False,
             expected_output=ErrorMsg.ASSUMING_PVC_SUCCESSFULLY_POPULATED.format(
-                pvc_name=dv_name,
-                populated=get_population_method_by_provisioner(
-                    storage_class=storage_class_name_scope_function,
-                    cluster_csi_drivers_names=cluster_csi_drivers_names,
-                ),
+                pvc_namespace=namespace.name,
+                pvc_name=data_volume_multi_storage_scope_function.name,
             ),
         )
 
@@ -299,7 +276,7 @@ def test_virtctl_image_upload_with_exist_dv(
             check_upload_virtctl_result(result=res)
             if not sc_volume_binding_mode_is_wffc(sc=storage_class):
                 with storage_utils.create_vm_from_dv(dv=dv, start=True) as vm:
-                    check_disk_count_in_vm(vm=vm)
+                    storage_utils.check_disk_count_in_vm(vm=vm)
 
 
 @pytest.fixture()
@@ -357,26 +334,26 @@ def test_virtctl_image_upload_with_exist_pvc(
                 pvc=empty_pvc,
             ) as vm:
                 running_vm(vm=vm, wait_for_interfaces=False)
-                check_disk_count_in_vm(vm=vm)
+                storage_utils.check_disk_count_in_vm(vm=vm)
 
 
 @pytest.mark.polarion("CNV-3729")
 def test_virtctl_image_upload_with_exist_pvc_image(
     download_image,
     namespace,
-    storage_class_name_scope_module,
-    cluster_csi_drivers_names,
+    storage_class_matrix__module__,
 ):
     """
     Check that virtctl fails gracefully when attempting to upload an image to a PVC that already has disk.img
     """
-    pvc_name = f"cnv-3729-{storage_class_name_scope_module}"
+    storage_class = [*storage_class_matrix__module__][0]
+    pvc_name = f"cnv-3729-{storage_class}"
     with virtctl_upload_dv(
         namespace=namespace.name,
         name=pvc_name,
         size="1Gi",
         image_path=LOCAL_PATH,
-        storage_class=storage_class_name_scope_module,
+        storage_class=storage_class,
         insecure=True,
     ) as res:
         check_upload_virtctl_result(result=res)
@@ -385,7 +362,7 @@ def test_virtctl_image_upload_with_exist_pvc_image(
             name=pvc_name,
             size="1Gi",
             image_path=LOCAL_PATH,
-            storage_class=storage_class_name_scope_module,
+            storage_class=storage_class,
             insecure=True,
             no_create=True,
         ) as res_new:
@@ -393,11 +370,7 @@ def test_virtctl_image_upload_with_exist_pvc_image(
                 result=res_new,
                 expected_success=False,
                 expected_output=ErrorMsg.ASSUMING_PVC_SUCCESSFULLY_POPULATED.format(
-                    pvc_name=pvc_name,
-                    populated=get_population_method_by_provisioner(
-                        storage_class=storage_class_name_scope_module,
-                        cluster_csi_drivers_names=cluster_csi_drivers_names,
-                    ),
+                    pvc_namespace=namespace.name, pvc_name=pvc_name
                 ),
             )
 
@@ -474,11 +447,10 @@ def test_successful_vm_from_uploaded_dv_windows(
 @pytest.mark.polarion("CNV-4033")
 def test_disk_image_after_upload_virtctl(
     skip_block_volumemode_scope_module,
-    unprivileged_client,
-    namespace,
     download_image,
+    namespace,
     storage_class_matrix__module__,
-    cluster_csi_drivers_names,
+    unprivileged_client,
 ):
     storage_class = [*storage_class_matrix__module__][0]
     dv_name = f"cnv-4033-{storage_class}"
@@ -491,13 +463,8 @@ def test_disk_image_after_upload_virtctl(
         insecure=True,
     ) as res:
         check_upload_virtctl_result(result=res)
-        dv = cluster_resource(DataVolume)(namespace=namespace.name, name=dv_name)
-        create_vm_and_verify_image_permission(dv=dv)
-        assert_use_populator(
-            pvc=dv.pvc,
-            storage_class=storage_class,
-            cluster_csi_drivers_names=cluster_csi_drivers_names,
-        )
+        dv = DataVolume(namespace=namespace.name, name=dv_name)
+        storage_utils.create_vm_and_verify_image_permission(dv=dv)
 
 
 @pytest.mark.parametrize(

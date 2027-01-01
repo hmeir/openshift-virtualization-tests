@@ -1,5 +1,4 @@
 import pytest
-from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.resource import Resource
 
 from tests.install_upgrade_operators.json_patch.constants import (
@@ -18,6 +17,7 @@ from utilities.hco import (
     wait_for_hco_conditions,
 )
 
+
 PATH = "selfSignConfiguration"
 COMPONENT = "cnao"
 
@@ -35,7 +35,6 @@ def json_patched_cnao(
         op="replace",
         value=None,
         component=COMPONENT,
-        resource_list=[NetworkAddonsConfig],
     ):
         yield
     assert not is_hco_tainted(

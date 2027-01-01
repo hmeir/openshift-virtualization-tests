@@ -4,6 +4,7 @@ import pytest
 
 from utilities.constants import SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME
 
+
 pytestmark = pytest.mark.gating
 
 
@@ -43,9 +44,8 @@ def test_default_hco_cr_image_streams(
 def test_no_data_import_template_in_hco_spec(
     hyperconverged_spec_scope_session,
 ):
-    assert (
-        SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME
-        not in json.dumps(hyperconverged_spec_scope_session)
+    assert SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME not in json.dumps(
+        hyperconverged_spec_scope_session
     ), f"{SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME} found in {hyperconverged_spec_scope_session}"
 
 

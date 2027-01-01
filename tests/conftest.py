@@ -3,7 +3,6 @@
 """
 Pytest conftest file for CNV tests
 """
-
 import copy
 import ipaddress
 import logging
@@ -19,6 +18,7 @@ from signal import SIGINT, SIGTERM, getsignal, signal
 from subprocess import check_output
 
 import bcrypt
+import packaging.version
 import paramiko
 import pytest
 import yaml
@@ -31,11 +31,9 @@ from ocp_resources.configmap import ConfigMap
 from ocp_resources.custom_resource_definition import CustomResourceDefinition
 from ocp_resources.daemonset import DaemonSet
 from ocp_resources.datavolume import DataVolume
-from ocp_resources.deployment import Deployment
 from ocp_resources.hostpath_provisioner import HostPathProvisioner
 from ocp_resources.infrastructure import Infrastructure
 from ocp_resources.installplan import InstallPlan
-from ocp_resources.migration_policy import MigrationPolicy
 from ocp_resources.mutating_webhook_config import MutatingWebhookConfiguration
 from ocp_resources.namespace import Namespace
 from ocp_resources.network import Network
@@ -51,10 +49,9 @@ from ocp_resources.secret import Secret
 from ocp_resources.service_account import ServiceAccount
 from ocp_resources.sriov_network_node_state import SriovNetworkNodeState
 from ocp_resources.storage_class import StorageClass
-from ocp_resources.utils import TimeoutSampler
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_utilities.monitoring import Prometheus
 from openshift.dynamic.exceptions import NotFoundError, ResourceNotFoundError
-from packaging.version import parse
 from pyhelper_utils.shell import run_command
 from pytest_testconfig import config as py_config
 
@@ -62,6 +59,7 @@ import utilities.hco
 from tests.utils import (
     VirtualMachineInstanceTypeForTest,
     VirtualMachinePreferenceForTest,
+    get_common_cpu_model,
 )
 from utilities.constants import (
     AMD,
@@ -71,7 +69,6 @@ from utilities.constants import (
     CNV_TEST_SERVICE_ACCOUNT,
     CNV_VM_SSH_KEY_PATH,
     DEFAULT_HCO_CONDITIONS,
-    ES_NONE,
     HCO_SUBSCRIPTION,
     HOSTPATH_CSI_BASIC,
     HOTFIX_STR,
@@ -80,21 +77,20 @@ from utilities.constants import (
     KMP_ENABLED_LABEL,
     KMP_VM_ASSIGNMENT_LABEL,
     KUBECONFIG,
-    KUBEMACPOOL_MAC_CONTROLLER_MANAGER,
     KUBEMACPOOL_MAC_RANGE_CONFIG,
     LINUX_BRIDGE,
     MASTER_NODE_LABEL_KEY,
-    MIGRATION_POLICY_VM_LABEL,
     NODE_TYPE_WORKER_LABEL,
     OC_ADM_LOGS_COMMAND,
     OVS_BRIDGE,
     POD_SECURITY_NAMESPACE_LABELS,
-    SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME,
     TIMEOUT_4MIN,
+    TIMEOUT_5MIN,
     TIMEOUT_6MIN,
     UNPRIVILEGED_PASSWORD,
     UNPRIVILEGED_USER,
     UTILITY,
+    VIRT_OPERATOR,
     VIRTCTL_CLI_DOWNLOADS,
     WORKER_NODE_LABEL_KEY,
     WORKERS_TYPE,
@@ -103,7 +99,10 @@ from utilities.constants import (
     StorageClassNames,
     UpgradeStreams,
 )
-from utilities.exceptions import MissingEnvironmentVariableError
+from utilities.exceptions import (
+    CommonNodesCpusNotFoundError,
+    MissingEnvironmentVariableError,
+)
 from utilities.infra import (
     ClusterHosts,
     ExecCommandOnPod,
@@ -113,19 +112,13 @@ from utilities.infra import (
     cluster_sanity,
     create_ns,
     download_file_from_cluster,
-    exit_pytest_execution,
-    find_common_cpu_model_for_live_migration,
     generate_namespace_name,
     generate_openshift_pull_secret_file,
     get_clusterversion,
-    get_common_cpu_from_nodes,
-    get_daemonset_by_name,
     get_daemonset_yaml_file_with_image_hash,
     get_deployment_by_name,
-    get_host_model_cpu,
     get_http_image_url,
     get_hyperconverged_resource,
-    get_nodes_cpu_model,
     get_nodes_with_label,
     get_pods,
     get_schedulable_nodes_ips,
@@ -135,6 +128,7 @@ from utilities.infra import (
     login_to_account,
     name_prefix,
     run_virtctl_command,
+    scale_deployment_replicas,
     wait_for_pods_deletion,
 )
 from utilities.network import (
@@ -151,21 +145,16 @@ from utilities.network import (
     wait_for_ovs_status,
 )
 from utilities.operator import (
-    cluster_with_icsp,
     disable_default_sources_in_operatorhub,
-    get_hco_csv_name_by_version,
     get_machine_config_pool_by_name,
 )
 from utilities.ssp import get_data_import_crons, get_ssp_resource
 from utilities.storage import (
     create_or_update_data_source,
     data_volume,
-    default_storage_class,
     get_images_server_url,
     is_snapshot_supported_by_sc,
-    re_import_boot_sources,
     sc_is_hpp_with_immediate_volume_binding,
-    update_default_sc,
 )
 from utilities.virt import (
     VirtualMachineForTests,
@@ -181,6 +170,7 @@ from utilities.virt import (
     wait_for_windows_vm,
 )
 
+
 LOGGER = logging.getLogger(__name__)
 HTTP_SECRET_NAME = "htpass-secret-for-cnv-tests"
 HTPASSWD_PROVIDER_DICT = {
@@ -194,10 +184,24 @@ ACCESS_TOKEN = {
     "accessTokenInactivityTimeout": None,
 }
 CNV_NOT_INSTALLED = "CNV not yet installed."
-EUS_ERROR_CODE = 98
+
 NIGHTLY_ART_IMAGE = (
     "quay.io/openshift-release-dev/ocp-release-nightly:iib-int-index-art-operators"
 )
+
+# Opteron - Windows image can't boot
+# Penryn - does not support WSL2
+EXCLUDED_CPU_MODELS = ["Opteron", "Penryn"]
+
+# Latest windows can't boot with old cpu models
+EXCLUDED_OLD_CPU_MODELS = [
+    *EXCLUDED_CPU_MODELS,
+    "Westmere",
+    "SandyBridge",
+    "Nehalem",
+    "IvyBridge",
+    "Skylake",
+]
 
 
 @pytest.fixture(scope="session")
@@ -486,6 +490,11 @@ def utility_daemonset(
 
 
 @pytest.fixture(scope="session")
+def pull_secret_directory(tmpdir_factory):
+    yield tmpdir_factory.mktemp("pullsecret-folder")
+
+
+@pytest.fixture(scope="session")
 def generated_pulled_secret(
     is_downstream_distribution,
     is_production_source,
@@ -571,11 +580,6 @@ def nodes_active_nics(
         ].get("port"):
             for bridge_port in node_interface["bridge"]["port"]:
                 ports.add(bridge_port["name"])
-        elif node_interface["type"] == "bond" and node_interface[
-            "link-aggregation"
-        ].get("port"):
-            for bridge_port in node_interface["link-aggregation"]["port"]:
-                ports.add(bridge_port)
         return ports
 
     """
@@ -599,10 +603,9 @@ def nodes_active_nics(
                     bridge_port in node_physical_nics[node.name]
                     and bridge_port not in nodes_nics[node.name]["occupied"]
                 ):
-                    node_iface_type = node_iface["type"]
                     LOGGER.warning(
-                        f"{node.name}:{bridge_port} is a port of {iface_name} {node_iface_type} - adding it "
-                        f"to the node's occupied interfaces list."
+                        f"{node.name}:{bridge_port} is a port of {iface_name} bridge - adding it to the node's "
+                        "occupied interfaces list."
                     )
                     nodes_nics[node.name]["occupied"].append(bridge_port)
                     if bridge_port in nodes_nics[node.name]["available"]:
@@ -688,7 +691,7 @@ def namespace(request, admin_client, unprivileged_client):
 def skip_upstream(is_upstream_distribution):
     if is_upstream_distribution:
         pytest.skip(
-            reason="Running only on downstream,"
+            msg="Running only on downstream,"
             "Reason: HTTP/Registry servers are not available for upstream",
         )
 
@@ -927,7 +930,6 @@ def golden_image_data_volume_scope_function(
         request=request,
         namespace=golden_images_namespace,
         storage_class=request.param["storage_class"],
-        storage_class_matrix=request.param.get("storage_class_matrix"),
         schedulable_nodes=schedulable_nodes,
         check_dv_exists=True,
         admin_client=admin_client,
@@ -954,7 +956,7 @@ def vm_instance_from_template_multi_storage_scope_function(
     unprivileged_client,
     namespace,
     data_volume_multi_storage_scope_function,
-    cpu_for_migration,
+    nodes_common_cpu_model,
 ):
     """Calls vm_instance_from_template contextmanager
 
@@ -966,7 +968,7 @@ def vm_instance_from_template_multi_storage_scope_function(
         unprivileged_client=unprivileged_client,
         namespace=namespace,
         existing_data_volume=data_volume_multi_storage_scope_function,
-        vm_cpu_model=cpu_for_migration
+        vm_cpu_model=nodes_common_cpu_model
         if request.param.get("set_vm_common_cpu")
         else None,
     ) as vm:
@@ -979,7 +981,7 @@ def golden_image_vm_instance_from_template_multi_storage_scope_function(
     unprivileged_client,
     namespace,
     golden_image_data_source_multi_storage_scope_function,
-    cpu_for_migration,
+    nodes_common_cpu_model,
 ):
     """Calls vm_instance_from_template contextmanager
 
@@ -991,7 +993,7 @@ def golden_image_vm_instance_from_template_multi_storage_scope_function(
         unprivileged_client=unprivileged_client,
         namespace=namespace,
         data_source=golden_image_data_source_multi_storage_scope_function,
-        vm_cpu_model=cpu_for_migration
+        vm_cpu_model=nodes_common_cpu_model
         if request.param.get("set_vm_common_cpu")
         else None,
     ) as vm:
@@ -1004,7 +1006,7 @@ def golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope
     unprivileged_client,
     namespace,
     golden_image_data_source_multi_storage_scope_class,
-    cpu_for_migration,
+    nodes_common_cpu_model,
 ):
     """Calls vm_instance_from_template contextmanager
 
@@ -1018,7 +1020,7 @@ def golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope
         unprivileged_client=unprivileged_client,
         namespace=namespace,
         data_source=golden_image_data_source_multi_storage_scope_class,
-        vm_cpu_model=cpu_for_migration
+        vm_cpu_model=nodes_common_cpu_model
         if request.param.get("set_vm_common_cpu")
         else None,
     ) as vm:
@@ -1031,7 +1033,7 @@ def golden_image_vm_instance_from_template_multi_storage_scope_class(
     unprivileged_client,
     namespace,
     golden_image_data_source_multi_storage_scope_class,
-    cpu_for_migration,
+    nodes_common_cpu_model,
 ):
     """Calls vm_instance_from_template contextmanager
 
@@ -1043,7 +1045,7 @@ def golden_image_vm_instance_from_template_multi_storage_scope_class(
         unprivileged_client=unprivileged_client,
         namespace=namespace,
         data_source=golden_image_data_source_multi_storage_scope_class,
-        vm_cpu_model=cpu_for_migration
+        vm_cpu_model=nodes_common_cpu_model
         if request.param.get("set_vm_common_cpu")
         else None,
     ) as vm:
@@ -1170,10 +1172,21 @@ def sriov_workers(schedulable_nodes):
 
 
 @pytest.fixture(scope="session")
-def vlan_base_iface(skip_if_no_multinic_nodes, worker_node1, nodes_available_nics):
+def vlan_base_iface(worker_node1, nodes_available_nics):
     # Select the last NIC from the list as a way to ensure that the selected NIC
     # is not already used (e.g. as a bond's port).
     return nodes_available_nics[worker_node1.name][-1]
+
+
+@pytest.fixture(scope="session")
+def sriov_iface_with_vlan(sriov_ifaces, vlan_base_iface):
+    for interface in sriov_ifaces:
+        if interface["name"] == vlan_base_iface:
+            return interface
+    raise SriovIfaceNotFound(
+        f"No sriov interface with vlan found. vlan base iface is {vlan_base_iface}, "
+        f"sriov ifaces is {sriov_ifaces}"
+    )
 
 
 @pytest.fixture(scope="session")
@@ -1202,13 +1215,11 @@ def sriov_ifaces(sriov_nodes_states, workers_utility_pods):
 
 
 @pytest.fixture(scope="session")
-def sriov_node_policy(
-    sriov_unused_ifaces, sriov_nodes_states, workers_utility_pods, sriov_namespace
-):
+def sriov_node_policy(sriov_nodes_states, sriov_ifaces, sriov_namespace):
     yield from create_sriov_node_policy(
         nncp_name="test-sriov-policy",
         namespace=sriov_namespace.name,
-        sriov_iface=sriov_unused_ifaces[0],
+        sriov_iface=sriov_ifaces[0],
         sriov_nodes_states=sriov_nodes_states,
         sriov_resource_name="sriov_net",
     )
@@ -1229,7 +1240,7 @@ def _skip_access_mode_rwo(storage_class_matrix):
         == PersistentVolumeClaim.AccessMode.RWO
     ):
         pytest.skip(
-            reason="Skipping when access_mode is RWO; possible reason: cannot migrate VMI with non-shared PVCs"
+            msg="Skipping when access_mode is RWO; possible reason: cannot migrate VMI with non-shared PVCs"
         )
 
 
@@ -1244,71 +1255,37 @@ def skip_access_mode_rwo_scope_class(storage_class_matrix__class__):
 
 
 @pytest.fixture(scope="session")
-def nodes_cpu_vendor(schedulable_nodes):
-    if schedulable_nodes[0].labels.get(f"cpu-vendor.node.kubevirt.io/{AMD}"):
+def nodes_cpu_architecture(schedulable_nodes):
+    if schedulable_nodes[0].labels.get("cpu-vendor.node.kubevirt.io/AMD"):
         return AMD
-    elif schedulable_nodes[0].labels.get(f"cpu-vendor.node.kubevirt.io/{INTEL}"):
-        return INTEL
     else:
-        return None
+        return INTEL
 
 
 @pytest.fixture(scope="session")
-def cluster_node_cpus(schedulable_nodes):
-    # Get cpu model information from the nodes
-    return get_nodes_cpu_model(nodes=schedulable_nodes)
-
-
-@pytest.fixture(scope="session")
-def cluster_common_node_cpu(cluster_node_cpus):
-    return get_common_cpu_from_nodes(
-        cluster_cpus=set.intersection(*cluster_node_cpus.get("common").values())
-    )
-
-
-@pytest.fixture(scope="session")
-def cluster_common_modern_node_cpu(cluster_node_cpus):
-    return get_common_cpu_from_nodes(
-        cluster_cpus=set.intersection(*cluster_node_cpus.get("modern").values())
-    )
-
-
-@pytest.fixture(scope="session")
-def host_cpu_model(schedulable_nodes):
-    # get the host-model-cpu labels from the nodes
-    return get_host_model_cpu(nodes=schedulable_nodes)
-
-
-@pytest.fixture(scope="session")
-def cpu_for_migration(cluster_common_node_cpu, host_cpu_model):
+def nodes_common_cpu_model(schedulable_nodes):
     """
     Get a CPU model that is common for all nodes
     """
-    return find_common_cpu_model_for_live_migration(
-        cluster_cpu=cluster_common_node_cpu, host_cpu_model=host_cpu_model
+    common_cpus = get_common_cpu_model(
+        nodes=schedulable_nodes, excluded_cpu=EXCLUDED_CPU_MODELS
     )
+    if common_cpus:
+        return list(common_cpus)[0]
+    raise CommonNodesCpusNotFoundError(nodes=schedulable_nodes)
 
 
 @pytest.fixture(scope="session")
-def modern_cpu_for_migration(cluster_common_modern_node_cpu, host_cpu_model):
+def nodes_common_modern_cpu_models(schedulable_nodes):
     """
     Get a modern CPU model that is common for all nodes
     """
-    return find_common_cpu_model_for_live_migration(
-        cluster_cpu=cluster_common_modern_node_cpu, host_cpu_model=host_cpu_model
+    common_cpus = get_common_cpu_model(
+        nodes=schedulable_nodes, excluded_cpu=EXCLUDED_OLD_CPU_MODELS
     )
-
-
-@pytest.fixture(scope="module")
-def skip_if_no_common_cpu(cluster_common_node_cpu):
-    if not cluster_common_node_cpu:
-        pytest.skip("This is a heterogeneous cluster")
-
-
-@pytest.fixture(scope="module")
-def skip_if_no_common_modern_cpu(cluster_common_modern_node_cpu):
-    if not cluster_common_modern_node_cpu:
-        pytest.skip("This is a heterogeneous cluster")
+    if common_cpus:
+        return list(common_cpus)[0]
+    raise CommonNodesCpusNotFoundError(nodes=schedulable_nodes)
 
 
 @pytest.fixture(scope="session")
@@ -1368,17 +1345,6 @@ def hosts_common_available_ports(nodes_available_nics):
     nics_list.sort()
     LOGGER.info(f"Hosts common available NICs: {nics_list}")
     return nics_list
-
-
-@pytest.fixture(scope="session")
-def default_sc(admin_client):
-    """
-    Get default Storage Class defined
-    """
-    try:
-        yield default_storage_class(client=admin_client)
-    except ValueError:
-        yield
 
 
 @pytest.fixture()
@@ -1483,7 +1449,7 @@ def ocs_storage_class(cluster_storage_classes):
     Get the OCS storage class if configured
     """
     for sc in cluster_storage_classes:
-        if sc.name == StorageClassNames.CEPH_RBD_VIRTUALIZATION:
+        if sc.name == StorageClassNames.CEPH_RBD:
             return sc
 
 
@@ -1995,7 +1961,6 @@ def running_vm_upgrade_a(
         client=unprivileged_client,
         cloud_init_data=cloud_init(ip_address="10.200.100.1"),
         body=fedora_vm_body(name=name),
-        eviction_strategy=ES_NONE,
     ) as vm:
         running_vm(vm=vm, wait_for_cloud_init=True)
         yield vm
@@ -2017,7 +1982,6 @@ def running_vm_upgrade_b(
         client=unprivileged_client,
         cloud_init_data=cloud_init(ip_address="10.200.100.2"),
         body=fedora_vm_body(name=name),
-        eviction_strategy=ES_NONE,
     ) as vm:
         running_vm(vm=vm, wait_for_cloud_init=True)
         yield vm
@@ -2035,9 +1999,55 @@ def upgrade_br1test_nad(upgrade_namespace_scope_session, upgrade_bridge_on_all_n
 
 
 @pytest.fixture(scope="session")
-def cnv_upgrade_stream(
-    admin_client, pytestconfig, cnv_current_version, cnv_target_version
+def dvs_for_upgrade(
+    admin_client, worker_node1, rhel_latest_os_params, golden_images_namespace
 ):
+    golden_images_namespace_name = py_config["golden_images_namespace"]
+    dvs_list = []
+    artifactory_secret = utilities.infra.get_artifactory_secret(
+        namespace=golden_images_namespace_name
+    )
+    artifactory_config_map = utilities.infra.get_artifactory_config_map(
+        namespace=golden_images_namespace_name
+    )
+
+    for sc in py_config["storage_class_matrix"]:
+        storage_class = [*sc][0]
+        dv = DataVolume(
+            client=admin_client,
+            name=f"dv-for-product-upgrade-{storage_class}",
+            namespace=golden_images_namespace_name,
+            source="http",
+            storage_class=storage_class,
+            secret=artifactory_secret,
+            cert_configmap=artifactory_config_map.name,
+            volume_mode=sc[storage_class]["volume_mode"],
+            access_modes=sc[storage_class]["access_mode"],
+            url=rhel_latest_os_params["rhel_image_path"],
+            size=rhel_latest_os_params["rhel_dv_size"],
+            bind_immediate_annotation=True,
+            hostpath_node=worker_node1.name
+            if sc_is_hpp_with_immediate_volume_binding(sc=storage_class)
+            else None,
+            privileged_client=admin_client,
+        )
+        dv.create()
+        dvs_list.append(dv)
+    for dv in dvs_list:
+        dv.wait_for_dv_success()
+
+    yield dvs_list
+
+    for dv in dvs_list:
+        dv.clean_up()
+    utilities.infra.cleanup_artifactory_secret_and_config_map(
+        artifactory_secret=artifactory_secret,
+        artifactory_config_map=artifactory_config_map,
+    )
+
+
+@pytest.fixture(scope="session")
+def cnv_upgrade_stream(admin_client, pytestconfig, cnv_current_version):
     """
     Verify if the upgrade can be performed by comparing the current and target versions.
 
@@ -2045,11 +2055,12 @@ def cnv_upgrade_stream(
         admin_client: The admin client instance.
         pytestconfig: The pytest configuration object.
         cnv_current_version: The current CNV version.
-        cnv_target_version: The target CNV version.
     """
+    cnv_target_version = pytestconfig.option.cnv_version
 
     upgrade_stream = determine_upgrade_stream(
-        current_version=cnv_current_version, target_version=cnv_target_version
+        current_version=cnv_current_version,
+        target_version=cnv_target_version,
     )
 
     LOGGER.info(
@@ -2062,8 +2073,8 @@ def cnv_upgrade_stream(
 
 
 def determine_upgrade_stream(current_version, target_version):
-    current_cnv_version = parse(version=current_version.split("-")[0])
-    target_cnv_version = parse(version=target_version.split("-")[0])
+    current_cnv_version = packaging.version.parse(version=current_version.split("-")[0])
+    target_cnv_version = packaging.version.parse(version=target_version.split("-")[0])
 
     if current_cnv_version.major < target_cnv_version.major:
         return UpgradeStreams.X_STREAM
@@ -2122,22 +2133,13 @@ def rhel_latest_os_params():
 
 
 @pytest.fixture(scope="session")
-def hco_target_csv_name(cnv_target_version):
-    return (
-        get_hco_csv_name_by_version(cnv_target_version=cnv_target_version)
-        if cnv_target_version
-        else None
-    )
+def hco_target_version(cnv_target_version):
+    return f"kubevirt-hyperconverged-operator.v{cnv_target_version}"
 
 
 @pytest.fixture(scope="session")
 def cnv_target_version(pytestconfig):
     return pytestconfig.option.cnv_version
-
-
-@pytest.fixture(scope="session")
-def cnv_channel(pytestconfig):
-    return pytestconfig.option.cnv_channel
 
 
 @pytest.fixture()
@@ -2247,6 +2249,40 @@ def virt_pods_with_running_status(admin_client, hco_namespace):
     return get_all_virt_pods_with_running_status(
         dyn_client=admin_client, hco_namespace=hco_namespace
     )
+
+
+@pytest.fixture()
+def disabled_virt_operator(admin_client, hco_namespace, virt_pods_with_running_status):
+    virt_pods_count_before_disabling_virt_operator = len(
+        virt_pods_with_running_status.keys()
+    )
+
+    with scale_deployment_replicas(
+        deployment_name=VIRT_OPERATOR,
+        namespace=hco_namespace.name,
+        replica_count=0,
+    ):
+        yield
+
+    samples = TimeoutSampler(
+        wait_timeout=TIMEOUT_5MIN,
+        sleep=5,
+        func=get_all_virt_pods_with_running_status,
+        dyn_client=admin_client,
+        hco_namespace=hco_namespace,
+    )
+    sample = None
+    try:
+        for sample in samples:
+            if len(sample.keys()) == virt_pods_count_before_disabling_virt_operator:
+                return True
+    except TimeoutExpiredError:
+        LOGGER.error(
+            f"After restoring replicas for {VIRT_OPERATOR},"
+            f"{virt_pods_with_running_status} virt pods were expected to be in running state."
+            f"Here are available virt pods:{sample}"
+        )
+        raise
 
 
 @pytest.fixture(scope="session")
@@ -2398,6 +2434,16 @@ def audit_logs():
     return nodes_logs
 
 
+@pytest.fixture()
+def alert_not_firing(request, prometheus):
+    alert = request.param
+    if prometheus.get_firing_alerts(alert_name=alert):
+        pytest.xfail(
+            f"Alert {alert} should not be in Firing or in Pending state on a cluster before running test"
+        )
+    return alert
+
+
 @pytest.fixture(scope="session")
 def installing_cnv(pytestconfig):
     return pytestconfig.option.install
@@ -2431,6 +2477,15 @@ def fips_enabled_cluster(workers_utility_pods):
 
 @pytest.fixture(scope="class")
 def instance_type_for_test_scope_class(namespace, common_instance_type_param_dict):
+    instance_type_param_dict = copy.deepcopy(common_instance_type_param_dict)
+    instance_type_param_dict["namespace"] = namespace.name
+    return cluster_resource(VirtualMachineInstanceTypeForTest)(
+        **instance_type_param_dict
+    )
+
+
+@pytest.fixture()
+def instance_type_for_test_scope_function(namespace, common_instance_type_param_dict):
     instance_type_param_dict = copy.deepcopy(common_instance_type_param_dict)
     instance_type_param_dict["namespace"] = namespace.name
     return cluster_resource(VirtualMachineInstanceTypeForTest)(
@@ -2480,13 +2535,14 @@ def common_vm_preference_param_dict(request):
         "features": request.param.get("features"),
         "firmware": request.param.get("firmware"),
         "machine": request.param.get("machine"),
-        "storage_class": request.param.get("storage_class"),
     }
 
 
 @pytest.fixture(scope="session")
 def nightly_art_image_url(openshift_current_version, generated_pulled_secret):
-    ocp_version = parse(version=openshift_current_version.split("-")[0])
+    ocp_version = packaging.version.parse(
+        version=openshift_current_version.split("-")[0]
+    )
     nightly_image = f"{NIGHTLY_ART_IMAGE}-{ocp_version.major}.{ocp_version.minor}"
 
     LOGGER.info(f"Checking image {nightly_image} information.")
@@ -2517,263 +2573,16 @@ def disabled_default_sources_in_operatorhub_scope_module(admin_client, installin
             yield
 
 
-@pytest.fixture(scope="module")
-def kmp_deployment(hco_namespace):
-    return Deployment(
-        namespace=hco_namespace.name, name=KUBEMACPOOL_MAC_CONTROLLER_MANAGER
-    )
-
-
-@pytest.fixture(scope="class")
-def running_metric_vm(namespace, unprivileged_client):
-    name = "running-metrics-vm"
-    with cluster_resource(VirtualMachineForTests)(
-        name=name,
-        namespace=namespace.name,
-        body=fedora_vm_body(name=name),
-        client=unprivileged_client,
-    ) as vm:
-        running_vm(vm=vm, wait_for_cloud_init=True)
-        yield vm
-
-
-@pytest.fixture()
-def vm_from_template_with_existing_dv(
-    request,
-    unprivileged_client,
-    namespace,
-    data_volume_scope_function,
-):
-    """create VM from template using an existing DV (and not a golden image)"""
-    with vm_instance_from_template(
-        request=request,
-        unprivileged_client=unprivileged_client,
-        namespace=namespace,
-        existing_data_volume=data_volume_scope_function,
-    ) as vm:
-        yield vm
-
-
-@pytest.fixture(scope="module")
-def virt_handler_daemonset_scope_module(hco_namespace, admin_client):
-    return get_daemonset_by_name(
-        admin_client=admin_client,
-        daemonset_name="virt-handler",
-        namespace_name=hco_namespace.name,
-    )
-
-
-@pytest.fixture(scope="module")
-def hco_status_related_objects(hyperconverged_resource_scope_module):
-    """
-    Gets HCO.status.relatedObjects list
-    """
-    return hyperconverged_resource_scope_module.instance.status.relatedObjects
-
-
-@pytest.fixture(scope="class")
-def rhel_vm_with_instance_type_and_preference(
-    namespace,
-    unprivileged_client,
-    instance_type_for_test_scope_class,
-    vm_preference_for_test,
-):
-    with instance_type_for_test_scope_class as vm_instance_type, vm_preference_for_test as vm_preference:
-        with cluster_resource(VirtualMachineForTests)(
-            client=unprivileged_client,
-            name="rhel-vm-with-instance-type",
-            namespace=namespace.name,
-            image=Images.Rhel.RHEL9_REGISTRY_GUEST_IMG,
-            vm_instance_type=vm_instance_type,
-            vm_preference=vm_preference,
-        ) as vm:
-            yield vm
-
-
-@pytest.fixture(scope="class")
-def vm_from_template_scope_class(
-    request,
-    unprivileged_client,
-    namespace,
-    golden_image_data_source_scope_class,
-):
-    with vm_instance_from_template(
-        request=request,
-        unprivileged_client=unprivileged_client,
-        namespace=namespace,
-        data_source=golden_image_data_source_scope_class,
-    ) as vm:
-        yield vm
-
-
 @pytest.fixture(scope="session")
 def is_disconnected_cluster():
     # To enable disconnected_cluster pass --tc=disconnected_cluster:True to pytest commandline.
     return py_config.get("disconnected_cluster")
 
 
-@pytest.fixture()
-def migration_policy_with_bandwidth():
-    with cluster_resource(MigrationPolicy)(
-        name="migration-policy",
-        bandwidth_per_migration="128Ki",
-        vmi_selector=MIGRATION_POLICY_VM_LABEL,
-    ) as mp:
-        yield mp
-
-
 @pytest.fixture(scope="session")
-def is_idms_cluster():
-    return not cluster_with_icsp()
-
-
-@pytest.fixture()
-def hyperconverged_status_templates_scope_function(
-    hyperconverged_resource_scope_function,
-):
-    return hyperconverged_resource_scope_function.instance.to_dict()["status"][
-        SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME
-    ]
-
-
-@pytest.fixture(scope="module")
-def hyperconverged_status_templates_scope_module(
-    hyperconverged_resource_scope_module,
-):
-    return hyperconverged_resource_scope_module.instance.to_dict()["status"][
-        SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME
-    ]
-
-
-@pytest.fixture(scope="session")
-def available_storage_classes_names():
-    return [[*sc][0] for sc in py_config["storage_class_matrix"]]
-
-
-@pytest.fixture(scope="session")
-def upgrade_skip_default_sc_setup(pytestconfig):
-    return pytestconfig.option.upgrade_skip_default_sc_setup
-
-
-@pytest.fixture(scope="session")
-def updated_default_storage_class_ocs_virt(
-    admin_client,
-    upgrade_skip_default_sc_setup,
-    default_sc,
-    available_storage_classes_names,
-    ocs_storage_class,
-    golden_images_namespace,
-):
-    # set ocs-virt as default storage class if it isn't
-    if (
-        not upgrade_skip_default_sc_setup
-        and ocs_storage_class
-        and ocs_storage_class.name in available_storage_classes_names
-        and ocs_storage_class.name != default_sc.name
-    ):
-        failed_update_boot_sources = None
-        with update_default_sc(default=False, storage_class=default_sc):
-            with update_default_sc(default=True, storage_class=ocs_storage_class):
-                failed_update_boot_sources = re_import_boot_sources(
-                    admin_client=admin_client,
-                    namespace=golden_images_namespace.name,
-                )
-                if not failed_update_boot_sources:
-                    yield
-
-        # on teardown, delete the boot sources and wait for the original sources to re-create
-        re_import_boot_sources(
-            admin_client=admin_client,
-            namespace=golden_images_namespace.name,
-        )
-        if failed_update_boot_sources:
-            exit_pytest_execution(
-                message=f"Failed to set {ocs_storage_class.name} as default storage class"
-            )
-    else:
-        yield
-
-
-@pytest.fixture(scope="session")
-def dvs_for_upgrade(
-    admin_client,
-    worker_node1,
-    rhel_latest_os_params,
-    updated_default_storage_class_ocs_virt,
-):
-    golden_images_namespace_name = py_config["golden_images_namespace"]
-    dvs_list = []
-    artifactory_secret = utilities.infra.get_artifactory_secret(
-        namespace=golden_images_namespace_name
-    )
-    artifactory_config_map = utilities.infra.get_artifactory_config_map(
-        namespace=golden_images_namespace_name
-    )
-
-    for sc in py_config["storage_class_matrix"]:
-        storage_class = [*sc][0]
-        dv = cluster_resource(DataVolume)(
-            client=admin_client,
-            name=f"dv-for-product-upgrade-{storage_class}",
-            namespace=golden_images_namespace_name,
-            source="http",
-            storage_class=storage_class,
-            secret=artifactory_secret,
-            cert_configmap=artifactory_config_map.name,
-            url=rhel_latest_os_params["rhel_image_path"],
-            size=rhel_latest_os_params["rhel_dv_size"],
-            bind_immediate_annotation=True,
-            hostpath_node=worker_node1.name
-            if sc_is_hpp_with_immediate_volume_binding(sc=storage_class)
-            else None,
-            privileged_client=admin_client,
-            api_name="storage",
-        )
-        dv.create()
-        dvs_list.append(dv)
-    for dv in dvs_list:
-        dv.wait_for_dv_success()
-
-    yield dvs_list
-
-    for dv in dvs_list:
-        dv.clean_up()
-    utilities.infra.cleanup_artifactory_secret_and_config_map(
-        artifactory_secret=artifactory_secret,
-        artifactory_config_map=artifactory_config_map,
-    )
-
-
-@pytest.fixture(scope="session")
-def skip_test_if_no_odf_cephfs_sc(cluster_storage_classes_names):
-    """
-    Skip test if no odf cephfs storage class available
-    """
-    if StorageClassNames.CEPHFS not in cluster_storage_classes_names:
-        pytest.skip(
-            f"Skipping test, {StorageClassNames.CEPHFS} storage class is not deployed,"
-            f"deployed storage classes: {cluster_storage_classes_names}"
-        )
-
-
-@pytest.fixture(scope="session")
-def sriov_unused_ifaces(sriov_ifaces):
-    """
-    This fixture returns SRIOV interfaces which are not used. If an interface has
-    some VFs in use but still have available VFs, it will be seen as used and will
-    not be included in the returned list.
-    """
-    available_ifaces_list = [
-        interface for interface in sriov_ifaces if not interface.numVfs
-    ]
-    return available_ifaces_list
-
-
-@pytest.fixture(scope="session")
-def nmstate_namespace(admin_client):
-    nmstate_ns = Namespace(name="openshift-nmstate")
-    assert nmstate_ns.exists, "Namespace openshift-nmstate doesn't exist"
-    return nmstate_ns
+def skip_on_cnv_upgrade(pytestconfig):
+    if pytestconfig.option.upgrade == "cnv":
+        pytest.skip("This test is not supported for CNV upgrade")
 
 
 @pytest.fixture(scope="session")

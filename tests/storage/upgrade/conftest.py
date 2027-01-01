@@ -11,7 +11,7 @@ from tests.storage.upgrade.utils import (
     create_vm_for_snapshot_upgrade_tests,
 )
 from tests.storage.utils import update_scratch_space_sc
-from utilities.constants import HOTPLUG_DISK_SERIAL
+from utilities.constants import HOTPLUG_DISK_SERIAL, UpgradeStreams
 from utilities.storage import create_dv, virtctl_volume
 from utilities.virt import (
     VirtualMachineForTests,
@@ -19,6 +19,7 @@ from utilities.virt import (
     running_vm,
     wait_for_ssh_connectivity,
 )
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -75,14 +76,14 @@ def cirros_vm_for_upgrade_a(
     upgrade_namespace_scope_session,
     admin_client,
     storage_class_for_snapshot,
-    cluster_common_node_cpu,
+    nodes_common_cpu_model,
 ):
     with create_vm_for_snapshot_upgrade_tests(
         vm_name="snapshot-upgrade-a",
         namespace=upgrade_namespace_scope_session.name,
         client=admin_client,
         storage_class_for_snapshot=storage_class_for_snapshot,
-        cpu_model=cluster_common_node_cpu,
+        cpu_model=nodes_common_cpu_model,
     ) as vm:
         yield vm
 
@@ -103,14 +104,14 @@ def cirros_vm_for_upgrade_b(
     upgrade_namespace_scope_session,
     admin_client,
     storage_class_for_snapshot,
-    cluster_common_node_cpu,
+    nodes_common_cpu_model,
 ):
     with create_vm_for_snapshot_upgrade_tests(
         vm_name="snapshot-upgrade-b",
         namespace=upgrade_namespace_scope_session.name,
         client=admin_client,
         storage_class_for_snapshot=storage_class_for_snapshot,
-        cpu_model=cluster_common_node_cpu,
+        cpu_model=nodes_common_cpu_model,
     ) as vm:
         yield vm
 
@@ -140,13 +141,13 @@ def blank_disk_dv_with_default_sc(upgrade_namespace_scope_session):
 
 
 @pytest.fixture(scope="session")
-def fedora_vm_for_hotplug_upg(upgrade_namespace_scope_session, cluster_common_node_cpu):
+def fedora_vm_for_hotplug_upg(upgrade_namespace_scope_session, nodes_common_cpu_model):
     name = "fedora-hotplug-upg"
     with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=upgrade_namespace_scope_session.name,
         body=fedora_vm_body(name=name),
-        cpu_model=cluster_common_node_cpu,
+        cpu_model=nodes_common_cpu_model,
     ) as vm:
         running_vm(vm=vm)
         yield vm
@@ -173,11 +174,20 @@ def fedora_vm_for_hotplug_upg_ssh_connectivity(fedora_vm_for_hotplug_upg):
 
 
 @pytest.fixture(scope="session")
+def skip_on_zstream_upgrade(cnv_upgrade_stream):
+    if cnv_upgrade_stream == UpgradeStreams.Z_STREAM:
+        pytest.skip(f"This test is not supported for {cnv_upgrade_stream} upgrade")
+
+
+@pytest.fixture(scope="session")
 def skip_if_config_default_storage_class_access_mode_rwo():
     storage_class = py_config["default_storage_class"]
-    access_modes = cluster_resource(StorageProfile)(
+    claim_property_sets = cluster_resource(StorageProfile)(
         name=storage_class
-    ).first_claim_property_set_access_modes()
+    ).instance.status.get("claimPropertySets")
+    access_modes = (
+        claim_property_sets[0].get("accessModes") if claim_property_sets else None
+    )
     assert (
         access_modes
     ), f"Could not get the access mode from the {storage_class} storage profile"

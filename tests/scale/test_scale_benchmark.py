@@ -49,6 +49,7 @@ from utilities.virt import (
     wait_for_migration_finished,
 )
 
+
 LOGGER = logging.getLogger(__name__)
 OCS = "ocs"
 NFS = "nfs"
@@ -57,7 +58,7 @@ VMI_SOURCE_POD_STR = "vmi_source_pod"
 MIGRATION_INSTANCE_STR = "migration_instance"
 
 SCALE_STORAGE_TYPES = {
-    OCS: StorageClassNames.CEPH_RBD_VIRTUALIZATION,
+    OCS: StorageClassNames.CEPH_RBD,
     NFS: StorageClassNames.NFS,
 }
 pytestmark = pytest.mark.scale

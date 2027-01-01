@@ -28,6 +28,7 @@ from utilities.network import (
 )
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
+
 LOGGER = logging.getLogger(__name__)
 BRIDGE_NAME = "br-nmstate"
 
@@ -239,7 +240,9 @@ def modified_nncp(
         interfaces = nncp.desired_state["interfaces"]
         interfaces[0]["bridge"]["port"][0]["name"] = nodes_available_nics[
             worker_node.name
-        ][-2]  # NNCP was created with nodes_available_nics[-1]
+        ][
+            -2
+        ]  # NNCP was created with nodes_available_nics[-1]
         ResourceEditor(
             patches={
                 nncp: {

@@ -5,6 +5,7 @@ from ocp_utilities.infra import cluster_resource
 from utilities.hco import ResourceEditorValidateHCOReconcile
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
+
 HCO_CPU_MODEL_KEY = "defaultCPUModel"
 KUBEVIRT_CPU_MODEL_KEY = "cpuModel"
 VMI_CPU_MODEL_KEY = "host-model"
@@ -69,20 +70,20 @@ def fedora_vm_scope_function(unprivileged_client, namespace):
 @pytest.fixture()
 def hco_with_default_cpu_model_set(
     hyperconverged_resource_scope_function,
-    cluster_common_node_cpu,
+    nodes_common_cpu_model,
 ):
     with ResourceEditorValidateHCOReconcile(
         patches={
             hyperconverged_resource_scope_function: {
                 "spec": {
-                    HCO_CPU_MODEL_KEY: cluster_common_node_cpu,
+                    HCO_CPU_MODEL_KEY: nodes_common_cpu_model,
                 },
             }
         },
         wait_for_reconcile_post_update=True,
         list_resource_reconcile=[KubeVirt],
     ):
-        yield cluster_common_node_cpu
+        yield nodes_common_cpu_model
 
 
 @pytest.mark.polarion("CNV-9024")

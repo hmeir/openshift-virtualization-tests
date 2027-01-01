@@ -16,6 +16,7 @@ from utilities.constants import OS_FLAVOR_WINDOWS, TIMEOUT_3MIN, VIRTIO_WIN
 from utilities.storage import data_volume_template_with_source_ref_dict
 from utilities.virt import VirtualMachineForTests, migrate_vm_and_verify, running_vm
 
+
 pytestmark = pytest.mark.usefixtures("skip_upstream")
 
 
@@ -84,7 +85,7 @@ def hco_csv_win_virtio_image(csv_scope_session):
 
 @pytest.fixture(scope="class")
 def vm_with_guest_tools(
-    cluster_modern_cpu_model_scope_class,
+    cluster_cpu_model_scope_class,
     namespace,
     unprivileged_client,
     golden_image_data_source_scope_class,
@@ -95,7 +96,7 @@ def vm_with_guest_tools(
         name="windows-vm-wth-guest-tools",
         namespace=namespace.name,
         client=unprivileged_client,
-        vm_instance_type=VirtualMachineClusterInstancetype(name="u1.large"),
+        vm_instance_type=VirtualMachineClusterInstancetype(name="n1.large"),
         vm_preference=VirtualMachineClusterPreference(name="windows.10"),
         data_volume_template=data_volume_template_with_source_ref_dict(
             data_source=golden_image_data_source_scope_class
@@ -152,7 +153,6 @@ class TestWindowsGuestTools:
     def test_migrate_vm_with_windows_guest_tools(
         self,
         skip_when_one_node,
-        skip_if_no_common_modern_cpu,
         skip_rwo_default_access_mode,
         vm_with_guest_tools,
         migrated_vm_with_guest_tools,

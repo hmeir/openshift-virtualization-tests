@@ -12,6 +12,7 @@ from utilities.virt import (
     running_vm,
 )
 
+
 NAMESPACE_LABEL = {"awesome-namespace-label": ""}
 
 DEFAULT_MIGRATION_POLICY_PARAMETERS = {
@@ -84,7 +85,6 @@ def migration_policy_b(request):
 def vm_for_migration_policy_test(
     request,
     namespace,
-    cpu_for_migration,
 ):
     name = "vm-for-migration-policy-test"
     with cluster_resource(VirtualMachineForTests)(
@@ -92,7 +92,6 @@ def vm_for_migration_policy_test(
         namespace=namespace.name,
         body=fedora_vm_body(name=name),
         additional_labels=request.param,
-        cpu_model=cpu_for_migration,
     ) as vm:
         running_vm(vm=vm)
         yield vm
@@ -118,10 +117,9 @@ def vm_re_migrated_after_updating_migration_policy(
 
 
 @pytest.mark.usefixtures(
-    "skip_when_one_node", "skip_access_mode_rwo_scope_class", "skip_if_no_common_cpu"
+    "skip_when_one_node",
 )
 class TestMigrationPolicies:
-    @pytest.mark.gating
     @pytest.mark.parametrize(
         "migration_policy_a, vm_for_migration_policy_test, labeled_namespace",
         [

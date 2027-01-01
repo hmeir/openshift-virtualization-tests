@@ -14,6 +14,7 @@ from utilities.network import (
 )
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
+
 OVS_BR = "test-ovs-br"
 SEC_IFACE_SUBNET = "10.0.200"
 DST_IP_ADDR = SEC_IFACE_SUBNET + ".2"

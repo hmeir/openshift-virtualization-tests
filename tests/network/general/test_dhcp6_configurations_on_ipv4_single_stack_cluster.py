@@ -6,6 +6,7 @@ from ocp_utilities.infra import cluster_resource
 from utilities.constants import OS_FLAVOR_CIRROS, Images
 from utilities.virt import CIRROS_IMAGE, VirtualMachineForTests, running_vm
 
+
 DHCPV6_PORT = 547
 VM_CIRROS = "vm-cirros"
 LOGGER = logging.getLogger(__name__)

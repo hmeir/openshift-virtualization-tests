@@ -6,7 +6,6 @@ from datetime import datetime, timedelta, timezone
 from xml.etree import ElementTree
 
 import bitmath
-from ocp_resources import pod
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from packaging import version
 from pyhelper_utils.shell import run_ssh_commands
@@ -25,22 +24,9 @@ from utilities.infra import raise_multiple_exceptions, run_virtctl_command
 from utilities.ssp import get_windows_os_info
 from utilities.virt import get_guest_os_info
 
+
 HVINFO_PATH = "C:\\\\hvinfo\\\\hvinfo.exe"
 LOGGER = logging.getLogger(__name__)
-
-
-def reboot_vm(vm):
-    try:
-        run_ssh_commands(
-            host=vm.ssh_exec,
-            commands=shlex.split("powershell restart-computer -force"),
-            tcp_timeout=TCP_TIMEOUT_30SEC,
-        )[0]
-    # When a reboot command is executed, a resources.pod.ExecOnPodError exception is raised:
-    # "connection reset by peer"
-    except pod.ExecOnPodError as e:
-        if "connection reset by peer" in e.out:
-            return
 
 
 def vm_os_version(vm):
@@ -243,16 +229,12 @@ def check_default_and_validation_memory(
         LOGGER.info(
             f"Currently validating template {template.name} against osinfo file {osinfo_filename}.xml"
         )
-        template_instance = template.instance
-        memory_guest = (
-            template_instance.objects[0]
-            .spec.template.spec.domain.get("memory", {})
-            .get("guest")
-        )
-        assert memory_guest, "Guest memory value not set in template!"
+        requests_memory_value = template.instance.objects[
+            0
+        ].spec.template.spec.domain.resources.requests.memory
 
         validation_map = json.loads(
-            template_instance.to_dict()["objects"][0]["metadata"]["annotations"][
+            template.instance.to_dict()["objects"][0]["metadata"]["annotations"][
                 "vm.kubevirt.io/validations"
             ]
         )
@@ -262,18 +244,14 @@ def check_default_and_validation_memory(
             f"Checking default requests.memory value against osinfo file {osinfo_filename}.xml"
         )
         assert validate_memory(
-            memory_test=memory_test,
-            template_memory_value=memory_guest,
-            osinfo_memory_value=osinfo_memory_value[0],
+            memory_test, requests_memory_value, osinfo_memory_value[0]
         )
 
         LOGGER.info(
             f"Checking validations minimal-required-memory value against osinfo file {osinfo_filename}.xml"
         )
         assert validate_memory(
-            memory_test=memory_test,
-            template_memory_value=min_validation_memory_value,
-            osinfo_memory_value=osinfo_memory_value[0],
+            memory_test, min_validation_memory_value, osinfo_memory_value[0]
         )
 
 

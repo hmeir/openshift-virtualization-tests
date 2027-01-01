@@ -6,6 +6,7 @@ from ocp_resources.virtual_machine_instance import VirtualMachineInstance
 from utilities.constants import TIMEOUT_5MIN, TIMEOUT_5SEC
 from utilities.virt import taint_node_no_schedule
 
+
 LOGGER = logging.getLogger(__name__)
 
 

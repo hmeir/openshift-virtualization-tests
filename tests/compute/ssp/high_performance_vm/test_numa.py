@@ -13,6 +13,7 @@ from utilities.infra import ExecCommandOnPod, cluster_resource
 from utilities.network import sriov_network_dict
 from utilities.virt import VirtualMachineForTests, fedora_vm_body
 
+
 pytestmark = [
     pytest.mark.usefixtures(
         "skip_if_workers_vms",

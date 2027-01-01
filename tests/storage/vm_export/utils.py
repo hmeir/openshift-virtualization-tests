@@ -1,7 +1,6 @@
 """
 Pytest utils file for CNV VMExport tests
 """
-
 import io
 import logging
 import shlex
@@ -15,6 +14,7 @@ from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_command
 
 from utilities.storage import PodWithPVC
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -61,9 +61,9 @@ def get_manifest_from_vmexport(
     assert yaml_file_dict, f"Manifest for '{kind}' not found"
     if kind == VirtualMachine.kind:
         del yaml_file_dict["metadata"]["namespace"]
-        yaml_file_dict["spec"]["dataVolumeTemplates"][0]["metadata"]["namespace"] = (
-            namespace_vmexport_target
-        )
+        yaml_file_dict["spec"]["dataVolumeTemplates"][0]["metadata"][
+            "namespace"
+        ] = namespace_vmexport_target
     return io.StringIO(yaml.dump(yaml_file_dict))
 
 
@@ -75,5 +75,7 @@ def get_manifest_url(vmexport_external_links, manifest_type):
             if manifest["type"] == manifest_type
         )
     ).get("url")
-    assert url, f"Manifest url '{manifest_type}' in vmexport external links {vmexport_external_links} not found"
+    assert (
+        url
+    ), f"Manifest url '{manifest_type}' in vmexport external links {vmexport_external_links} not found"
     return url

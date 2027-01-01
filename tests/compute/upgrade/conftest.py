@@ -15,12 +15,7 @@ from tests.compute.upgrade.utils import (
     validate_vms_pod_updated,
     wait_for_automatic_vm_migrations,
 )
-from utilities.constants import (
-    ES_LIVE_MIGRATE_IF_POSSIBLE,
-    TIMEOUT_30MIN,
-    TIMEOUT_40MIN,
-    TIMEOUT_90MIN,
-)
+from utilities.constants import TIMEOUT_30MIN, TIMEOUT_40MIN, TIMEOUT_90MIN
 from utilities.infra import (
     check_pod_disruption_budget_for_completed_migrations,
     cluster_resource,
@@ -35,6 +30,7 @@ from utilities.virt import (
     get_base_templates_list,
     running_vm,
 )
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -63,7 +59,7 @@ def vms_for_upgrade(
     unprivileged_client,
     upgrade_namespace_scope_session,
     datasources_for_upgrade,
-    cpu_for_migration,
+    nodes_common_cpu_model,
     rhel_latest_os_params,
     sno_cluster,
 ):
@@ -77,7 +73,7 @@ def vms_for_upgrade(
                 **rhel_latest_os_params["rhel_template_labels"]
             ),
             data_source=data_source,
-            cpu_model=cpu_for_migration,
+            cpu_model=nodes_common_cpu_model,
             sno_cluster=sno_cluster,
         )
         vm.deploy()
@@ -117,13 +113,9 @@ def migratable_vms(admin_client, hco_namespace, upgrade_namespaces):
 
 @pytest.fixture()
 def unupdated_vmi_pods_names(
-    admin_client,
-    hco_namespace,
-    hco_target_csv_name,
-    upgrade_namespaces,
-    migratable_vms,
+    admin_client, hco_namespace, hco_target_version, upgrade_namespaces, migratable_vms
 ):
-    wait_for_automatic_vm_migrations(vm_list=migratable_vms)
+    wait_for_automatic_vm_migrations(admin_client=admin_client, vm_list=migratable_vms)
 
     for ns in upgrade_namespaces:
         LOGGER.info(f"Checking PodDisruptionBudget in namespaces: {ns.name}")
@@ -134,7 +126,7 @@ def unupdated_vmi_pods_names(
     return validate_vms_pod_updated(
         admin_client=admin_client,
         hco_namespace=hco_namespace,
-        hco_target_csv_name=hco_target_csv_name,
+        hco_target_version=hco_target_version,
         vm_list=migratable_vms,
     )
 
@@ -159,8 +151,8 @@ def vm_from_template(
     cpu_model,
     template_labels,
     networks=None,
+    memory_requests=None,
     run_strategy=None,
-    eviction_strategy=None,
 ):
     with VirtualMachineForTestsFromTemplate(
         name=vm_name,
@@ -169,10 +161,10 @@ def vm_from_template(
         labels=Template.generate_template_labels(**template_labels),
         data_source=data_source,
         cpu_model=cpu_model,
+        memory_requests=memory_requests,
         run_strategy=run_strategy,
         networks=networks,
         interfaces=sorted(networks.keys()) if networks else None,
-        eviction_strategy=eviction_strategy,
     ) as vm:
         yield vm
 
@@ -182,7 +174,7 @@ def manual_run_strategy_vm(
     unprivileged_client,
     upgrade_namespace_scope_session,
     run_strategy_golden_image_data_source,
-    cpu_for_migration,
+    nodes_common_cpu_model,
     rhel_latest_os_params,
 ):
     with vm_from_template(
@@ -192,8 +184,7 @@ def manual_run_strategy_vm(
         template_labels=rhel_latest_os_params["rhel_template_labels"],
         data_source=run_strategy_golden_image_data_source,
         run_strategy=VirtualMachine.RunStrategy.MANUAL,
-        cpu_model=cpu_for_migration,
-        eviction_strategy=ES_LIVE_MIGRATE_IF_POSSIBLE,
+        cpu_model=nodes_common_cpu_model,
     ) as vm:
         vm.start()
         yield vm
@@ -204,7 +195,7 @@ def always_run_strategy_vm(
     unprivileged_client,
     upgrade_namespace_scope_session,
     run_strategy_golden_image_data_source,
-    cpu_for_migration,
+    nodes_common_cpu_model,
     rhel_latest_os_params,
 ):
     with vm_from_template(
@@ -214,8 +205,7 @@ def always_run_strategy_vm(
         template_labels=rhel_latest_os_params["rhel_template_labels"],
         data_source=run_strategy_golden_image_data_source,
         run_strategy=VirtualMachine.RunStrategy.ALWAYS,
-        cpu_model=cpu_for_migration,
-        eviction_strategy=ES_LIVE_MIGRATE_IF_POSSIBLE,
+        cpu_model=nodes_common_cpu_model,
     ) as vm:
         # No need to start the VM as the VM will be automatically started (RunStrategy Always)
         yield vm
@@ -236,7 +226,7 @@ def windows_vm(
     admin_client,
     unprivileged_client,
     upgrade_namespace_scope_session,
-    modern_cpu_for_migration,
+    nodes_common_modern_cpu_models,
 ):
     latest_windows_dict = py_config["latest_windows_os_dict"]
     with create_dv(
@@ -262,7 +252,8 @@ def windows_vm(
                 client=unprivileged_client,
                 template_labels=latest_windows_dict["template_labels"],
                 data_source=ds,
-                cpu_model=modern_cpu_for_migration,
+                cpu_model=nodes_common_modern_cpu_models,
+                memory_requests="6Gi",
             ) as vm:
                 running_vm(vm=vm, check_ssh_connectivity=False)
                 yield vm

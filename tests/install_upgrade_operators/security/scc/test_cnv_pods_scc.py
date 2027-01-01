@@ -16,6 +16,7 @@ from utilities.constants import (
     LINUX_BRIDGE,
 )
 
+
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno, pytest.mark.gating]
 
 
@@ -71,7 +72,6 @@ def test_pods_scc_in_allowlist(pods_not_whitelisted_or_anyuid):
     """
     Validate that Pods in openshift-cnv have SCC from a predefined allowlist
     """
-    assert not pods_not_whitelisted_or_anyuid, (
-        "Pods not conforming to SCC annotation conditions: "
-        f"pods={pods_not_whitelisted_or_anyuid}"
-    )
+    assert (
+        not pods_not_whitelisted_or_anyuid
+    ), f"Pods not conforming to SCC annotation conditions: pods={pods_not_whitelisted_or_anyuid}"

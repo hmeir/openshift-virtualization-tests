@@ -12,6 +12,7 @@ from tests.install_upgrade_operators.relationship_labels.utils import (
     verify_component_labels_by_resource,
 )
 
+
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno, pytest.mark.gating]
 LOGGER = logging.getLogger(__name__)
 

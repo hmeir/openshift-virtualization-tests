@@ -10,15 +10,14 @@ from openshift.dynamic.exceptions import ResourceNotFoundError
 
 from tests.install_upgrade_operators.constants import KEY_PATH_SEPARATOR
 from tests.install_upgrade_operators.hco_enablement_golden_image_updates.utils import (
+    DATA_IMPORT_CRON_ENABLE,
     get_data_import_cron_by_name,
     get_modifed_common_template_names,
     get_template_dict_by_name,
 )
-from utilities.constants import (
-    DATA_IMPORT_CRON_ENABLE,
-    SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME,
-)
+from utilities.constants import SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME
 from utilities.hco import ResourceEditorValidateHCOReconcile
+
 
 pytestmark = pytest.mark.gating
 
@@ -145,9 +144,7 @@ class TestModifyCommonTemplateSpec:
             template_name=template_name,
             templates=hyperconverged_status_templates_scope_function,
         )
-        assert hco_template[
-            "status"
-        ].get(
+        assert hco_template["status"].get(
             "modified"
         ), f"Common template {template_name}, did not get marked as modified: {hco_template}"
 
@@ -306,7 +303,6 @@ class TestCommonTemplatesEnableDisable:
                 get_data_import_cron_by_name(
                     cron_name=template_name, namespace=golden_images_namespace.name
                 )
-        assert not errors, (
-            "Enabling/Disabling common templates via HCO failed with "
-            f"following reasons: {' '.join(errors)}"
-        )
+        assert (
+            not errors
+        ), f"Enabling/Disabling common templates via HCO failed with following reasons: {' '.join(errors)}"

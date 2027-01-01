@@ -1,7 +1,9 @@
 import logging
+import re
 
 import pytest
 from ocp_resources.route import Route
+from pyhelper_utils.shell import run_command
 
 from utilities.constants import (
     HYPERCONVERGED_CLUSTER_CLI_DOWNLOAD,
@@ -12,6 +14,7 @@ from utilities.infra import (
     get_and_extract_file_from_cluster,
     get_console_spec_links,
 )
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -69,8 +72,25 @@ def downloaded_and_extracted_virtctl_binary_for_os(request, all_virtctl_urls, tm
     This fixture downloads the virtctl archive from the provided OS, and extracts it to a temporary dir
     """
     return get_and_extract_file_from_cluster(
-        system_os=request.param.get("os"),
-        urls=all_virtctl_urls,
-        dest_dir=tmpdir,
-        machine_type=request.param.get("machine_type"),
+        system_os=request.param, urls=all_virtctl_urls, dest_dir=tmpdir
     )
+
+
+@pytest.fixture()
+def virtctl_client_and_server_versions(downloaded_and_extracted_virtctl_binary_for_os):
+    """
+    Get the client and server versions from the virtctl version command
+
+    Returns:
+        list: re results (client and server virtctl versions)
+    """
+    _, virtctl_output, _ = run_command(
+        command=[f"{downloaded_and_extracted_virtctl_binary_for_os} version"],
+        shell=True,
+        check=False,
+    )
+    client_and_server_versions = re.findall(
+        r'(?:Client|Server).*version.*{GitVersion:"v(.*)",\s+GitCommit',
+        virtctl_output,
+    )
+    return client_and_server_versions

@@ -7,7 +7,9 @@ from tests.infrastructure.instance_types.constants import (
     UPDATED_MEMORY_2Gi,
     UPDATED_MEMORY_3Gi,
 )
-from utilities.virt import running_vm
+from utilities.constants import Images
+from utilities.virt import VirtualMachineForTests, running_vm
+
 
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno, pytest.mark.gating]
 
@@ -20,6 +22,22 @@ CLOCK_TIMER = {
     "pit": {"present": True, "tickPolicy": "delay"},
     "rtc": {"present": True, "tickPolicy": "catchup", "track": "guest"},
 }
+
+
+@pytest.fixture(scope="class")
+def rhel_vm_with_instance_type_and_preference(
+    namespace, admin_client, instance_type_for_test_scope_class, vm_preference_for_test
+):
+    with instance_type_for_test_scope_class as vm_instance_type, vm_preference_for_test as vm_preference:
+        with cluster_resource(VirtualMachineForTests)(
+            client=admin_client,
+            name="rhel-vm-with-instance-type",
+            namespace=namespace.name,
+            image=Images.Rhel.RHEL9_REGISTRY_GUEST_IMG,
+            vm_instance_type=vm_instance_type,
+            vm_preference=vm_preference,
+        ) as vm:
+            yield vm
 
 
 @pytest.fixture()

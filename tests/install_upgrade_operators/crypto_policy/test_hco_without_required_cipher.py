@@ -2,7 +2,7 @@ import copy
 import logging
 
 import pytest
-from ocp_resources.utils import TimeoutExpiredError
+from kubernetes.dynamic.exceptions import ForbiddenError
 
 from tests.install_upgrade_operators.crypto_policy.constants import (
     MANAGED_CRS_LIST,
@@ -10,6 +10,7 @@ from tests.install_upgrade_operators.crypto_policy.constants import (
 )
 from utilities.constants import TLS_CUSTOM_POLICY, TLS_SECURITY_PROFILE
 from utilities.hco import ResourceEditorValidateHCOReconcile
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -29,7 +30,7 @@ def test_set_hco_crypto_failed_without_required_cipher(
         "ECDHE-RSA-AES256-GCM-SHA384",
     ]
     tls_spec = {"spec": {TLS_SECURITY_PROFILE: tls_custom_profile}}
-    with pytest.raises(TimeoutExpiredError, match=r"missing an HTTP/2-required"):
+    with pytest.raises(ForbiddenError, match=r"missing an HTTP/2-required"):
         with ResourceEditorValidateHCOReconcile(
             patches={hyperconverged_resource_scope_function: tls_spec},
             list_resource_reconcile=MANAGED_CRS_LIST,

@@ -10,6 +10,7 @@ from utilities.hco import wait_for_hco_conditions
 from utilities.ssp import wait_for_ssp_conditions
 from utilities.virt import VirtualMachineForTestsFromTemplate, get_base_templates_list
 
+
 TEMPLATE_PATCH_LABEL = f"{Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by"
 TEMPLATE_PATCH_LABEL_VALUE = "general-kenobi"
 

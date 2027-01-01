@@ -11,6 +11,7 @@ from utilities.constants import TIMEOUT_30SEC
 from utilities.infra import label_nodes
 from utilities.network import LinuxBridgeNodeNetworkConfigurationPolicy
 
+
 LOGGER = logging.getLogger(__name__)
 
 PROGRESSING = nnce.Conditions.Type.PROGRESSING

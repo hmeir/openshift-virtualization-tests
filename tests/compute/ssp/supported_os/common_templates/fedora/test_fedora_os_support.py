@@ -5,10 +5,8 @@ Common templates test Fedora OS support
 """
 
 import logging
-import shlex
 
 import pytest
-from ocp_utilities.utils import run_ssh_commands
 
 from tests.compute.ssp.supported_os.common_templates import (
     utils as common_templates_utils,
@@ -21,6 +19,7 @@ from tests.compute.utils import (
 )
 from utilities import console
 from utilities.virt import migrate_vm_and_verify, running_vm, wait_for_console
+
 
 LOGGER = logging.getLogger(__name__)
 TESTS_CLASS_NAME = "TestCommonTemplatesFedora"
@@ -63,22 +62,6 @@ HYPERV_DICT = {
         }
     }
 }
-
-
-@pytest.fixture()
-def disabled_selinux(
-    golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class,
-):
-    selinux_enable_cmd = "sudo setenforce"
-    run_ssh_commands(
-        host=golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class.ssh_exec,
-        commands=shlex.split(f"{selinux_enable_cmd} 0"),
-    )
-    yield
-    run_ssh_commands(
-        host=golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class.ssh_exec,
-        commands=shlex.split(f"{selinux_enable_cmd} 1"),
-    )
 
 
 @pytest.mark.parametrize(
@@ -204,6 +187,7 @@ class TestCommonTemplatesFedora:
         golden_image_data_volume_multi_fedora_os_multi_storage_scope_class,
         golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class,
     ):
+
         vm = golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class
         assert_vm_xml_efi(vm=vm)
         assert_linux_efi(vm=vm)
@@ -284,7 +268,6 @@ class TestCommonTemplatesFedora:
         self,
         fedora_os_matrix__class__,
         golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class,
-        disabled_selinux,
     ):
         common_templates_utils.validate_fs_info_virtctl_vs_linux_os(
             vm=golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class
@@ -347,7 +330,6 @@ class TestCommonTemplatesFedora:
         self,
         skip_upstream,
         skip_access_mode_rwo_scope_class,
-        skip_if_no_common_cpu,
         namespace,
         fedora_os_matrix__class__,
         golden_image_data_volume_multi_fedora_os_multi_storage_scope_class,

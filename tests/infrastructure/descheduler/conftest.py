@@ -45,11 +45,11 @@ from utilities.infra import (
 )
 from utilities.operator import (
     create_catalog_source,
-    create_folder_and_mirror_file,
-    create_icsp_idms_from_file,
+    create_folder_and_icsp_file,
+    create_icsp_from_file,
     create_operator_group,
     create_subscription,
-    delete_existing_icsp_idms,
+    delete_existing_icsp,
     get_install_plan_from_subscription,
     wait_for_catalogsource_ready,
     wait_for_mcp_updated_condition_true,
@@ -61,6 +61,7 @@ from utilities.virt import (
     running_vm,
     wait_for_node_schedulable_status,
 )
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -124,40 +125,38 @@ def created_descheduler_subscription(
 
 
 @pytest.fixture(scope="module")
-def generated_descheduler_icsp_idms(
-    tmp_path_factory, generated_pulled_secret, nightly_art_image_url, is_idms_cluster
+def generated_descheduler_icsp(
+    tmp_path_factory,
+    generated_pulled_secret,
+    nightly_art_image_url,
 ):
-    return create_folder_and_mirror_file(
+    return create_folder_and_icsp_file(
         path_factory=tmp_path_factory,
         operator_name=DESCHEDULER_OPERATOR_DEPLOYMENT_NAME,
         image=nightly_art_image_url,
         pull_secret=generated_pulled_secret,
-        is_idms_file=is_idms_cluster,
     )
 
 
 @pytest.fixture(scope="module")
 def updated_icsp_descheduler(
-    generated_descheduler_icsp_idms,
-    is_idms_cluster,
+    admin_client,
+    generated_descheduler_icsp,
     machine_config_pools,
 ):
-    LOGGER.info(
-        f"Creating descheduler ICSP/IDMS from {generated_descheduler_icsp_idms} path..."
-    )
-    create_icsp_idms_from_file(file_path=generated_descheduler_icsp_idms)
+    LOGGER.info(f"Creating descheduler ICSP from {generated_descheduler_icsp} path...")
+    create_icsp_from_file(icsp_file_path=generated_descheduler_icsp)
     wait_for_mcp_updated_condition_true(
         machine_config_pools_list=machine_config_pools,
         timeout=TIMEOUT_30MIN,
         sleep=TIMEOUT_30SEC,
     )
     yield
-    delete_existing_icsp_idms(
-        name="ocp-release-nightly-0", is_idms_file=is_idms_cluster
-    )
+    delete_existing_icsp(admin_client=admin_client, name="ocp-release-nightly-0")
     wait_for_mcp_updated_condition_true(
         machine_config_pools_list=machine_config_pools,
         timeout=TIMEOUT_30MIN,
+        sleep=TIMEOUT_30SEC,
     )
 
 
@@ -317,13 +316,13 @@ def deployed_vms_calculated_without_descheduler_node(
     namespace,
     admin_client,
     unprivileged_client,
-    cpu_for_migration,
+    nodes_common_cpu_model,
     calculated_vm_deployment_without_descheduler_node,
 ):
     yield from deploy_vms(
         client=unprivileged_client,
         namespace_name=namespace.name,
-        cpu_model=cpu_for_migration,
+        cpu_model=nodes_common_cpu_model,
         vm_count=sum(calculated_vm_deployment_without_descheduler_node.values()),
         deployment_size=DEPLOYMENT_SIZE,
         descheduler_eviction=True,
@@ -533,14 +532,14 @@ def node_with_most_available_memory(available_memory_per_node):
 def deployed_evictable_vms_for_utilization_imbalance(
     namespace,
     unprivileged_client,
-    cpu_for_migration,
+    nodes_common_cpu_model,
     available_memory_per_node,
     calculated_vm_deployment_without_descheduler_node,
 ):
     yield from deploy_vms(
         client=unprivileged_client,
         namespace_name=namespace.name,
-        cpu_model=cpu_for_migration,
+        cpu_model=nodes_common_cpu_model,
         vm_count=sum(calculated_vm_deployment_without_descheduler_node.values()),
         deployment_size=DEPLOYMENT_SIZE,
         descheduler_eviction=True,
@@ -551,14 +550,14 @@ def deployed_evictable_vms_for_utilization_imbalance(
 def deployed_no_annotation_vms_for_utilization_imbalance(
     namespace,
     unprivileged_client,
-    cpu_for_migration,
+    nodes_common_cpu_model,
     available_memory_per_node,
     calculated_vm_deployment_without_descheduler_node,
 ):
     yield from deploy_vms(
         client=unprivileged_client,
         namespace_name=namespace.name,
-        cpu_model=cpu_for_migration,
+        cpu_model=nodes_common_cpu_model,
         vm_count=sum(calculated_vm_deployment_without_descheduler_node.values()),
         deployment_size=DEPLOYMENT_SIZE,
         descheduler_eviction=False,
@@ -569,7 +568,7 @@ def deployed_no_annotation_vms_for_utilization_imbalance(
 def deployed_vms_on_labeled_node(
     namespace,
     unprivileged_client,
-    cpu_for_migration,
+    nodes_common_cpu_model,
 ):
     vm_index = 1
     vms = []
@@ -581,7 +580,7 @@ def deployed_vms_on_labeled_node(
             client=unprivileged_client,
             cpu_requests=DEPLOYMENT_SIZE["cpu"],
             memory_requests=DEPLOYMENT_SIZE["memory"].bytes,
-            cpu_model=cpu_for_migration,
+            cpu_model=nodes_common_cpu_model,
             descheduler_eviction=True,
             body=fedora_vm_body(name=vm_name),
             node_selector_labels={"testnode": "true"},

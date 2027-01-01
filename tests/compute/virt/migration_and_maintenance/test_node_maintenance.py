@@ -1,5 +1,5 @@
 """
-Draining node by Node Maintenance Operator
+ Draining node by Node Maintenance Operator
 """
 
 import logging
@@ -31,10 +31,8 @@ from utilities.virt import (
     running_vm,
 )
 
-pytestmark = [
-    pytest.mark.post_upgrade,
-    pytest.mark.usefixtures("skip_when_one_node"),
-]
+
+pytestmark = pytest.mark.post_upgrade
 
 
 LOGGER = logging.getLogger(__name__)
@@ -93,6 +91,7 @@ def vm_container_disk_fedora(
     with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
+        eviction=True,
         body=fedora_vm_body(name=name),
         client=unprivileged_client,
     ) as vm:
@@ -138,6 +137,7 @@ def test_node_drain_using_console_fedora(
     admin_client,
     vm_container_disk_fedora,
 ):
+
     drain_using_console(
         dyn_client=admin_client,
         source_node=vm_container_disk_fedora.vmi.virt_launcher_pod.node,
@@ -165,9 +165,9 @@ def test_node_drain_using_console_fedora(
     indirect=True,
 )
 @pytest.mark.usefixtures(
-    "skip_if_no_common_cpu",
-    "cluster_cpu_model_scope_class",
+    "skip_when_one_node",
     "skip_access_mode_rwo_scope_class",
+    "cluster_cpu_model_scope_class",
     "golden_image_data_volume_multi_storage_scope_class",
 )
 @pytest.mark.ibm_bare_metal
@@ -240,9 +240,9 @@ class TestNodeMaintenanceRHEL:
     indirect=True,
 )
 @pytest.mark.usefixtures(
-    "skip_if_no_common_modern_cpu",
+    "skip_when_one_node",
     "skip_access_mode_rwo_scope_class",
-    "cluster_modern_cpu_model_scope_class",
+    "cluster_cpu_model_scope_class",
     "golden_image_data_volume_multi_storage_scope_class",
 )
 @pytest.mark.ibm_bare_metal

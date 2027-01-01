@@ -12,6 +12,7 @@ from openshift.dynamic.exceptions import UnprocessibleEntityError
 from tests.os_params import RHEL_LATEST_LABELS
 from utilities.constants import Images
 
+
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 
 
@@ -33,7 +34,7 @@ FAILED_VM_IMAGE = f"{Images.Cirros.DIR}/{Images.Cirros.QCOW2_IMG}"
             {
                 "vm_name": "rhel-min-memory-validation",
                 "template_labels": RHEL_LATEST_LABELS,
-                "memory_guest": "0.5G",
+                "memory_requests": "0.5G",
             },
             marks=pytest.mark.polarion("CNV-2960"),
         ),

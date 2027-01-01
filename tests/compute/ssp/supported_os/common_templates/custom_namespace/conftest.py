@@ -17,6 +17,7 @@ from utilities.hco import ResourceEditorValidateHCOReconcile
 from utilities.infra import create_ns
 from utilities.ssp import get_ssp_resource
 
+
 COMMON_TEMPLATES_NAMESPACE_KEY = "commonTemplatesNamespace"
 
 

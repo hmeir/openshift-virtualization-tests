@@ -1,7 +1,6 @@
 """
 Test VM restart
 """
-
 import logging
 
 import pytest
@@ -13,6 +12,7 @@ from utilities.virt import (
     running_vm,
     wait_for_vm_interfaces,
 )
+
 
 LOGGER = logging.getLogger(__name__)
 

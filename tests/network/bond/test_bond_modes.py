@@ -2,7 +2,6 @@
 Create Linux BOND.
 Start a VM with bridge on Linux BOND.
 """
-
 from collections import OrderedDict
 from contextlib import contextmanager
 
@@ -16,6 +15,7 @@ from utilities.network import (
     network_nad,
 )
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
+
 
 pytestmark = [
     pytest.mark.sno,

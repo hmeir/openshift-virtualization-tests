@@ -1,6 +1,5 @@
 import pytest
 from ocp_resources.resource import Resource
-from ocp_resources.ssp import SSP
 
 from tests.install_upgrade_operators.constants import TEMPLATE_VALIDATOR
 from tests.install_upgrade_operators.json_patch.constants import (
@@ -19,6 +18,7 @@ from utilities.hco import (
     wait_for_hco_conditions,
 )
 
+
 COMPONENT = "ssp"
 REPLICAS = 5
 
@@ -33,7 +33,6 @@ def json_patched_ssp(
         value={"replicas": REPLICAS},
         component=COMPONENT,
         op="replace",
-        resource_list=[SSP],
     ):
         yield
     assert not is_hco_tainted(
@@ -55,6 +54,7 @@ class TestSSPJsonPatch:
         hco_namespace,
         ssp_resource_scope_function,
     ):
+
         wait_for_hco_conditions(
             admin_client=admin_client,
             hco_namespace=hco_namespace,

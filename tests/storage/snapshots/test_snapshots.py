@@ -12,7 +12,7 @@ from ocp_resources.virtual_machine_restore import VirtualMachineRestore
 from ocp_resources.virtual_machine_snapshot import VirtualMachineSnapshot
 from ocp_utilities.infra import cluster_resource
 
-from tests.storage.constants import ADMIN_NAMESPACE_PARAM
+from tests.storage.constants import NAMESPACE_PARAMS
 from tests.storage.snapshots.constants import (
     ERROR_MSG_USER_CANNOT_CREATE_VM_RESTORE,
     ERROR_MSG_USER_CANNOT_LIST_VM_RESTORE,
@@ -28,6 +28,7 @@ from tests.storage.snapshots.utils import (
 )
 from utilities.constants import LS_COMMAND
 from utilities.storage import run_command_on_cirros_vm_and_check_output
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -171,7 +172,7 @@ class TestRestoreSnapshots:
             pytest.param(
                 {"vm_name": "vm-cnv-5049"},
                 {"number_of_snapshots": 1},
-                ADMIN_NAMESPACE_PARAM,
+                NAMESPACE_PARAMS,
                 marks=pytest.mark.polarion("CNV-5049"),
             ),
         ],
@@ -293,13 +294,13 @@ def test_remove_snapshots_while_vm_is_running(
     "namespace, resource, error_msg",
     [
         pytest.param(
-            ADMIN_NAMESPACE_PARAM,
+            NAMESPACE_PARAMS,
             VirtualMachineSnapshot,
             ERROR_MSG_USER_CANNOT_LIST_VM_SNAPSHOTS,
             marks=pytest.mark.polarion("CNV-5050"),
         ),
         pytest.param(
-            ADMIN_NAMESPACE_PARAM,
+            NAMESPACE_PARAMS,
             VirtualMachineRestore,
             ERROR_MSG_USER_CANNOT_LIST_VM_RESTORE,
             marks=pytest.mark.polarion("CNV-5331"),
@@ -323,7 +324,7 @@ def test_unprivileged_client_fails_to_list_resources(
     [
         pytest.param(
             {"vm_name": "vm-cnv-4867"},
-            ADMIN_NAMESPACE_PARAM,
+            NAMESPACE_PARAMS,
             marks=pytest.mark.polarion("CNV-4867"),
         ),
     ],
@@ -346,7 +347,7 @@ def test_fail_to_snapshot_with_unprivileged_client_no_permissions(
     [
         pytest.param(
             {"vm_name": "vm-cnv-4868"},
-            ADMIN_NAMESPACE_PARAM,
+            NAMESPACE_PARAMS,
             marks=pytest.mark.polarion("CNV-4868"),
         ),
     ],

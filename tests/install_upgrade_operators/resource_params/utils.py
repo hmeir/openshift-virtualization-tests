@@ -21,8 +21,8 @@ def assert_status_condition(conditions, field_dict):
             f" Actual result: {condition_match}"
         )
         if field_dict[field]:
-            assert (
-                len(conditions) == len(condition_match)
+            assert len(conditions) == len(
+                condition_match
             ), f" Following conditions {condition_match} for hyperconverged resource contains key: {field}"
 
 

@@ -10,6 +10,7 @@ from pyhelper_utils.shell import run_ssh_commands
 
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
+
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 
 

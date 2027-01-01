@@ -38,6 +38,7 @@ from utilities.infra import (
 )
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
+
 LOGGER = logging.getLogger(__name__)
 
 
@@ -366,6 +367,7 @@ def create_vm_with_nginx_service(
         body=fedora_vm_body(name=name),
         client=admin_client,
         node_selector_labels=node_selector_label,
+        eviction=True,
         additional_labels=MIGRATION_POLICY_VM_LABEL,
     ) as vm:
         running_vm(vm=vm, check_ssh_connectivity=False)

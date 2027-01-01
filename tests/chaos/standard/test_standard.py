@@ -13,10 +13,8 @@ from utilities.constants import (
 )
 from utilities.virt import VirtualMachineForTests, running_vm
 
-pytestmark = [
-    pytest.mark.chaos,
-    pytest.mark.usefixtures("chaos_namespace", "cluster_monitoring_process"),
-]
+
+pytestmark = pytest.mark.usefixtures("chaos_namespace", "cluster_monitoring_process")
 
 
 @pytest.mark.parametrize(
@@ -39,6 +37,7 @@ pytestmark = [
     indirect=True,
 )
 @pytest.mark.polarion("CNV-5428")
+@pytest.mark.chaos
 def test_pod_delete_openshift_apiserver(
     pod_deleting_process,
     chaos_vms_list_rhel9,
@@ -63,6 +62,7 @@ def test_pod_delete_openshift_apiserver(
     ],
     indirect=True,
 )
+@pytest.mark.chaos
 def test_master_node_restart(
     admin_client,
     chaos_namespace,
@@ -143,6 +143,7 @@ def test_ceph_storage_outage(
     ],
     indirect=True,
 )
+@pytest.mark.chaos
 @pytest.mark.polarion("CNV-6994")
 def test_host_io_stress(
     vm_with_nginx_service,

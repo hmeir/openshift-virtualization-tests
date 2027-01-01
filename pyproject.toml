@@ -6,15 +6,15 @@ exclude = [".git", ".venv", ".mypy_cache", ".tox", "__pycache__"]
 
 [tool.ruff.lint.isort]
 order-by-type = true
-known-third-party = ["ocp_resources", "ocp_utilities", "pyhelper_utils"]
+known-third-party = ["ocp_resources", "ocp_utilities", "timeout_sampler", "pyhelper_utils"]
 
 [tool.black]
 line-length = 88
 
 [project]
-name = "openshift-virtualization-tests-4.14"
+name = "openshift-virtualization-tests-4.13"
 requires-python = "==3.12.*"
-version = "4.14"
+version = "4.13"
 description = "Tests for Openshift Virtualization"
 authors = [{ "name" = "openshift-virtualization-tests" }]
 dependencies = [
@@ -30,7 +30,7 @@ dependencies = [
   "importlib-resources",
   "jinja2",
   "jsons",
-  "kubernetes>=27,<28",
+  "kubernetes>=27.2.0,<28",
   "netaddr",
   "openshift-python-utilities",
   "pexpect",
@@ -39,7 +39,7 @@ dependencies = [
   "pytest==7.4.4",
   "pytest-benchmark",
   "pytest-dependency",
-  "pytest-jira==0.5.0",
+  "pytest-jira==0.3.24",
   "pytest-order",
   "pytest-progress",
   "pytest-testconfig",
@@ -52,7 +52,7 @@ dependencies = [
   "shortuuid",
   "urllib3",
   "xmltodict",
-  "openshift-python-wrapper>=4.14.68,<4.15",
+  "openshift-python-wrapper==4.13.*",
   "python-utility-scripts",
   "openshift-python-wrapper-data-collector",
   "pytest-lazy-fixture",
@@ -122,10 +122,10 @@ constraint-dependencies = [
   "oauthlib==3.2.2",
   "openshift-python-utilities==5.0.73",
   "openshift-python-wrapper-data-collector==1.0.83",
-  "openshift-python-wrapper==4.14.69",
+  "openshift-python-wrapper==4.13.16",
   "openshift==0.13.2",
   "orderly-set==5.3.0",
-  "packaging==23.2",
+  "packaging==24.2",
   "paramiko==4.0.0",
   "parso==0.8.4",
   "pbr==6.1.1",
@@ -153,14 +153,14 @@ constraint-dependencies = [
   "pyproject-hooks==1.2.0",
   "pytest-benchmark==4.0.0",
   "pytest-dependency==0.6.0",
-  "pytest-jira==0.5.0",
+  "pytest-jira==0.3.24",
   "pytest-lazy-fixture==0.6.3",
   "pytest-mock==3.14.0",
   "pytest-order==1.3.0",
   "pytest-progress==1.3.0",
   "pytest-testconfig==0.2.0",
   "pytest==7.4.4",
-  "python-benedict==0.33.2",
+  "python-benedict==0.34.1",
   "python-dateutil==2.9.0.post0",
   "python-fsutil==0.15.0",
   "python-rrmngmnt==0.1.32",
@@ -173,7 +173,7 @@ constraint-dependencies = [
   "rapidfuzz==3.9.7",
   "requests-oauthlib==2.0.0",
   "requests-toolbelt==1.0.0",
-  "requests==2.32.4",
+  "requests==2.32.3",
   "retry2==0.9.5",
   "rich==14.3.3",
   "rsa==4.9",
@@ -198,7 +198,7 @@ constraint-dependencies = [
   "virtualenv==20.30.0",
   "wcwidth==0.2.13",
   "websocket-client==1.8.0",
-  "xmltodict==0.13.0",
+  "xmltodict==0.14.2",
   "zipp==3.20.2",
 ]
 dev-dependencies = ["ipdb>=0.13.13", "ipython>=8.12.3"]

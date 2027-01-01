@@ -41,6 +41,7 @@ from utilities.constants import (
     NamespacesNames,
 )
 
+
 pytestmark = [pytest.mark.sno, pytest.mark.post_upgrade]
 LOGGER = logging.getLogger(__name__)
 
@@ -134,10 +135,9 @@ class TestMustGatherCluster:
         matching_upstream_namespaces = [
             namespace for namespace in match_output if namespace in upstream_namespaces
         ]
-        assert not matching_upstream_namespaces, (
-            "Found namespace errors in must-gather for the following "
-            f"namespaces {matching_upstream_namespaces}"
-        )
+        assert (
+            not matching_upstream_namespaces
+        ), f"Found namespace errors in must-gather for the following namespaces {matching_upstream_namespaces}"
 
     @pytest.mark.parametrize(
         "label_selector, resource_namespace",
@@ -266,7 +266,7 @@ class TestMustGatherCluster:
             ),
             pytest.param(
                 ["ip", "a"],
-                "ip_addr",
+                "ip.txt",
                 "not_empty",
                 marks=(pytest.mark.polarion("CNV-2732"),),
                 id="test_nodes_ip_data",
@@ -338,6 +338,7 @@ class TestMustGatherCluster:
         config_map_by_name,
         has_owner,
     ):
+
         compare_resource_contents(
             resource=config_map_by_name,
             file_content=next(

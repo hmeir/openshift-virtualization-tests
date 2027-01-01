@@ -14,20 +14,15 @@ from pyhelper_utils.shell import run_ssh_commands
 from tests.network.constants import BRCNV, SERVICE_MESH_PORT
 from utilities import console
 from utilities.constants import (
-    IPV4_STR,
     ISTIO_SYSTEM_DEFAULT_NS,
     OS_FLAVOR_FEDORA,
     TIMEOUT_1MIN,
     TIMEOUT_2MIN,
     TIMEOUT_10SEC,
 )
-from utilities.network import (
-    compose_cloud_init_data_dict,
-    get_ip_from_vm_or_virt_handler_pod,
-    get_vmi_ip_v4_by_name,
-    ping,
-)
+from utilities.network import compose_cloud_init_data_dict, get_vmi_ip_v4_by_name, ping
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
+
 
 LOGGER = logging.getLogger(__name__)
 DHCP_SERVICE_RESTART = "sudo systemctl start dhcpd"
@@ -183,9 +178,9 @@ class ServiceMeshDeployments(Deployment):
         if self.service_account:
             self.res["spec"]["template"]["spec"]["serviceAccountName"] = self.app_name
         if self.command:
-            self.res["spec"]["template"]["spec"]["containers"][0]["command"] = (
-                self.command
-            )
+            self.res["spec"]["template"]["spec"]["containers"][0][
+                "command"
+            ] = self.command
         if self.port:
             self.res["spec"]["template"]["spec"]["containers"][0]["ports"] = [
                 {"containerPort": self.port}
@@ -411,13 +406,3 @@ def get_vlan_index_number(vlans_list):
     raise ValueError(
         f"vlans list is exhausted. Current list size is {len(vlans_list)} and all vlans are in use."
     )
-
-
-def get_destination_ip_address(destination_vm):
-    dst_ip = get_ip_from_vm_or_virt_handler_pod(
-        family=IPV4_STR,
-        vm=destination_vm,
-    )
-    assert dst_ip, f"Cannot get valid IP address from {destination_vm.name}."
-
-    return dst_ip

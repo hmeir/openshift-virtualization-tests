@@ -3,7 +3,6 @@
 """
 HPP Node Placement test suite
 """
-
 import logging
 
 import pytest
@@ -18,8 +17,9 @@ from tests.storage.hpp.utils import (
     VM_NAME,
     edit_hpp_with_node_selector,
 )
+from tests.storage.utils import check_disk_count_in_vm
 from utilities.constants import TIMEOUT_1MIN, TIMEOUT_5MIN
-from utilities.storage import check_disk_count_in_vm
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -84,13 +84,9 @@ def test_create_vm_on_node_without_hpp_pod_and_after_update(
     cirros_vm_for_node_placement_tests,
 ):
     cirros_vm_for_node_placement_tests.vmi.wait_for_status(
-        status=VirtualMachineInstance.Status.SCHEDULING,
+        status=VirtualMachineInstance.Status.PENDING,
         timeout=TIMEOUT_1MIN,
         stop_status=VirtualMachineInstance.Status.RUNNING,
-    )
-    assert (
-        cirros_vm_for_node_placement_tests.printable_status
-        == cirros_vm_for_node_placement_tests.Status.WAITING_FOR_VOLUME_BINDING
     )
     updated_hpp_with_node_placement.restore()
     cirros_vm_for_node_placement_tests.vmi.wait_for_status(

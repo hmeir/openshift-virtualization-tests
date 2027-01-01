@@ -14,6 +14,7 @@ from tests.os_params import (
 from utilities.constants import VIRT_LAUNCHER
 from utilities.virt import vm_instance_from_template
 
+
 LOGGER = logging.getLogger(__name__)
 
 pytestmark = pytest.mark.usefixtures("skip_upstream")

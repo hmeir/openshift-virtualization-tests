@@ -8,9 +8,9 @@ import shlex
 
 import pytest
 from ocp_resources.template import Template
+from ocp_resources.utils import TimeoutSampler
 from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
-from timeout_sampler import TimeoutSampler
 
 from utilities.constants import (
     CNV_SUPPLEMENTAL_TEMPLATES_URL,
@@ -20,7 +20,6 @@ from utilities.constants import (
     TIMEOUT_20SEC,
 )
 from utilities.network import (
-    SriovIfaceNotFound,
     cloud_init_network_data,
     create_sriov_node_policy,
     network_nad,
@@ -35,6 +34,7 @@ from utilities.virt import (
     running_vm,
     wait_for_vm_interfaces,
 )
+
 
 LOGGER = logging.getLogger(__name__)
 VM_SRIOV_IFACE_NAME = "sriov1"
@@ -84,17 +84,6 @@ def sriov_vm(
     with cluster_resource(VirtualMachineForTests)(**vm_kwargs) as vm:
         vm.start(wait=True)
         yield vm
-
-
-@pytest.fixture(scope="session")
-def sriov_iface_with_vlan(sriov_unused_ifaces, vlan_base_iface):
-    for interface in sriov_unused_ifaces:
-        if interface["name"] == vlan_base_iface:
-            return interface
-    raise SriovIfaceNotFound(
-        f"No sriov interface with vlan found. vlan base iface is {vlan_base_iface}, "
-        f"sriov ifaces is {sriov_unused_ifaces}"
-    )
 
 
 @pytest.fixture(scope="session")

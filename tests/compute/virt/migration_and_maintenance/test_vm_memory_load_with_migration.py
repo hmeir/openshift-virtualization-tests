@@ -21,11 +21,10 @@ from tests.os_params import (
 from utilities.constants import TIMEOUT_20MIN, Images
 from utilities.virt import migrate_vm_and_verify
 
+
 LOGGER = logging.getLogger(__name__)
 
-pytestmark = pytest.mark.usefixtures(
-    "skip_when_one_node", "skip_if_no_common_modern_cpu", "skip_rwo_default_access_mode"
-)
+pytestmark = pytest.mark.usefixtures("skip_when_one_node")
 
 
 @pytest.fixture(scope="class")
@@ -50,12 +49,10 @@ def cpu_mem_io_stress_started(vm_with_memory_load):
 
 @pytest.fixture()
 def stress_pid_before_migration(vm_with_memory_load, cpu_mem_io_stress_started):
-    stress_pid = get_stress_ng_pid(
+    return get_stress_ng_pid(
         ssh_exec=vm_with_memory_load.ssh_exec,
         windows="windows" in vm_with_memory_load.name,
     )
-    assert stress_pid, "Can't get stress-ng pid before migration"
-    return stress_pid
 
 
 @pytest.fixture()
@@ -80,7 +77,7 @@ class TestMigrationVMWithMemoryLoad:
                 {
                     "vm_name": "fedora-vm-with-memory-load",
                     "template_labels": FEDORA_LATEST_LABELS,
-                    "memory_guest": "4Gi",
+                    "memory_requests": "4Gi",
                     "cpu_cores": 2,
                 },
                 marks=pytest.mark.polarion("CNV-4661"),
@@ -114,7 +111,7 @@ class TestMigrationVMWithMemoryLoad:
                 {
                     "vm_name": "windows-vm-with-memory-load",
                     "template_labels": WINDOWS_10_TEMPLATE_LABELS,
-                    "memory_guest": Images.Windows.DEFAULT_MEMORY_SIZE_WSL,
+                    "memory_requests": Images.Windows.DEFAULT_MEMORY_SIZE_WSL,
                     "cpu_cores": 16,
                     "cpu_threads": 1,
                 },

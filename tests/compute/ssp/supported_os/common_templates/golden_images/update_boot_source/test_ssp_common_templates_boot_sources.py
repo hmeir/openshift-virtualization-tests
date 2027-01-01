@@ -26,6 +26,7 @@ from utilities.infra import (
 )
 from utilities.virt import running_vm
 
+
 LOGGER = logging.getLogger(__name__)
 RHEL9_NAME = "rhel9"
 
@@ -112,7 +113,9 @@ def vm_without_boot_source(unprivileged_client, namespace, rhel9_data_source):
         start_vm=False,
     ) as vm:
         vm.start()
-        assert_missing_golden_image_pvc(vm=vm)
+        assert_missing_golden_image_pvc(
+            vm=vm, pvc_name=rhel9_data_source.instance.spec.source.pvc.name
+        )
         yield vm
 
 

@@ -1,5 +1,5 @@
-ALERT_NAME = "UnsupportedHCOModification"
-QUERY_STRING = "kubevirt_hco_unsafe_modifications"
+ALERT_NAME = "KubevirtHyperconvergedClusterOperatorUSModification"
+QUERY_STRING = "kubevirt_hco_unsafe_modification_count"
 PATH_KUBEVIRT = "migrations"
 DISABLE_TLS = "disableTLS"
 COMPONENT_KUBEVIRT = "kubevirt"

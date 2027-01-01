@@ -1,7 +1,6 @@
 """
 Test isolateEmulatorThread feature.
 """
-
 import logging
 
 import pytest
@@ -14,11 +13,8 @@ from tests.compute.ssp.high_performance_vm.utils import (
 from tests.os_params import RHEL_LATEST, RHEL_LATEST_OS
 from utilities.virt import migrate_vm_and_verify, vm_instance_from_template
 
+
 LOGGER = logging.getLogger(__name__)
-
-
-pytestmark = pytest.mark.usefixtures("skip_if_no_cpumanager_workers")
-
 
 VM_DICT = {
     "vm_name": RHEL_LATEST_OS,
@@ -40,14 +36,12 @@ def isolated_emulatorthread_vm(
     unprivileged_client,
     namespace,
     golden_image_data_source_scope_class,
-    cpu_for_migration,
 ):
     with vm_instance_from_template(
         request=request,
         unprivileged_client=unprivileged_client,
         namespace=namespace,
         data_source=golden_image_data_source_scope_class,
-        vm_cpu_model=cpu_for_migration,
     ) as isolated_emulatorthread_vm:
         yield isolated_emulatorthread_vm
 
@@ -100,8 +94,6 @@ class TestIsolateEmulatorThread:
     @pytest.mark.polarion("CNV-10554")
     def test_vm_with_isolate_emulator_thread_live_migrates(
         self,
-        skip_if_no_common_cpu,
-        skip_access_mode_rwo_scope_function,
         isolated_emulatorthread_vm,
     ):
         migrate_vm_and_verify(vm=isolated_emulatorthread_vm)

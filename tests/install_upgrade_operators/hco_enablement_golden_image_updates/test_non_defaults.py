@@ -5,6 +5,7 @@ from utilities.constants import (
     SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME,
 )
 
+
 pytestmark = pytest.mark.gating
 
 

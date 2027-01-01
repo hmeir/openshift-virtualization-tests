@@ -30,6 +30,7 @@ from utilities.constants import LINUX_BRIDGE, SRIOV
 from utilities.infra import create_ns, label_nodes
 from utilities.network import network_device, network_nad
 
+
 LOGGER = logging.getLogger(__name__)
 
 LATENCY_DISCONNECTED_CONFIGMAP = "latency-disconnected-configmap"

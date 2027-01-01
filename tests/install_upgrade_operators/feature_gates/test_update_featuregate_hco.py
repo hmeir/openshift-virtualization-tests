@@ -5,25 +5,19 @@ from tests.install_upgrade_operators.constants import (
     DEVELOPER_CONFIGURATION,
     DISABLE_MDEV_CONFIGURATION,
     FEATUREGATES,
-    FG_DISABLED,
     FG_ENABLED,
-    NON_ROOT,
 )
 from utilities.hco import ResourceEditorValidateHCOReconcile
 
-FEATUREGATE_NAME_KEY_STR = "featuregate_name"
-VALUE_STR = "value"
-
 
 @pytest.fixture()
-def updated_fg_hco(
-    request,
-    hyperconverged_resource_scope_function,
+def enabled_fg_disble_mdev_scope_class(
+    hyperconverged_resource_scope_class,
 ):
     with ResourceEditorValidateHCOReconcile(
         patches={
-            hyperconverged_resource_scope_function: {
-                "spec": {FEATUREGATES: request.param["featuregate"]}
+            hyperconverged_resource_scope_class: {
+                "spec": {FEATUREGATES: {DISABLE_MDEV_CONFIGURATION: FG_ENABLED}}
             }
         },
         list_resource_reconcile=[KubeVirt],
@@ -32,45 +26,18 @@ def updated_fg_hco(
         yield
 
 
-@pytest.mark.parametrize(
-    ("updated_fg_hco", "kubevirt_featuregate_name", "hco_featuregate"),
-    [
-        pytest.param(
-            {"featuregate": {DISABLE_MDEV_CONFIGURATION: FG_ENABLED}},
-            "DisableMDEVConfiguration",
-            {
-                FEATUREGATE_NAME_KEY_STR: DISABLE_MDEV_CONFIGURATION,
-                VALUE_STR: FG_ENABLED,
-            },
-            marks=pytest.mark.polarion("CNV-10091"),
-            id="test_enable_fg_disable_mdev_config_hco",
-        ),
-        pytest.param(
-            {"featuregate": {NON_ROOT: FG_DISABLED}},
-            "Root",
-            {FEATUREGATE_NAME_KEY_STR: NON_ROOT, VALUE_STR: FG_DISABLED},
-            marks=pytest.mark.polarion("CNV-10111"),
-            id="test_enable_fg_root_hco",
-        ),
-    ],
-    indirect=["updated_fg_hco"],
-)
-def test_enable_fg_hco(
-    updated_fg_hco,
-    hco_spec,
-    kubevirt_resource,
-    kubevirt_featuregate_name,
-    hco_featuregate,
+@pytest.mark.polarion("CNV-10091")
+def test_enable_fg_disble_mdev_config_hco(
+    enabled_fg_disble_mdev_scope_class, hco_spec, kubevirt_resource
 ):
-    actual_value = hco_spec[FEATUREGATES][hco_featuregate[FEATUREGATE_NAME_KEY_STR]]
-    expected_value = hco_featuregate[VALUE_STR]
+    actual_value = hco_spec[FEATUREGATES][DISABLE_MDEV_CONFIGURATION]
     assert (
-        actual_value == expected_value
-    ), f"Current HCO featuregate {VALUE_STR}: {actual_value}, expected: {expected_value}"
+        actual_value
+    ), f"Current HCO featuregate value: {actual_value}, expected: {FG_ENABLED}"
 
     enabled_featuregates = kubevirt_resource.instance.spec["configuration"][
         DEVELOPER_CONFIGURATION
     ][FEATUREGATES]
     assert (
-        kubevirt_featuregate_name in enabled_featuregates
-    ), f"Current Kubevirt featuregate {VALUE_STR}: {enabled_featuregates}, expected: {expected_value}"
+        "DisableMDEVConfiguration" in enabled_featuregates
+    ), f"Current Kubevirt featuregate value: {enabled_featuregates}, expected: {FG_ENABLED}"

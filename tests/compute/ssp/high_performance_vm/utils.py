@@ -7,6 +7,7 @@ from pyhelper_utils.shell import run_ssh_commands
 
 from utilities.infra import ExecCommandOnPod
 
+
 LOGGER = logging.getLogger(__name__)
 
 
@@ -172,6 +173,6 @@ def assert_cpus_and_sriov_on_same_node(vm, utility_pods):
     )
     sriov_alloc = get_numa_sriov_allocation(vm=vm, utility_pods=utility_pods)
 
-    assert (
-        set(cpu_alloc) == set(sriov_alloc)
+    assert set(cpu_alloc) == set(
+        sriov_alloc
     ), f"SR-IOV and CPUs are on different NUMA nodes! CPUs allocated to node {cpu_alloc}, SR-IOV to node {sriov_alloc}"

@@ -33,13 +33,13 @@ from utilities.constants import (
 )
 from utilities.hco import ResourceEditorValidateHCOReconcile
 from utilities.storage import (
-    check_disk_count_in_vm,
     check_upload_virtctl_result,
     create_dv,
     downloaded_image,
     virtctl_upload_dv,
 )
 from utilities.virt import running_vm
+
 
 pytestmark = pytest.mark.post_upgrade
 
@@ -174,7 +174,7 @@ def refresh_cdi_certificates(secrets):
 def dv_of_multi_storage_cirros_vm(
     data_volume_template_metadata,
 ):
-    return DataVolume(
+    return cluster_resource(DataVolume)(
         name=data_volume_template_metadata["name"],
         namespace=data_volume_template_metadata["namespace"],
     )
@@ -207,7 +207,7 @@ def test_dv_delete_from_vm(
     dv_of_multi_storage_cirros_vm.delete(wait=True)
     # DV re-creation is triggered by VM
     running_vm(vm=multi_storage_cirros_vm, wait_for_interfaces=False)
-    check_disk_count_in_vm(vm=multi_storage_cirros_vm)
+    storage_utils.check_disk_count_in_vm(vm=multi_storage_cirros_vm)
 
 
 @pytest.mark.sno
@@ -235,7 +235,7 @@ def test_upload_after_certs_renewal(
         dv = DataVolume(namespace=namespace.name, name=dv_name)
         dv.wait_for_dv_success(timeout=TIMEOUT_1MIN)
         with storage_utils.create_vm_from_dv(dv=dv, start=True) as vm:
-            check_disk_count_in_vm(vm=vm)
+            storage_utils.check_disk_count_in_vm(vm=vm)
 
 
 @pytest.mark.parametrize(
@@ -272,7 +272,7 @@ def test_import_clone_after_certs_renewal(
     ) as cdv:
         cdv.wait_for_dv_success(timeout=TIMEOUT_3MIN)
         with storage_utils.create_vm_from_dv(dv=cdv, start=True) as vm:
-            check_disk_count_in_vm(vm=vm)
+            storage_utils.check_disk_count_in_vm(vm=vm)
 
 
 @pytest.mark.sno
@@ -300,7 +300,7 @@ def test_upload_after_validate_aggregated_api_cert(
         dv = DataVolume(namespace=namespace.name, name=dv_name)
         dv.wait_for_dv_success(timeout=TIMEOUT_1MIN)
         with storage_utils.create_vm_from_dv(dv=dv, start=True) as vm:
-            check_disk_count_in_vm(vm=vm)
+            storage_utils.check_disk_count_in_vm(vm=vm)
 
 
 @pytest.fixture()

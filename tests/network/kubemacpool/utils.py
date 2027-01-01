@@ -1,3 +1,4 @@
+import contextlib
 import logging
 from collections import namedtuple
 from ipaddress import ip_interface
@@ -8,6 +9,7 @@ from utilities.virt import (
     fedora_vm_body,
     prepare_cloud_init_user_data,
 )
+
 
 LOGGER = logging.getLogger(__name__)
 KMP_PODS_LABEL = "control-plane=mac-controller-manager"
@@ -44,6 +46,7 @@ def vm_network_config(mac_pool, all_nads, end_ip_octet, mac_uid):
     }
 
 
+@contextlib.contextmanager
 def create_vm(name, namespace, iface_config, node_selector, client, mac_pool):
     network_data_data = {}
     _data = {

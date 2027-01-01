@@ -9,21 +9,15 @@ import pytest
 from ocp_resources.data_import_cron import DataImportCron
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.image_stream import ImageStream
-from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.resource import ResourceEditor
-from ocp_resources.storage_profile import StorageProfile
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
-from ocp_resources.volume_snapshot import VolumeSnapshot
 from ocp_utilities.infra import cluster_resource
+from openshift.dynamic.exceptions import NotFoundError
 
-from utilities.constants import TIMEOUT_1MIN, TIMEOUT_3MIN, TIMEOUT_5SEC, Images
-from utilities.storage import (
-    wait_for_succeeded_dv,
-    wait_for_volume_snapshot_ready_to_use,
-)
+from utilities.constants import TIMEOUT_1MIN, TIMEOUT_3MIN, TIMEOUT_6MIN, Images
 
-RHEL8_STR = "rhel8"
-RHEL8_IMAGE_STREAM = f"{RHEL8_STR}-image-stream"
+
+RHEL8_IMAGE_STREAM = "rhel8-image-stream"
 RHEL8_DIGEST = "947541648d7f12fd56d2224d55ce708d369f76ffeb4938c8846b287197f30970"
 # Login Red Hat Registry using the Customer Portal credentials,
 # and get the rhel8 digest from oc image info registry.redhat.io/rhel8/rhel-guest-image:8.4.0-423
@@ -32,46 +26,17 @@ RHEL8_DIGEST = "947541648d7f12fd56d2224d55ce708d369f76ffeb4938c8846b287197f30970
 LOGGER = logging.getLogger(__name__)
 
 
-def wait_for_succeeded_imported_object(
-    namespace, name, storage_with_import_cron_source_snapshot
-):
-    if storage_with_import_cron_source_snapshot:
-        wait_for_volume_snapshot_ready_to_use(namespace=namespace, name=name)
-    else:
-        wait_for_succeeded_dv(namespace=namespace, dv_name=name)
-
-
-def assert_first_imported_object_was_deleted(namespace, name):
+def wait_for_succeeded_dv(namespace, image_sha):
     samples = TimeoutSampler(
-        wait_timeout=TIMEOUT_3MIN,
-        sleep=TIMEOUT_5SEC,
-        func=lambda: cluster_resource(PersistentVolumeClaim)(
-            namespace=namespace, name=name
-        ).exists
-        or cluster_resource(VolumeSnapshot)(namespace=namespace, name=name).exists,
+        wait_timeout=TIMEOUT_1MIN,
+        sleep=5,
+        func=lambda: DataVolume(namespace=namespace.name, name=f"rhel8-{image_sha}"),
+        exceptions_dict={NotFoundError: []},
     )
-    try:
-        for sample in samples:
-            if not sample:
-                return
-    except TimeoutExpiredError:
-        LOGGER.error(
-            f"Garbage collection failed, first object '{name}' was not deleted"
-        )
-        raise
-
-
-@pytest.fixture()
-def storage_with_import_cron_source_snapshot(
-    storage_class_name_scope_function,
-):
-    sc_storage_profile = cluster_resource(StorageProfile)(
-        name=storage_class_name_scope_function
-    )
-    yield (
-        sc_storage_profile.instance.status.get("dataImportCronSourceFormat")
-        == "snapshot"
-    )
+    for sample in samples:
+        if sample:
+            sample.wait_for_dv_success(timeout=TIMEOUT_6MIN)
+            return sample
 
 
 @pytest.fixture()
@@ -99,71 +64,42 @@ def rhel8_image_stream(admin_client, namespace):
 def rhel8_latest_image_truncated_sha_from_image_stream(namespace, rhel8_image_stream):
     samples = TimeoutSampler(
         wait_timeout=TIMEOUT_1MIN,
-        sleep=TIMEOUT_5SEC,
+        sleep=5,
         func=lambda: rhel8_image_stream.instance.status.tags[0]["items"][0]["image"],
     )
     for sample in samples:
         if sample:
             match = re.match(r"^.*sha256:(.*)$", sample)
             assert match, f"image sha256 doesn't exist in {sample}"
-            return match.group(
-                1
-            )[
+            return match.group(1)[
                 0:12
             ]  # The DV is created by dataimportcron which named datasource_name + [0:12] of the digest
 
 
 @pytest.fixture()
-def data_import_cron_image_stream(namespace, storage_class_name_scope_function):
+def data_import_cron_image_stream(namespace, storage_class_matrix__function__):
     with cluster_resource(DataImportCron)(
-        name=f"{RHEL8_STR}-image-import-cron",
+        name="rhel8-image-import-cron",
         namespace=namespace.name,
         image_stream=RHEL8_IMAGE_STREAM,
-        storage_class=storage_class_name_scope_function,
+        storage_class=[*storage_class_matrix__function__][0],
         pull_method="node",
-        size=Images.Rhel.DEFAULT_DV_SIZE,
+        size="10Gi",
         schedule="* * * * *",
         garbage_collect="Outdated",
-        managed_data_source=RHEL8_STR,
+        managed_data_source="rhel8",
         imports_to_keep=1,
         bind_immediate_annotation=True,
-    ) as data_import_cron:
-        yield data_import_cron
+    ) as dic:
+        yield dic
 
 
 @pytest.fixture()
-def first_object_name(rhel8_latest_image_truncated_sha_from_image_stream):
-    # The DV is created by dataimportcron which named datasource_name + [0:12] of the digest
-    yield f"{RHEL8_STR}-{rhel8_latest_image_truncated_sha_from_image_stream}"
-
-
-@pytest.fixture()
-def first_imported_object(
-    namespace, first_object_name, storage_with_import_cron_source_snapshot
-):
-    wait_for_succeeded_imported_object(
-        namespace=namespace.name,
-        name=first_object_name,
-        storage_with_import_cron_source_snapshot=storage_with_import_cron_source_snapshot,
-    )
-
-
-@pytest.fixture()
-def second_object_name():
-    yield f"{RHEL8_STR}-{RHEL8_DIGEST[0:12]}"
-
-
-@pytest.fixture()
-def second_imported_object(
-    namespace,
-    second_object_name,
-    storage_with_import_cron_source_snapshot,
-):
-    wait_for_succeeded_imported_object(
-        namespace=namespace.name,
-        name=second_object_name,
-        storage_with_import_cron_source_snapshot=storage_with_import_cron_source_snapshot,
-    )
+def first_dv(namespace, rhel8_latest_image_truncated_sha_from_image_stream):
+    return wait_for_succeeded_dv(
+        namespace=namespace,
+        image_sha=rhel8_latest_image_truncated_sha_from_image_stream,
+    )  # The DV is created by dataimportcron which named datasource_name + [0:12] of the digest
 
 
 @pytest.fixture()
@@ -189,45 +125,28 @@ def rhel8_image_stream_digest_update(rhel8_image_stream):
 
 
 @pytest.fixture()
-def second_object_cleanup(
-    namespace,
-    second_object_name,
-    storage_with_import_cron_source_snapshot,
-):
-    yield
-    LOGGER.info(
-        f"Cleanup the remaining second_object '{second_object_name}' "
-        f"(DV/PVC or VolumeSnapshot) that was created by the DataImportCron"
-    )
-    resource_class = (
-        VolumeSnapshot if storage_with_import_cron_source_snapshot else DataVolume
-    )
-    cluster_resource(resource_class)(
-        namespace=namespace.name, name=second_object_name
-    ).clean_up()
+def second_dv(namespace):
+    return wait_for_succeeded_dv(namespace=namespace, image_sha=RHEL8_DIGEST[0:12])
 
 
 @pytest.mark.polarion("CNV-7602")
 def test_data_import_cron_garbage_collection(
+    admin_client,
     namespace,
-    second_object_cleanup,
     rhel8_image_stream,
     data_import_cron_image_stream,
-    first_imported_object,
-    first_object_name,
+    first_dv,
     rhel8_image_stream_digest_update,
-    second_imported_object,
-    second_object_name,
-    storage_with_import_cron_source_snapshot,
+    second_dv,
 ):
-    assert_first_imported_object_was_deleted(
-        namespace=namespace.name, name=first_object_name
+    samples = TimeoutSampler(
+        wait_timeout=TIMEOUT_3MIN, sleep=1, func=lambda: first_dv.pvc.exists
     )
-    resource_class = (
-        VolumeSnapshot
-        if storage_with_import_cron_source_snapshot
-        else PersistentVolumeClaim
-    )
-    assert cluster_resource(resource_class)(
-        namespace=namespace.name, name=second_object_name
-    ).exists, f"Second {resource_class.kind} '{second_object_name}' does not exist"
+    try:
+        for sample in samples:
+            if not sample:
+                break
+    except TimeoutExpiredError:
+        LOGGER.error(f"Garbage collection failed, {first_dv.pvc.name} is not deleted")
+        raise
+    assert second_dv.pvc.exists, f"Second PVC {second_dv.pvc.name} was deleted"

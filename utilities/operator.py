@@ -7,12 +7,10 @@ from contextlib import contextmanager
 from datetime import datetime
 from pprint import pformat
 
-import yaml
 from ocp_resources.catalog_source import CatalogSource
 from ocp_resources.cluster_operator import ClusterOperator
 from ocp_resources.cluster_service_version import ClusterServiceVersion
 from ocp_resources.image_content_source_policy import ImageContentSourcePolicy
-from ocp_resources.image_digest_mirror_set import ImageDigestMirrorSet
 from ocp_resources.installplan import InstallPlan
 from ocp_resources.machine_config_pool import MachineConfigPool
 from ocp_resources.namespace import Namespace
@@ -24,7 +22,6 @@ from ocp_resources.subscription import Subscription
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_utilities.infra import cluster_resource
 from openshift.dynamic.exceptions import ResourceNotFoundError
-from pyhelper_utils.shell import run_command
 from pytest_testconfig import config as py_config
 
 import utilities.infra
@@ -34,7 +31,6 @@ from utilities.constants import (
     DEFAULT_RESOURCE_CONDITIONS,
     FILTER_BY_OS_OPTION,
     ICSP_FILE,
-    IDMS_FILE,
     TIMEOUT_5MIN,
     TIMEOUT_5SEC,
     TIMEOUT_10MIN,
@@ -43,17 +39,21 @@ from utilities.constants import (
     TIMEOUT_20MIN,
     TIMEOUT_75MIN,
 )
-from utilities.data_collector import collect_cnv_information, collect_mcp_information
+from utilities.data_collector import (
+    collect_cnv_information,
+    collect_mcp_information,
+    collect_virt_launcher_pod_data,
+)
+
 
 LOGGER = logging.getLogger(__name__)
 
 
-def create_folder_and_mirror_file(
-    path_factory, operator_name, image, pull_secret, is_idms_file
-):
+def create_folder_and_icsp_file(path_factory, operator_name, image, pull_secret):
     temp_folder_path = path_factory.mktemp(f"{operator_name}-folder")
     folder_name = f"{temp_folder_path}/{operator_name}-manifest"
-    mirror_cmd = create_icsp_idms_command(
+    LOGGER.info(f"Create {operator_name} ICSP file {ICSP_FILE} in {folder_name}")
+    mirror_cmd = create_icsp_command(
         image=image,
         source_url=BREW_REGISTERY_SOURCE,
         folder_name=folder_name,
@@ -61,12 +61,10 @@ def create_folder_and_mirror_file(
         filter_options=f"--index-{FILTER_BY_OS_OPTION}",
     )
 
-    return generate_icsp_idms_file(
-        folder_name=folder_name, command=mirror_cmd, is_idms_file=is_idms_file
-    )
+    return generate_icsp_file(folder_name=folder_name, command=mirror_cmd)
 
 
-def create_icsp_idms_command(
+def create_icsp_command(
     image, source_url, folder_name, pull_secret=None, filter_options=""
 ):
     """
@@ -91,58 +89,40 @@ def create_icsp_idms_command(
     return base_command
 
 
-def generate_icsp_idms_file(folder_name, command, is_idms_file, cnv_version=None):
-    rc, _, _ = run_command(
-        command=shlex.split(command),
-        verify_stderr=False,
-        check=False,
+def generate_icsp_file(folder_name, command):
+    rc, _, _ = utilities.infra.run_command(
+        command=shlex.split(command), verify_stderr=False, check=False
     )
     assert rc
-    file_name = IDMS_FILE if is_idms_file else ICSP_FILE
-    absolute_file_name = os.path.join(folder_name, file_name)
+
+    icsp_file_path = os.path.join(folder_name, ICSP_FILE)
     assert os.path.isfile(
-        absolute_file_name
-    ), f"file does not exist in path {absolute_file_name}"
-    if cnv_version:
-        absolute_file_name = generate_unique_icsp_idms_file(
-            file_name=absolute_file_name,
-            version_string=cnv_version.lstrip("v").replace(".", ""),
-        )
-    return absolute_file_name
+        icsp_file_path
+    ), f"ICSP file does not exist in path {icsp_file_path}"
+
+    return icsp_file_path
 
 
-def generate_unique_icsp_idms_file(file_name, version_string):
-    # update the metadata.name value to generate unique ICSP/IDMS
-    with open(file_name, "r") as fd:
-        file_yaml = yaml.safe_load(fd.read())
-    file_yaml["metadata"]["name"] = f"iib-{version_string}"
-    with open(file_name, "w") as current_mirror_file:
-        yaml.dump(file_yaml, current_mirror_file)
-    new_file_name = file_name.replace(
-        file_name, f"{file_name.replace('.yaml', '')}{version_string}.yaml"
-    )
-    os.rename(file_name, new_file_name)
-    return new_file_name
-
-
-def create_icsp_idms_from_file(file_path):
-    LOGGER.info(f"Creating icsp/idms using file: {file_path}")
-    rc, _, _ = run_command(
-        command=shlex.split(f"oc create -f {file_path}"),
+def create_icsp_from_file(icsp_file_path):
+    LOGGER.info(f"Creating icsp using file: {icsp_file_path}")
+    rc, _, _ = utilities.infra.run_command(
+        command=shlex.split(f"oc create -f {icsp_file_path}"),
         verify_stderr=False,
         check=False,
     )
     assert rc
 
 
-def delete_existing_icsp_idms(name, is_idms_file):
-    resource_class = ImageDigestMirrorSet if is_idms_file else ImageContentSourcePolicy
-    LOGGER.info(f"Deleting {resource_class}.")
-    for resource_obj in cluster_resource(resource_class).get():
-        object_name = resource_obj.name
-        if object_name.startswith(name):
-            LOGGER.info(f"Deleting {resource_class} {object_name}.")
-            resource_obj.delete(wait=True)
+def delete_existing_icsp(
+    admin_client,
+    name,
+):
+    LOGGER.info("Deleting ImageContentSourcePolicy.")
+    for icsp in ImageContentSourcePolicy.get(dyn_client=admin_client):
+        icsp_name = icsp.name
+        if icsp_name.startswith(name):
+            LOGGER.info(f"Deleting ICSP {icsp_name}.")
+            icsp.delete(wait=True)
 
 
 def get_mcps_with_different_transition_times(
@@ -217,7 +197,7 @@ def get_mcps_with_all_machines_ready(machine_config_pools_list):
 
 
 def wait_for_mcp_updated_condition_true(
-    machine_config_pools_list, timeout, sleep=TIMEOUT_5SEC
+    machine_config_pools_list, timeout=TIMEOUT_75MIN, sleep=TIMEOUT_5SEC
 ):
     LOGGER.info(
         f"Waiting for MCPs to reach desired condition: {MachineConfigPool.Status.UPDATED}"
@@ -270,13 +250,13 @@ def consecutive_checks_for_mcp_condition(mcp_sampler, machine_config_pools_list)
             condition_type=MachineConfigPool.Status.UPDATED,
         )
         collect_cnv_information()
+        collect_virt_launcher_pod_data()
         raise
 
 
-def wait_for_mcp_update_end(machine_config_pools_list, timeout=TIMEOUT_75MIN):
+def wait_for_mcp_update_end(machine_config_pools_list):
     wait_for_mcp_updated_condition_true(
-        machine_config_pools_list=machine_config_pools_list,
-        timeout=timeout,
+        machine_config_pools_list=machine_config_pools_list
     )
     wait_for_mcp_ready_machine_count(
         machine_config_pools_list=machine_config_pools_list
@@ -576,10 +556,7 @@ def wait_for_csv_successful_state(admin_client, namespace_name, subscription_nam
 
 
 def wait_for_mcp_update_completion(
-    machine_config_pools_list,
-    initial_mcp_conditions,
-    nodes,
-    timeout=TIMEOUT_75MIN,
+    machine_config_pools_list, initial_mcp_conditions, nodes
 ):
     initial_updating_transition_times = get_mcp_updating_transition_times(
         mcp_conditions=initial_mcp_conditions
@@ -591,7 +568,6 @@ def wait_for_mcp_update_completion(
     )
     wait_for_mcp_update_end(
         machine_config_pools_list=machine_config_pools_list,
-        timeout=timeout,
     )
     wait_for_nodes_to_have_same_kubelet_version(nodes=nodes)
     wait_for_all_nodes_ready(nodes=nodes)
@@ -630,7 +606,7 @@ def get_nodes_not_ready(nodes):
 def wait_for_nodes_to_have_same_kubelet_version(nodes):
     node_versions = None
     sampler = TimeoutSampler(
-        wait_timeout=TIMEOUT_15MIN,
+        wait_timeout=TIMEOUT_5MIN,
         sleep=TIMEOUT_10SEC,
         func=lambda: {
             node.name: node.instance.status.nodeInfo.kubeletVersion for node in nodes
@@ -727,26 +703,20 @@ def update_image_in_catalog_source(dyn_client, image, catalog_source_name, cr_na
         )
 
 
-def update_subscription_source(subscription, subscription_source, subscription_channel):
+def update_subscription_source(subscription, subscription_source):
     LOGGER.info(
-        f"Update subscription {subscription.name} source to {subscription_source} on {subscription_channel} channel"
+        f"Update subscription {subscription.name} source to {subscription_source}"
     )
     ResourceEditor(
         {
             subscription: {
                 "spec": {
-                    "channel": subscription_channel,
-                    "installPlanApproval": "Manual",
                     "source": subscription_source,
+                    "installPlanApproval": "Manual",
                 }
             }
         }
     ).update()
-
-
-def cluster_with_icsp():
-    icsp_list = list(cluster_resource(ImageContentSourcePolicy).get())
-    return len(icsp_list) > 0
 
 
 def get_cluster_operator_status_conditions(admin_client, operator_conditions=None):
@@ -765,13 +735,13 @@ def get_cluster_operator_status_conditions(admin_client, operator_conditions=Non
                     and condition["status"]
                     and "ConsoleNotificationSyncDegraded" in condition["message"]
                 ):
-                    cluster_operator_status[operator_name][condition["type"]] = (
-                        Resource.Condition.Status.FALSE
-                    )
+                    cluster_operator_status[operator_name][
+                        condition["type"]
+                    ] = Resource.Condition.Status.FALSE
                 else:
-                    cluster_operator_status[operator_name][condition["type"]] = (
-                        condition["status"]
-                    )
+                    cluster_operator_status[operator_name][
+                        condition["type"]
+                    ] = condition["status"]
 
     return cluster_operator_status
 
@@ -820,7 +790,3 @@ def wait_for_cluster_operator_stabilize(admin_client, wait_timeout=TIMEOUT_20MIN
         LOGGER.error(f"Following cluster operators failed to stabilize: {sample}")
         if sample:
             raise
-
-
-def get_hco_csv_name_by_version(cnv_target_version):
-    return f"kubevirt-hyperconverged-operator.v{cnv_target_version}"

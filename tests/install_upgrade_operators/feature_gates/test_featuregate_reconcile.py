@@ -19,6 +19,7 @@ from utilities.constants import (
     KUBEVIRT_KUBEVIRT_HYPERCONVERGED,
 )
 
+
 pytestmark = pytest.mark.sno
 
 

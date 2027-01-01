@@ -46,6 +46,7 @@ from utilities.infra import (
 )
 from utilities.virt import VirtualMachineForTests, running_vm
 
+
 LOGGER = logging.getLogger(__name__)
 
 
@@ -79,6 +80,7 @@ def chaos_vm_rhel9(admin_client, chaos_namespace):
         namespace=chaos_namespace.name,
         image=Images.Rhel.RHEL9_REGISTRY_GUEST_IMG,
         memory_requests=Images.Rhel.DEFAULT_MEMORY_SIZE,
+        eviction=True,
     ) as vm:
         running_vm(vm=vm, wait_for_interfaces=False, check_ssh_connectivity=False)
         yield vm
@@ -120,6 +122,7 @@ def chaos_vm_rhel9_with_dv(admin_client, chaos_namespace, chaos_dv_rhel9):
             "metadata": chaos_dv_rhel9.res["metadata"],
             "spec": chaos_dv_rhel9.res["spec"],
         },
+        eviction=True,
     )
 
 

@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-import contextlib
 import shlex
 from ipaddress import ip_interface
 
@@ -13,12 +12,7 @@ from tests.network.utils import (
     update_cloud_init_extra_user_data,
 )
 from utilities.infra import name_prefix
-from utilities.network import (
-    cloud_init_network_data,
-    network_device,
-    network_nad,
-    verify_dhcpd_activated,
-)
+from utilities.network import cloud_init_network_data, network_device, network_nad
 from utilities.virt import (
     VirtualMachineForTests,
     fedora_vm_body,
@@ -26,13 +20,13 @@ from utilities.virt import (
     running_vm,
 )
 
+
 #: Test setup
 #       .........                                                                                      ..........
 #       |       |---eth1:10.200.0.1:                                              10.200.0.2:---eth1:|        |
 #       | VM-A  |---eth2:10.200.2.1    : multicast(ICMP), custom eth type test:    10.200.2.2:eth2---|  VM-B  |
 #       |       |---eth3:10.200.3.1    : DHCP test :                               10.200.3.2:eth3---|        |
 #       |.......|---eth4:10.200.4.1    : mpls test :                               10.200.4.2:eth4---|........|
-
 
 VMA_MPLS_LOOPBACK_IP = "10.200.100.1/32"
 VMA_MPLS_ROUTE_TAG = 100
@@ -248,7 +242,6 @@ class VirtualMachineAttachedToBridge(VirtualMachineForTests):
         super().to_dict()
 
 
-@contextlib.contextmanager
 def bridge_attached_vm(
     name,
     namespace,
@@ -287,13 +280,12 @@ def bridge_attached_vm(
         cloud_init_data=cloud_init_data,
         node_selector=node_selector,
     ) as vm:
+        vm.start()
         yield vm
 
 
 @pytest.fixture(scope="class")
-def l2_bridge_running_vm_a(
-    namespace, worker_node1, l2_bridge_all_nads, unprivileged_client
-):
+def l2_bridge_vm_a(namespace, worker_node1, l2_bridge_all_nads, unprivileged_client):
     dhcpd_data = DHCP_SERVER_CONF_FILE.format(
         DHCP_IP_SUBNET="10.200.3",
         DHCP_IP_RANGE_START=DHCP_IP_RANGE_START,
@@ -312,7 +304,7 @@ def l2_bridge_running_vm_a(
         "10.200.3.1",
         "10.200.4.1",
     ]
-    with bridge_attached_vm(
+    yield from bridge_attached_vm(
         name="vm-fedora-1",
         namespace=namespace.name,
         interfaces=l2_bridge_all_nads,
@@ -325,22 +317,18 @@ def l2_bridge_running_vm_a(
         mpls_route_next_hop="10.200.4.2",
         client=unprivileged_client,
         node_selector=worker_node1.hostname,
-    ) as vm:
-        running_vm(vm=vm, wait_for_cloud_init=True)
-        yield vm
+    )
 
 
 @pytest.fixture(scope="class")
-def l2_bridge_running_vm_b(
-    namespace, worker_node2, l2_bridge_all_nads, unprivileged_client
-):
+def l2_bridge_vm_b(namespace, worker_node2, l2_bridge_all_nads, unprivileged_client):
     interface_ip_addresses = [
         "10.200.0.2",
         "10.200.2.2",
         "10.200.3.2",
         "10.200.4.2",
     ]
-    with bridge_attached_vm(
+    yield from bridge_attached_vm(
         name="vm-fedora-2",
         namespace=namespace.name,
         interfaces=l2_bridge_all_nads,
@@ -352,9 +340,17 @@ def l2_bridge_running_vm_b(
         mpls_route_next_hop="10.200.4.1",
         client=unprivileged_client,
         node_selector=worker_node2.hostname,
-    ) as vm:
-        running_vm(vm=vm, wait_for_cloud_init=True)
-        yield vm
+    )
+
+
+@pytest.fixture(scope="class")
+def l2_bridge_running_vm_a(l2_bridge_vm_a):
+    return running_vm(vm=l2_bridge_vm_a)
+
+
+@pytest.fixture(scope="class")
+def l2_bridge_running_vm_b(l2_bridge_vm_b):
+    return running_vm(vm=l2_bridge_vm_b)
 
 
 @pytest.fixture(scope="class")
@@ -367,13 +363,14 @@ def eth3_nmcli_connection_uuid(l2_bridge_running_vm_b):
 
 
 @pytest.fixture(scope="class")
-def configured_l2_bridge_vm_a(l2_bridge_running_vm_a):
+def configured_l2_bridge_vm_a(
+    l2_bridge_vm_a, l2_bridge_vm_b, l2_bridge_running_vm_a, l2_bridge_running_vm_b
+):
     run_ssh_commands(
         host=l2_bridge_running_vm_a.ssh_exec,
         commands=[shlex.split(DHCP_SERVICE_RESTART)],
     )
-    verify_dhcpd_activated(vm=l2_bridge_running_vm_a)
-    return l2_bridge_running_vm_a
+    return l2_bridge_vm_a
 
 
 @pytest.fixture()

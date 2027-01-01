@@ -4,22 +4,19 @@ from copy import deepcopy
 import pytest
 from _pytest.outcomes import Failed
 from benedict import benedict
+from kubernetes.dynamic.exceptions import ForbiddenError
 from ocp_resources.resource import ResourceEditor
-from ocp_resources.utils import TimeoutExpiredError
 
-from tests.install_upgrade_operators.constants import (
-    CUSTOM_DATASOURCE_NAME,
-    KEY_PATH_SEPARATOR,
-)
+from tests.install_upgrade_operators.constants import KEY_PATH_SEPARATOR
 from tests.install_upgrade_operators.hco_enablement_golden_image_updates.utils import (
     CUSTOM_CRON_TEMPLATE,
-    get_template_dict_by_name,
-)
-from utilities.constants import (
     DATA_IMPORT_CRON_ENABLE,
-    SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME,
+    get_template_dict_by_name,
+    update_custom_template,
 )
-from utilities.hco import update_hco_templates_spec, wait_for_hco_conditions
+from utilities.constants import SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME
+from utilities.hco import wait_for_hco_conditions
+
 
 INVALID_ANNOTATION = (
     r"admission webhook.* denied the request: the dataimportcrontemplate.kubevirt.io/enable "
@@ -64,12 +61,11 @@ def updated_hco_cr_custom_template_disable(
     custom_template_dict = get_template_dict_with_updated_annotation(
         template=CUSTOM_CRON_TEMPLATE, updated_value="false"
     )
-    yield from update_hco_templates_spec(
+    yield from update_custom_template(
         admin_client=admin_client,
         hco_namespace=hco_namespace,
-        hyperconverged_resource=hyperconverged_resource_scope_class,
-        updated_template=custom_template_dict,
-        custom_datasource_name=CUSTOM_DATASOURCE_NAME,
+        hyperconverged_spec=hyperconverged_resource_scope_class,
+        custom_template=custom_template_dict,
         golden_images_namespace=golden_images_namespace,
     )
 
@@ -98,7 +94,7 @@ def test_disable_template_annotation_value(
 ):
     try:
         with pytest.raises(
-            TimeoutExpiredError,
+            ForbiddenError,
             match=INVALID_ANNOTATION,
         ):
             editor_hyperconverged_custom_template.update(backup_resources=True)

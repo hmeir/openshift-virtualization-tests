@@ -163,7 +163,6 @@ def vm_object_from_template(
         vm_dict=param_dict.get("vm_dict"),
         cpu_threads=param_dict.get("cpu_threads"),
         memory_requests=param_dict.get("memory_requests"),
-        memory_guest=param_dict.get("memory_guest"),
         network_model=param_dict.get("network_model"),
         network_multiqueue=param_dict.get("network_multiqueue"),
         ssh=param_dict.get("ssh", True),
@@ -236,6 +235,7 @@ def golden_image_vm_object_from_template_multi_rhel_os_multi_storage_scope_class
 @pytest.fixture(scope="class")
 def golden_image_vm_object_from_template_multi_windows_os_multi_storage_scope_class(
     request,
+    cluster_cpu_model_scope_class,
     unprivileged_client,
     namespace,
     windows_os_matrix__class__,
@@ -253,6 +253,7 @@ def golden_image_vm_object_from_template_multi_windows_os_multi_storage_scope_cl
 @pytest.fixture(scope="class")
 def golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class(
     request,
+    cluster_cpu_model_scope_class,
     unprivileged_client,
     namespace,
     fedora_os_matrix__class__,
@@ -269,6 +270,7 @@ def golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_cla
 
 @pytest.fixture(scope="class")
 def golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class(
+    cluster_cpu_model_scope_class,
     unprivileged_client,
     namespace,
     centos_os_matrix__class__,
@@ -305,6 +307,15 @@ def skip_efi_if_win_ver_below_11_or_2022(windows_os_matrix__class__):
         "2000"
     ) < parsed_os_ver < version.parse("2022"):
         pytest.skip("EFI is enabled by default only on Windows Server 2022 and above")
+
+
+@pytest.fixture()
+def skip_win_11_and_2022_on_fips_enabled_cluster(
+    fips_enabled_cluster, windows_os_matrix__class__
+):
+    win_ver = [*windows_os_matrix__class__][0]
+    if fips_enabled_cluster and win_ver in ("win-11", "win-2022"):
+        pytest.skip("Skip Win-11 and Win-2022 tests on FIPS enabled cluster")
 
 
 @pytest.fixture()

@@ -1,12 +1,9 @@
-from ocp_resources.utils import LOGGER, TimeoutExpiredError, TimeoutSampler
+import re
+
 from ocp_resources.virtual_machine_instance_types import VirtualMachineInstancetype
 from ocp_resources.virtual_machine_preferences import VirtualMachinePreference
-from ocp_utilities.infra import cluster_resource
 
-from utilities.constants import TIMEOUT_10MIN
-from utilities.virt import VirtualMachineForTests, fedora_vm_body
-
-NUM_TEST_VMS = 3
+from utilities.constants import CPU_MODEL_LABEL_PREFIX
 
 
 class InstanceTypeCommonFunctionClass:
@@ -32,15 +29,15 @@ class InstanceTypeCommonFunctionClass:
 
     def add_optional_spec(self, instance_type_spec):
         if self.dedicated_cpu_placement is not None:
-            instance_type_spec["cpu"]["dedicatedCPUPlacement"] = (
-                self.dedicated_cpu_placement
-            )
+            instance_type_spec["cpu"][
+                "dedicatedCPUPlacement"
+            ] = self.dedicated_cpu_placement
         if self.cpu_model:
             instance_type_spec["cpu"]["model"] = self.cpu_model
         if self.cpu_isolate_emulator_thread is not None:
-            instance_type_spec["cpu"]["isolateEmulatorThread"] = (
-                self.cpu_isolate_emulator_thread
-            )
+            instance_type_spec["cpu"][
+                "isolateEmulatorThread"
+            ] = self.cpu_isolate_emulator_thread
         if self.cpu_numa:
             instance_type_spec["cpu"]["numa"] = self.cpu_numa
         if self.cpu_realtime:
@@ -130,9 +127,9 @@ class VirtualMachinePreferenceCommonFunctionClass:
                 }
             }
         if self.clock_preferred_timer:
-            vm_preference_spec.setdefault("clock", {})["preferredTimer"] = (
-                self.clock_preferred_timer
-            )
+            vm_preference_spec.setdefault("clock", {})[
+                "preferredTimer"
+            ] = self.clock_preferred_timer
         if self.cpu_topology:
             vm_preference_spec["cpu"] = {"preferredCPUTopology": self.cpu_topology}
         if self.devices:
@@ -143,10 +140,6 @@ class VirtualMachinePreferenceCommonFunctionClass:
             vm_preference_spec["firmware"] = self.firmware
         if self.machine:
             vm_preference_spec["machine"] = self.machine
-        if self.storage_class:
-            vm_preference_spec["volumes"] = {
-                "preferredStorageClassName": self.storage_class
-            }
 
 
 class VirtualMachinePreferenceForTest(
@@ -167,7 +160,6 @@ class VirtualMachinePreferenceForTest(
         features=None,
         firmware=None,
         machine=None,
-        storage_class=None,
         **kwargs,
     ):
         self.clock_timezone = clock_timezone
@@ -178,7 +170,6 @@ class VirtualMachinePreferenceForTest(
         self.features = features
         self.firmware = firmware
         self.machine = machine
-        self.storage_class = storage_class
         super(VirtualMachinePreference, self).__init__(
             name=name,
             namespace=namespace,
@@ -189,69 +180,19 @@ class VirtualMachinePreferenceForTest(
         )
 
 
-def create_vms(
-    name_prefix, namespace_name, vm_count=NUM_TEST_VMS, client=None, ssh=True
-):
-    """
-    Create n number of fedora vms.
-
-    Args:
-        name_prefix (str): prefix to be used to name virtualmachines
-        namespace_name (str): Namespace to be used for vm creation
-        vm_count (int): Number of vms to be created
-        client (DynamicClient): DynamicClient object
-        ssh (bool): enable SSH on the VM
-
-    Returns:
-        list: List of VirtualMachineForTests
-    """
-    vms_list = []
-    for idx in range(vm_count):
-        vm_name = f"{name_prefix}-{idx}"
-        with cluster_resource(VirtualMachineForTests)(
-            name=vm_name,
-            namespace=namespace_name,
-            body=fedora_vm_body(name=vm_name),
-            teardown=False,
-            running=True,
-            ssh=ssh,
-            client=client,
-        ) as vm:
-            vms_list.append(vm)
-    return vms_list
-
-
-def wait_for_cr_labels_change(expected_value, component):
-    """
-    Waits for CR metadata.labels to reach expected values
-
-    Args:
-        expected_value (dict): expected value for metadata.labels
-        component (Resource): Resource object
-
-    Returns:
-        bool: Indicates a match is found
-
-    Raises:
-        TimeoutExpiredError: If the CR's metadata.labels does not match with expected value.
-    """
-    samplers = TimeoutSampler(
-        wait_timeout=TIMEOUT_10MIN,
-        sleep=5,
-        func=lambda: component.instance.metadata.labels,
-    )
-    label = None
-    try:
-        for label in samplers:
-            if label == expected_value:
-                LOGGER.info(
-                    f"For {component.name}: Found expected spec values: '{expected_value}'"
+def get_common_cpu_model(nodes, excluded_cpu):
+    nodes_common_cpu_model = {}
+    for node in nodes:
+        nodes_common_cpu_model[node.name] = set()
+        for label, value in node.labels.items():
+            match_object = re.match(rf"{CPU_MODEL_LABEL_PREFIX}/(.*)", label)
+            if (
+                match_object
+                and value == "true"
+                and not any(
+                    exclusion in match_object.group(1) for exclusion in excluded_cpu
                 )
-                return True
+            ):
+                nodes_common_cpu_model[node.name].add(match_object.group(1))
 
-    except TimeoutExpiredError:
-        LOGGER.error(
-            f"{component.name}: Timed out waiting for CR labels to reach expected value: '{expected_value}'"
-            f" current value:'{label}'"
-        )
-        raise
+    return set.intersection(*nodes_common_cpu_model.values())

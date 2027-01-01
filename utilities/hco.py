@@ -3,15 +3,12 @@ import logging
 from contextlib import contextmanager
 
 from ocp_resources.cdi import CDI
-from ocp_resources.data_source import DataSource
 from ocp_resources.hyperconverged import HyperConverged
 from ocp_resources.kubevirt import KubeVirt
 from ocp_resources.namespace import Namespace
 from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.resource import Resource, ResourceEditor, get_client
-from ocp_resources.ssp import SSP
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
-from ocp_utilities.infra import cluster_resource
 from openshift.dynamic.exceptions import ResourceNotFoundError
 from pytest_testconfig import py_config
 
@@ -22,19 +19,21 @@ from utilities.constants import (
     EXPECTED_STATUS_CONDITIONS,
     HCO_SUBSCRIPTION,
     IMAGE_CRON_STR,
-    SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME,
     TIMEOUT_2MIN,
     TIMEOUT_4MIN,
     TIMEOUT_10MIN,
     TIMEOUT_30MIN,
+    TLS_SECURITY_PROFILE,
     StorageClassNames,
 )
 from utilities.data_collector import collect_cnv_information
 from utilities.ssp import (
+    verify_ssp_pod_is_running,
     wait_for_at_least_one_auto_update_data_import_cron,
     wait_for_deleted_data_import_crons,
     wait_for_ssp_conditions,
 )
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -75,10 +74,18 @@ class ResourceEditorValidateHCOReconcile(ResourceEditor):
         self._consecutive_checks_count = consecutive_checks_count
         self.list_resource_reconcile = list_resource_reconcile or []
         LOGGER.info(f"Patches: {self.patches}")
+        self.hco_crypto_policy_update = (
+            True if TLS_SECURITY_PROFILE in str(self.patches) else False
+        )
 
     def update(self, backup_resources=False):
         super().update(backup_resources=backup_resources)
         if self.wait_for_reconcile_post_update:
+            if self.hco_crypto_policy_update:
+                verify_ssp_pod_is_running(
+                    dyn_client=self.admin_client,
+                    hco_namespace=self.hco_namespace,
+                )
             wait_for_hco_conditions(
                 admin_client=self.admin_client,
                 hco_namespace=self.hco_namespace,
@@ -88,6 +95,11 @@ class ResourceEditorValidateHCOReconcile(ResourceEditor):
 
     def restore(self):
         super().restore()
+        if self.hco_crypto_policy_update:
+            verify_ssp_pod_is_running(
+                dyn_client=self.admin_client,
+                hco_namespace=self.hco_namespace,
+            )
         wait_for_hco_conditions(
             admin_client=self.admin_client,
             hco_namespace=self.hco_namespace,
@@ -469,13 +481,7 @@ def hco_cr_jsonpatch_annotations_dict(component, path, value=None, op="add"):
 
 @contextmanager
 def update_hco_annotations(
-    resource,
-    path,
-    value=None,
-    overwrite_patches=False,
-    component="kubevirt",
-    op="add",
-    resource_list=None,
+    resource, path, value=None, overwrite_patches=False, component="kubevirt", op="add"
 ):
     """
     Update jsonpatch annotation in HCO CR.
@@ -487,11 +493,8 @@ def update_hco_annotations(
         overwrite_patches (bool): if True - overwrites existing jsonpatch annotation/s
         component (str): component getting json patched
         op (str): operation string
-        resource_list(list): list of resources that we should wait for reconciliation after restore
 
     """
-    if not resource_list:
-        resource_list = [KubeVirt]
     jsonpatch_key = (
         f"{HCO_JSONPATCH_ANNOTATION_COMPONENT_DICT[component]['api_group_prefix']}."
         f"{Resource.ApiGroup.KUBEVIRT_IO}/jsonpatch"
@@ -511,15 +514,14 @@ def update_hco_annotations(
     # {"op": "add", "path": "/spec/configuration/cpuModel", "value": "Haswell-noTSX"}]]'
     if resource_existing_jsonpatch_annotation and not overwrite_patches:
         hco_annotations_dict = hco_config_jsonpath_dict["metadata"]["annotations"]
-        hco_annotations_dict[jsonpatch_key] = (
-            f"{resource_existing_jsonpatch_annotation[:-1]},{hco_annotations_dict[jsonpatch_key][1:]}"
-        )
+        hco_annotations_dict[
+            jsonpatch_key
+        ] = f"{resource_existing_jsonpatch_annotation[:-1]},{hco_annotations_dict[jsonpatch_key][1:]}"
 
     editor = ResourceEditorValidateHCOReconcile(
         patches={
             resource: hco_config_jsonpath_dict,
         },
-        list_resource_reconcile=resource_list,
     )
     editor.update(backup_resources=True)
     yield
@@ -536,39 +538,3 @@ def is_hco_tainted(admin_client, hco_namespace):
         for condition in hco.instance.status.conditions
         if condition["type"] == "TaintedConfiguration"
     ]
-
-
-def wait_for_auto_boot_config_stabilization(admin_client, hco_namespace):
-    wait_for_ssp_conditions(admin_client=admin_client, hco_namespace=hco_namespace)
-    wait_for_hco_conditions(admin_client=admin_client, hco_namespace=hco_namespace)
-
-
-def update_hco_templates_spec(
-    admin_client,
-    hco_namespace,
-    hyperconverged_resource,
-    updated_template,
-    custom_datasource_name=None,
-    golden_images_namespace=None,
-):
-    with ResourceEditorValidateHCOReconcile(
-        patches={
-            hyperconverged_resource: {
-                "spec": {SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME: [updated_template]}
-            }
-        },
-        list_resource_reconcile=[SSP, CDI],
-        wait_for_reconcile_post_update=True,
-    ):
-        wait_for_auto_boot_config_stabilization(
-            admin_client=admin_client, hco_namespace=hco_namespace
-        )
-        yield updated_template
-    # delete the datasource associated with custom template that was created earlier, as it won't be cleaned up
-    # otherwise
-    if custom_datasource_name:
-        cluster_resource(DataSource)(
-            client=admin_client,
-            name=custom_datasource_name,
-            namespace=golden_images_namespace.name,
-        ).clean_up()

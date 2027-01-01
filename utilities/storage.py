@@ -4,23 +4,19 @@ import os
 import shlex
 import ssl
 from contextlib import contextmanager
-from typing import TYPE_CHECKING
 
 import kubernetes
 import requests
 from ocp_resources.cdi import CDI
 from ocp_resources.cdi_config import CDIConfig
-from ocp_resources.data_import_cron import DataImportCron
 from ocp_resources.data_source import DataSource
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.deployment import Deployment
-from ocp_resources.hostpath_provisioner import HostPathProvisioner
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.pod import Pod
 from ocp_resources.resource import NamespacedResource, ResourceEditor, get_client
 from ocp_resources.storage_class import StorageClass
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
-from ocp_resources.volume_snapshot import VolumeSnapshot
 from ocp_resources.volume_snapshot_class import VolumeSnapshotClass
 from ocp_utilities.infra import cluster_resource
 from openshift.dynamic.exceptions import NotFoundError
@@ -28,22 +24,15 @@ from pyhelper_utils.shell import run_ssh_commands
 from pytest_testconfig import config as py_config
 
 import utilities.infra
-import utilities.virt as virt_util
 from utilities import console
 from utilities.constants import (
     CNV_TEST_SERVICE_ACCOUNT,
-    HOSTPATH_PROVISIONER,
     HOTPLUG_DISK_SERIAL,
     HTTP_OK,
-    NET_UTIL_CONTAINER_IMAGE,
     OS_FLAVOR_WINDOWS,
     TIMEOUT_2MIN,
     TIMEOUT_3MIN,
     TIMEOUT_5MIN,
-    TIMEOUT_5SEC,
-    TIMEOUT_6MIN,
-    TIMEOUT_10MIN,
-    TIMEOUT_10SEC,
     TIMEOUT_20SEC,
     TIMEOUT_30MIN,
     TIMEOUT_60MIN,
@@ -51,8 +40,6 @@ from utilities.constants import (
 )
 from utilities.exceptions import UrlNotFoundError
 
-if TYPE_CHECKING:
-    pass
 
 SECURITY_CONTEXT = "securityContext"
 HOTPLUG_VOLUME = "hotplugVolume"
@@ -63,7 +50,23 @@ RESOURCE_MANAGED_BY_DATA_IMPORT_CRON_LABEL = (
 HOSTPATH_CSI = "hostpath-csi"
 HPP_CSI = "hpp-csi"
 
+
 LOGGER = logging.getLogger(__name__)
+
+
+def dv_reached_wffc_phase(dv):
+    try:
+        dv.wait_for_status(
+            status=StorageClass.VolumeBindingMode.WaitForFirstConsumer,
+            timeout=TIMEOUT_20SEC,
+        )
+        return True
+    except TimeoutExpiredError:
+        # We are not guaranteed to get to this status, can fail earlier
+        LOGGER.warning(
+            f"Status {StorageClass.VolumeBindingMode.WaitForFirstConsumer} wasn't reached,"
+            " failure occurred prior to consuming of PVC"
+        )
 
 
 def create_dummy_first_consumer_pod(
@@ -76,34 +79,21 @@ def create_dummy_first_consumer_pod(
     To consume PVCs that are not backed by DVs, just pass in pvc param
     Otherwise, it is needed to pass in dv
     """
-
     if not (pvc or dv):
         raise ValueError("Exactly one of the args: (dv,pvc) must be passed")
-    if dv:
-        for sample in TimeoutSampler(
-            wait_timeout=TIMEOUT_20SEC,
-            sleep=1,
-            func=lambda: (
-                dv.instance.get("status").get("phase")
-                in [
-                    "PendingPopulation",
-                    dv.Status.WAIT_FOR_FIRST_CONSUMER,
-                ]
-            ),
-        ):
-            if sample:
-                break
-    pvc = pvc or dv.pvc
-    with PodWithPVC(
-        namespace=pvc.namespace,
-        name=f"first-consumer-{pvc.name}",
-        pvc_name=pvc.name,
-        volume_mode=volume_mode,
-    ) as pod:
-        LOGGER.info(
-            f"Created dummy pod {pod.name} to be the first consumer of the PVC, "
-            "this triggers the start of CDI worker pods in case the PVC is backed by DV"
-        )
+    if pvc or dv_reached_wffc_phase(dv=dv):
+        pvc = pvc or dv.pvc
+        with PodWithPVC(
+            namespace=pvc.namespace,
+            name=f"first-consumer-{pvc.name}",
+            pvc_name=pvc.name,
+            volume_mode=volume_mode,
+        ) as pod:
+            LOGGER.info(
+                f"Created dummy pod {pod.name} to be the first consumer of the PVC, "
+                "this triggers the start of CDI worker pods in case the PVC is backed by DV"
+            )
+            pvc.wait_for_status(status=pvc.Status.BOUND)
 
 
 @contextmanager
@@ -291,6 +281,11 @@ def data_volume(
     with create_dv(**{k: v for k, v in dv_kwargs.items() if v is not None}) as dv:
         if params_dict.get("wait", True):
             if source == "upload":
+                dv.wait_for_condition(
+                    condition=DataVolume.Condition.Type.BOUND,
+                    status=DataVolume.Condition.Status.TRUE,
+                    timeout=TIMEOUT_5MIN,
+                )
                 dv.wait_for_status(
                     status=DataVolume.Status.UPLOAD_READY, timeout=TIMEOUT_3MIN
                 )
@@ -307,9 +302,10 @@ def data_volume(
                     # and bind_immediate is False (i.e bind_immediate annotation will be added, import will not wait
                     # first consumer)
                     # We will hand out a DV that has nothing on it, just waiting to be further consumed by kubevirt
-                    # It will be in a status 'PendingPopulation' (for csi storage)
+                    # It will be in a new status 'WaitForFirstConsumer' (this is how the caller wanted it)
                     dv.wait_for_status(
-                        status="PendingPopulation", timeout=TIMEOUT_10SEC
+                        status=StorageClass.VolumeBindingMode.WaitForFirstConsumer,
+                        timeout=10,
                     )
                 else:
                     dv.wait_for_dv_success(
@@ -401,13 +397,6 @@ def virtctl_volume(
         command.append("--persist")
 
     yield utilities.infra.run_virtctl_command(command=command, namespace=namespace)
-    # clean up:
-    command = [
-        "removevolume",
-        f"{vm_name}",
-        f"--volume-name={volume_name}",
-    ]
-    utilities.infra.run_virtctl_command(command=command, namespace=namespace)
 
 
 def virtctl_memory_dump(
@@ -549,7 +538,7 @@ class HttpDeployment(Deployment):
                             "containers": [
                                 {
                                     "name": "http",
-                                    "image": "quay.io/openshift-cnv/qe-cnv-tests-internal-http:v1.2.0",
+                                    "image": "quay.io/openshift-cnv/qe-cnv-tests-internal-http:v1.0.0",
                                     "imagePullPolicy": "Always",
                                     "command": ["/usr/sbin/nginx"],
                                     "readinessProbe": {
@@ -602,7 +591,8 @@ class ErrorMsg:
     CANNOT_CREATE_RESOURCE = r".*cannot create resource.*|.*has insufficient permissions in clone source namespace.*"
     CANNOT_DELETE_RESOURCE = r".*cannot delete resource.*|.*has insufficient permissions in clone source namespace.*"
     ASSUMING_PVC_SUCCESSFULLY_POPULATED = (
-        "PVC {pvc_name} already successfully {populated}"
+        "DataVolume already garbage-collected: Assuming PVC {pvc_namespace}/"
+        "{pvc_name} is successfully populated"
     )
 
 
@@ -638,7 +628,7 @@ class PodWithPVC(Pod):
                     "containers": [
                         {
                             "name": "runner",
-                            "image": NET_UTIL_CONTAINER_IMAGE,
+                            "image": "quay.io/openshift-cnv/qe-cnv-tests-net-util-container:latest",
                             "command": [
                                 "/bin/bash",
                                 "-c",
@@ -684,6 +674,7 @@ def data_volume_template_dict(
         source="pvc",
         storage_class=storage_class or source_dv_pvc_spec.storageClassName,
         volume_mode=volume_mode or source_dv_pvc_spec.volumeMode,
+        access_modes=",".join(source_dv_pvc_spec.accessModes),
         size=size or source_dv.size,
         source_pvc=source_dv.name,
         source_namespace=source_dv.namespace,
@@ -693,7 +684,15 @@ def data_volume_template_dict(
     return dv.res
 
 
-def data_volume_dict_modify_to_source_ref(dv, data_source):
+def data_volume_template_with_source_ref_dict(data_source):
+    data_source_pvc_dict = data_source.pvc.instance.to_dict()
+    dv = DataVolume(
+        name=data_source.name,
+        namespace=data_source.namespace,
+        size=data_source_pvc_dict["spec"]["resources"]["requests"]["storage"],
+        storage_class=data_source_pvc_dict["spec"]["storageClassName"],
+        api_name="storage",
+    )
     dv.to_dict()
     del dv.res["metadata"]["namespace"]
     del dv.res["spec"]["source"]
@@ -704,18 +703,6 @@ def data_volume_dict_modify_to_source_ref(dv, data_source):
         "namespace": data_source.namespace,
     }
     return dv.res
-
-
-def data_volume_template_with_source_ref_dict(data_source):
-    data_source_pvc_dict_spec = data_source.pvc.instance.to_dict()["spec"]
-    dv = cluster_resource(DataVolume)(
-        name=data_source.name,
-        namespace=data_source.namespace,
-        size=get_dv_size_from_datasource(data_source=data_source),
-        storage_class=data_source_pvc_dict_spec.get("storageClassName"),
-        api_name="storage",
-    )
-    return data_volume_dict_modify_to_source_ref(dv=dv, data_source=data_source)
 
 
 def get_images_server_url(schema="https"):
@@ -799,19 +786,13 @@ def run_command_on_cirros_vm_and_check_output(vm, command, expected_result):
 
 def assert_disk_serial(vm, command=shlex.split("sudo ls /dev/disk/by-id")):
     assert (
-        HOTPLUG_DISK_SERIAL
-        in run_ssh_commands(
-            host=vm.ssh_exec,
-            commands=command,
-            wait_timeout=TIMEOUT_2MIN,
-            sleep=TIMEOUT_5SEC,
-        )[0]
+        HOTPLUG_DISK_SERIAL in run_ssh_commands(host=vm.ssh_exec, commands=command)[0]
     ), f"hotplug disk serial id {HOTPLUG_DISK_SERIAL} is not in VM"
 
 
 def assert_hotplugvolume_nonexist_optional_restart(vm, restart=False):
     if restart:
-        virt_util.restart_vm_wait_for_running_vm(vm=vm)
+        vm.restart(wait=True)
     volume_status = vm.vmi.instance.status.volumeStatus[0]
     assert (
         HOTPLUG_VOLUME not in volume_status
@@ -887,17 +868,18 @@ class HppCsiStorageClass(StorageClass):
         HOSTPATH_CSI_PVC_TEMPLATE_LSO = f"{HPP_CSI}-pvc-template-lso"
 
     def __init__(self, name, storage_pool=None, teardown=True):
-        super().__init__(
-            name=name,
-            teardown=teardown,
-            provisioner=StorageClass.Provisioner.HOSTPATH_CSI,
-            reclaim_policy=StorageClass.ReclaimPolicy.DELETE,
-            volume_binding_mode=StorageClass.VolumeBindingMode.WaitForFirstConsumer,
-        )
+        super().__init__(name=name, teardown=teardown)
         self._storage_pool = storage_pool
 
     def to_dict(self):
         super().to_dict()
+        self.res.update(
+            {
+                "provisioner": StorageClass.Provisioner.HOSTPATH_CSI,
+                "reclaimPolicy": "Delete",
+                "volumeBindingMode": StorageClass.VolumeBindingMode.WaitForFirstConsumer,
+            }
+        )
         if self._storage_pool:
             self.res.update(
                 {
@@ -948,221 +930,35 @@ def create_cirros_dv_for_snapshot_dict(
     return dv.res
 
 
-def check_disk_count_in_vm(vm):
-    LOGGER.info("Check disk count.")
-    out = run_ssh_commands(
-        host=vm.ssh_exec,
-        commands=[shlex.split("lsblk | grep disk | grep -v SWAP| wc -l")],
-        wait_timeout=TIMEOUT_2MIN,
-        sleep=TIMEOUT_5SEC,
-    )[0].strip()
-    assert out == str(
-        len(vm.instance.spec.template.spec.domain.devices.disks)
-    ), "Failed to verify actual disk count against VMI"
+class OCSVirtualizationStorageClass(StorageClass):
+    def __init__(self, name, teardown=False):
+        super().__init__(name=name, teardown=teardown)
 
-
-def add_dv_to_vm(vm, dv_name=None, template_dv=None):
-    """
-    Add another DV to a VM
-
-    Can also be used to add a dataVolumeTemplate DV, just pass in template_dv param
-    """
-    if not (dv_name or template_dv):
-        raise ValueError(
-            "Either a dv_name (of an existing DV) or template_dv (dataVolumeTemplate spec) must be passed"
-        )
-    vm_instance = vm.instance.to_dict()
-    template_spec = vm_instance["spec"]["template"]["spec"]
-    dv_name = dv_name or template_dv["metadata"]["name"]
-    patch = {
-        "spec": {
-            "template": {
-                "spec": {
-                    "domain": {
-                        "devices": {
-                            "disks": [
-                                *template_spec["domain"]["devices"]["disks"],
-                                {"disk": {"bus": "virtio"}, "name": dv_name},
-                            ]
-                        }
-                    },
-                    "volumes": [
-                        *template_spec["volumes"],
-                        {"name": dv_name, "dataVolume": {"name": dv_name}},
-                    ],
-                },
-            },
-        }
-    }
-    if template_dv:
-        patch["spec"]["dataVolumeTemplates"] = [
-            *vm_instance["spec"].setdefault("dataVolumeTemplates", []),
-            template_dv,
-        ]
-    ResourceEditor(patches={vm: patch}).update()
-
-
-def get_hostpath_provisioner():
-    hostpath_provisioner = cluster_resource(HostPathProvisioner)(
-        name=HOSTPATH_PROVISIONER
-    )
-    return hostpath_provisioner.exists
-
-
-@contextmanager
-def update_default_sc(default, storage_class):
-    with ResourceEditor(
-        patches={
-            storage_class: {
-                "metadata": {
-                    "annotations": {
-                        "storageclass.kubernetes.io/is-default-class": str(
-                            default
-                        ).lower()
-                    },
-                    "name": storage_class.name,
+    def to_dict(self):
+        super().to_dict()
+        self.res.update(
+            {
+                "provisioner": StorageClass.Provisioner.CEPH_RBD,
+                "reclaimPolicy": "Delete",
+                "volumeBindingMode": StorageClass.VolumeBindingMode.Immediate,
+                "allowVolumeExpansion": True,
+                "parameters": {
+                    "clusterID": "openshift-storage",
+                    "csi.storage.k8s.io/controller-expand-secret-name": "rook-csi-rbd-provisioner",
+                    "csi.storage.k8s.io/controller-expand-secret-namespace": "openshift-storage",
+                    "csi.storage.k8s.io/fstype": "ext4",
+                    "csi.storage.k8s.io/node-stage-secret-name": "rook-csi-rbd-node",
+                    "csi.storage.k8s.io/node-stage-secret-namespace": "openshift-storage",
+                    "csi.storage.k8s.io/provisioner-secret-name": "rook-csi-rbd-provisioner",
+                    "csi.storage.k8s.io/provisioner-secret-namespace": "openshift-storage",
+                    "imageFeatures": "layering,deep-flatten,exclusive-lock,object-map,fast-diff",
+                    "imageFormat": "2",
+                    "mapOptions": "krbd:rxbounce",
+                    "mounter": "rbd",
+                    "pool": "ocs-storagecluster-cephblockpool",
                 },
             }
-        }
-    ):
-        yield
-
-
-def verify_dv_and_pvc_does_not_exist(name, namespace, timeout=TIMEOUT_10MIN):
-    dv = cluster_resource(DataVolume)(namespace=namespace, name=name)
-    pvc = cluster_resource(PersistentVolumeClaim)(namespace=namespace, name=name)
-
-    samples = TimeoutSampler(
-        wait_timeout=timeout, sleep=TIMEOUT_5SEC, func=lambda: dv.exists or pvc.exists
-    )
-    try:
-        for sample in samples:
-            if not sample:
-                return
-    except TimeoutExpiredError:
-        LOGGER.error(
-            f"The PVC and DV {name} should be deleted\n"
-            f"{pvc.instance.get('status', {})}"
         )
-        raise
-
-
-def wait_for_volume_snapshot_ready_to_use(namespace, name):
-    """Wait until the specified VolumeSnapshot exists and is ready to use.
-
-    Args:
-        namespace (str): Namespace name.
-        name (str): The name of the VolumeSnapshot to wait for.
-
-    Raises:
-        TimeoutError: If the VolumeSnapshot does not reach `readyToUse` within the timeout period.
-    """
-    ready_to_use_status = "readyToUse"
-    LOGGER.info(
-        f"Wait for VolumeSnapshot '{name}' in '{namespace}' to be '{ready_to_use_status}'"
-    )
-    volume_snapshot = cluster_resource(VolumeSnapshot)(namespace=namespace, name=name)
-    volume_snapshot.wait(timeout=TIMEOUT_10MIN)
-    try:
-        for sample in TimeoutSampler(
-            wait_timeout=TIMEOUT_5MIN,
-            sleep=TIMEOUT_5SEC,
-            func=lambda: volume_snapshot.instance.get("status", {}).get(
-                ready_to_use_status
-            )
-            is True,
-        ):
-            if sample:
-                LOGGER.info(
-                    f"VolumeSnapshot '{name}' in namespace '{namespace}' reached '{ready_to_use_status}'"
-                )
-                return volume_snapshot
-    except TimeoutExpiredError:
-        fail_msg = (
-            f"failed to reach {ready_to_use_status} status"
-            if volume_snapshot.exists
-            else "failed to create"
-        )
-        LOGGER.error(f"The volume snapshot {name} {fail_msg}")
-        raise
-
-
-def wait_for_succeeded_dv(namespace, dv_name):
-    dv = cluster_resource(DataVolume)(namespace=namespace, name=dv_name)
-    try:
-        samples = TimeoutSampler(
-            wait_timeout=TIMEOUT_2MIN,
-            sleep=TIMEOUT_5SEC,
-            func=lambda: dv.exists,
-        )
-        for sample in samples:
-            if sample:
-                dv.wait_for_dv_success(timeout=TIMEOUT_6MIN)
-                return
-    except TimeoutExpiredError:
-        fail_msg = (
-            f"failed to import successfully\n {dv.instance}"
-            if dv.exists
-            else "does not exist"
-        )
-        LOGGER.error(f"The DV {dv_name} {fail_msg}")
-        raise
-
-
-def get_data_sources_managed_by_data_import_cron(namespace):
-    return list(
-        cluster_resource(DataSource).get(
-            namespace=namespace,
-            label_selector=RESOURCE_MANAGED_BY_DATA_IMPORT_CRON_LABEL,
-        )
-    )
-
-
-def re_import_boot_sources(admin_client, namespace):
-    """
-    Delete PVCs/DataVolumes, VolumeSnapshots, and DataImportCrons from a namespace,
-    in order to re-import the common boot sources.
-
-    Args:
-        admin_client (:obj: `DynamicClient`): admin client.
-        namespace (str): namespace name.
-    """
-    try:
-        utilities.infra.delete_resources_from_namespace_by_type(
-            resources_types=[
-                PersistentVolumeClaim,
-                DataVolume,
-                VolumeSnapshot,
-                DataImportCron,
-            ],
-            namespace=namespace,
-        )
-
-        for data_source in get_data_sources_managed_by_data_import_cron(
-            namespace=namespace
-        ):
-            LOGGER.info(
-                f"Waiting for DataSource {data_source.name} consistent ready status"
-            )
-            utilities.infra.wait_for_consistent_resource_conditions(
-                dynamic_client=admin_client,
-                expected_conditions={
-                    DataSource.Condition.READY: DataSource.Condition.Status.TRUE
-                },
-                resource_kind=DataSource,
-                namespace=namespace,
-                total_timeout=TIMEOUT_10MIN,
-                consecutive_checks_count=6,
-                resource_name=data_source.name,
-            )
-    except (TimeoutExpiredError, Exception) as e:
-        fail_message = (
-            "Failed to re-import boot sources, exiting the pytest execution"
-            if isinstance(e, TimeoutExpiredError)
-            else str(e)
-        )
-        LOGGER.error(fail_message)
-        return e
 
 
 def validate_file_exists_in_url(url):
@@ -1171,22 +967,3 @@ def validate_file_exists_in_url(url):
     )
     if response.status_code != HTTP_OK:
         raise UrlNotFoundError(url_request=response)
-
-
-def get_dv_size_from_datasource(data_source: DataSource) -> str | int | None:
-    """
-    Returns the DataVolume size from a DataSource's underlying instance.
-
-    Args:
-        data_source: DataSource whose underlying instance size or restore size to read.
-
-    Returns:
-        The storage request value (str or int) from spec.resources.requests.storage if present;
-        otherwise the restore size from status.restoreSize; None if neither exists.
-    """
-    source_dict = data_source.source.instance.to_dict()
-    source_spec_dict = source_dict["spec"]
-    dv_size = source_spec_dict.get("resources", {}).get("requests", {}).get(
-        "storage"
-    ) or source_dict.get("status", {}).get("restoreSize")
-    return dv_size

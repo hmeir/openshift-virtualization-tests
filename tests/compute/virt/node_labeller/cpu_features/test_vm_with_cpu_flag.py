@@ -1,7 +1,6 @@
 """
 VM with CPU flag
 """
-
 import pytest
 from ocp_resources.utils import TimeoutExpiredError
 from ocp_utilities.infra import cluster_resource
@@ -9,16 +8,17 @@ from ocp_utilities.infra import cluster_resource
 from utilities.constants import TIMEOUT_1MIN
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
+
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 
 
 @pytest.fixture()
-def cpu_flag_vm_positive(cluster_common_node_cpu, namespace, unprivileged_client):
+def cpu_flag_vm_positive(nodes_common_cpu_model, namespace, unprivileged_client):
     name = "vm-cpu-flags-positive"
     with cluster_resource(VirtualMachineForTests)(
         name=name,
         namespace=namespace.name,
-        cpu_flags={"model": cluster_common_node_cpu},
+        cpu_flags={"model": nodes_common_cpu_model},
         body=fedora_vm_body(name=name),
         client=unprivileged_client,
     ) as vm:
@@ -63,7 +63,7 @@ def test_vm_with_cpu_flag_negative(cpu_flag_vm_negative):
 
 
 @pytest.mark.polarion("CNV-1269")
-def test_vm_with_cpu_flag_positive_case(cpu_flag_vm_positive, cluster_common_node_cpu):
+def test_vm_with_cpu_flag_positive_case(cpu_flag_vm_positive, nodes_common_cpu_model):
     """
     Test VM with cpu flag, test CPU model and SSH connectivity
     """
@@ -72,5 +72,5 @@ def test_vm_with_cpu_flag_positive_case(cpu_flag_vm_positive, cluster_common_nod
         cpu_flag_vm_positive.instance["spec"]["template"]["spec"]["domain"]["cpu"][
             "model"
         ]
-        == cluster_common_node_cpu
+        == nodes_common_cpu_model
     )

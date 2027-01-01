@@ -2,16 +2,14 @@ from copy import deepcopy
 
 import pytest
 
-from tests.install_upgrade_operators.constants import CUSTOM_DATASOURCE_NAME
 from tests.install_upgrade_operators.hco_enablement_golden_image_updates.utils import (
     CUSTOM_CRON_TEMPLATE,
     get_template_dict_by_name,
     get_templates_by_type_from_hco_status,
-)
-from utilities.hco import (
-    update_hco_templates_spec,
+    update_custom_template,
     wait_for_auto_boot_config_stabilization,
 )
+
 
 pytestmark = pytest.mark.gating
 
@@ -54,12 +52,11 @@ def updated_hco_cr_custom_template_scope_class(
     hyperconverged_resource_scope_class,
     golden_images_namespace,
 ):
-    yield from update_hco_templates_spec(
+    yield from update_custom_template(
         admin_client=admin_client,
         hco_namespace=hco_namespace,
-        hyperconverged_resource=hyperconverged_resource_scope_class,
-        updated_template=CUSTOM_CRON_TEMPLATE,
-        custom_datasource_name=CUSTOM_DATASOURCE_NAME,
+        hyperconverged_spec=hyperconverged_resource_scope_class,
+        custom_template=CUSTOM_CRON_TEMPLATE,
         golden_images_namespace=golden_images_namespace,
     )
 
@@ -119,16 +116,14 @@ class TestCustomTemplates:
             hco_status_templates=hyperconverged_status_templates_scope_function,
             template_type="commonTemplate",
         )
-        assert not common_templates, (
-            f"{error_message_base}, hco.status did not get updated to"
-            f" remove commonTemplates: {common_templates}"
-        )
+        assert (
+            not common_templates
+        ), f"{error_message_base}, hco.status did not get updated to remove commonTemplates: {common_templates}"
 
         assert len(ssp_spec_templates_scope_function) == 1, (
             f"{error_message_base} SSP.spec did not get updated to remove existing "
             f"commonTemplates: {ssp_spec_templates_scope_function}"
         )
-        assert not image_stream_names, (
-            f"{error_message_base} ImageStream resources were not "
-            f"removed as expected: {image_stream_names}"
-        )
+        assert (
+            not image_stream_names
+        ), f"{error_message_base} ImageStream resources were not removed as expected: {image_stream_names}"

@@ -1,6 +1,10 @@
 import os
 
 from ocp_resources.datavolume import DataVolume
+from ocp_resources.deployment import Deployment
+from ocp_resources.pod import Pod
+from ocp_resources.replicaset import ReplicaSet
+from ocp_resources.service import Service
 from ocp_resources.template import Template
 from ocp_resources.virtual_machine import VirtualMachine
 
@@ -13,8 +17,8 @@ from utilities.constants import (
     BASE_ARTIFACTORY_LOCATION,
     BREW_REGISTERY_SOURCE,
     CNV_OPERATORS,
-    CNV_PROMETHEUS_RULES,
     HCO_CATALOG_SOURCE,
+    INTEL,
     IPV4_STR,
     IPV6_STR,
     LINUX_BRIDGE,
@@ -27,6 +31,7 @@ from utilities.constants import (
 )
 from utilities.infra import get_latest_os_dict_list
 from utilities.storage import HppCsiStorageClass
+
 
 global config
 
@@ -59,6 +64,7 @@ disconnected_cluster = False
 
 linux_bridge_cni = "cnv-bridge"
 bridge_tuning = "cnv-tuning"
+nodes_cpu_architecture = INTEL  # INTEL = "Intel" AMD = "AMD"
 
 windows_username = "Administrator"
 windows_password = "Heslo123"
@@ -109,7 +115,7 @@ legacy_hpp_storage_class_matrix = [
 
 storage_class_matrix = [
     {
-        StorageClassNames.CEPH_RBD_VIRTUALIZATION: {
+        StorageClassNames.CEPH_RBD: {
             "volume_mode": DataVolume.VolumeMode.BLOCK,
             "access_mode": DataVolume.AccessMode.RWX,
             "default": True,
@@ -184,6 +190,19 @@ rhel_os_matrix = [
             DV_SIZE_STR: Images.Rhel.DEFAULT_DV_SIZE,
             TEMPLATE_LABELS_STR: {
                 OS_STR: "rhel7.9",
+                WORKLOAD_STR: Template.Workload.SERVER,
+                FLAVOR_STR: Template.Flavor.TINY,
+            },
+        }
+    },
+    {
+        "rhel-8-7": {
+            OS_VERSION_STR: "8.7",
+            IMAGE_NAME_STR: Images.Rhel.RHEL8_7_IMG,
+            IMAGE_PATH_STR: os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL8_7_IMG),
+            DV_SIZE_STR: Images.Rhel.DEFAULT_DV_SIZE,
+            TEMPLATE_LABELS_STR: {
+                OS_STR: "rhel8.7",
                 WORKLOAD_STR: Template.Workload.SERVER,
                 FLAVOR_STR: Template.Flavor.TINY,
             },
@@ -317,13 +336,13 @@ windows_os_matrix = [
 
 fedora_os_matrix = [
     {
-        "fedora-38": {
-            IMAGE_NAME_STR: Images.Fedora.FEDORA38_IMG,
-            IMAGE_PATH_STR: os.path.join(Images.Fedora.DIR, Images.Fedora.FEDORA38_IMG),
+        "fedora-37": {
+            IMAGE_NAME_STR: Images.Fedora.FEDORA37_IMG,
+            IMAGE_PATH_STR: os.path.join(Images.Fedora.DIR, Images.Fedora.FEDORA37_IMG),
             DV_SIZE_STR: Images.Fedora.DEFAULT_DV_SIZE,
             LATEST_RELEASE_STR: True,
             TEMPLATE_LABELS_STR: {
-                OS_STR: "fedora38",
+                OS_STR: "fedora37",
                 WORKLOAD_STR: Template.Workload.SERVER,
                 FLAVOR_STR: Template.Flavor.TINY,
             },
@@ -393,10 +412,11 @@ cnv_crd_matrix = ALL_CNV_CRDS
 cnv_crypto_policy_matrix = [TLS_OLD_POLICY, TLS_CUSTOM_POLICY]
 
 cnv_related_object_matrix = ALL_HCO_RELATED_OBJECTS
-cnv_prometheus_rules_matrix = CNV_PROMETHEUS_RULES
+
 
 cnv_deployment_matrix = ALL_CNV_DEPLOYMENTS
 cnv_daemonset_matrix = ALL_CNV_DAEMONSETS
+nmo_removal_matrix = [Service, ReplicaSet, Deployment, Pod]
 pod_resource_validation_matrix = [{"cpu": 5}, {"memory": None}]
 cnv_operators_matrix = CNV_OPERATORS
 

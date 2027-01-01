@@ -11,6 +11,7 @@ from utilities.constants import TIMEOUT_4MIN, TIMEOUT_5SEC, TIMEOUT_11MIN
 from utilities.exceptions import ResourceValueError
 from utilities.infra import get_pods
 
+
 LOGGER = logging.getLogger(__name__)
 MAX_DESIRED_LATENCY_MILLISECONDS = "200"
 
@@ -150,9 +151,8 @@ def assert_successful_checkup(unprivileged_client, configmap, job, checkup_ns):
             f"maxLatencyNanoSec is not valid:"
             f" {configmap_data['status.result.maxLatencyNanoSec']}"
         )
-        assert (
-            int(configmap_data["status.result.maxLatencyNanoSec"]) / 1000000
-            < int(MAX_DESIRED_LATENCY_MILLISECONDS)
+        assert int(configmap_data["status.result.maxLatencyNanoSec"]) / 1000000 < int(
+            MAX_DESIRED_LATENCY_MILLISECONDS
         ), f"maxLatencyNanoSec is not valid: {configmap_data['status.result.maxLatencyNanoSec']}"
         assert (
             int(configmap_data["status.result.minLatencyNanoSec"]) > 0
@@ -178,7 +178,7 @@ def wait_for_job_failure(job):
         timeout = TIMEOUT_11MIN
     else:
         timeout = TIMEOUT_4MIN
-    job_status = "not available"
+    sample = None
     try:
         job_status = TimeoutSampler(
             wait_timeout=timeout,
@@ -186,23 +186,17 @@ def wait_for_job_failure(job):
             func=lambda: job.instance.status.conditions[0],
         )
         for sample in job_status:
-            if (
-                sample["type"] == job.Status.FAILED
-                and sample["status"] == job.Condition.Status.TRUE
-            ):
-                return
-            if (
-                sample["type"] == job.Status.SUCCEEDED
-                and sample["status"] == job.Condition.Status.TRUE
-            ):
-                raise ResourceValueError(
-                    f"Job {job.name} has succeeded and should have failed."
-                )
+            if sample["status"] == job.Condition.Status.TRUE:
+                if sample["type"] == job.Status.FAILED:
+                    return
+                if sample["type"] == job.Status.SUCCEEDED:
+                    raise ResourceValueError(
+                        f"Job {job.name} has succeeded and should have failed."
+                    )
     except TimeoutExpiredError:
-        for status in job_status:
-            LOGGER.error(
-                f"Job {job.name} current status is {status} and not {job.Status.FAILED} as expected."
-            )
+        LOGGER.error(
+            f"Job {job.name} current status is {sample} and not {job.Status.FAILED} as expected."
+        )
         raise
 
 
@@ -221,9 +215,7 @@ def verify_failure_reason_in_log(
     pod_last_log_line = get_pod_last_log_line(
         unprivileged_client=unprivileged_client, job=job, checkup_ns=checkup_ns
     )
-    assert re.compile(
-        failure_message_regex
-    ).search(
+    assert re.compile(failure_message_regex).search(
         pod_last_log_line
     ), f"Error message expected: {failure_message_regex}. Error message received: {pod_last_log_line}."
 

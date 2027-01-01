@@ -19,6 +19,7 @@ from tests.compute.ssp.supported_os.common_templates import utils
 from tests.os_params import FEDORA_LATEST_LABELS
 from utilities.constants import DATA_SOURCE_NAME, DATA_SOURCE_NAMESPACE, Images
 
+
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 
 LOGGER = logging.getLogger(__name__)
@@ -37,6 +38,10 @@ VM_EXPECTED_ANNOTATION_KEYS = [
     Template.VMAnnotations.FLAVOR,
     Template.VMAnnotations.OS,
     Template.VMAnnotations.WORKLOAD,
+]
+WIN_EXPERIMENTAL_LIST = [
+    f"name.{Template.Labels.OS}/win11",
+    f"name.{Template.Labels.OS}/win2k22",
 ]
 
 
@@ -73,6 +78,7 @@ def get_windows_templates_list():
     windows_os_list = [
         windows10,
         windows11,
+        "windows2k12r2",
         "windows2k16",
         "windows2k19",
         "windows2k22",
@@ -161,7 +167,6 @@ def verify_annotations_match(obj_annotations, expected):
     return sorted(obj_annotations) == sorted(expected)
 
 
-@pytest.mark.gating
 @pytest.mark.polarion("CNV-1069")
 def test_base_templates_annotations(
     skip_not_openshift, base_templates, common_templates_expected_list
@@ -170,12 +175,10 @@ def test_base_templates_annotations(
     Check all CNV templates exists, by label: template.kubevirt.io/type=base
     """
     base_templates = [template.name.split("-v")[0] for template in base_templates]
-    extra_templates = set(base_templates) - set(common_templates_expected_list)
-    missing_templates = set(common_templates_expected_list) - set(base_templates)
 
     assert not set(base_templates) ^ set(common_templates_expected_list), (
-        f"Not all base CNV templates exist\n extra templates: {extra_templates}\n "
-        f"missing templates: {missing_templates}",
+        f"Not all base CNV templates exist\n existing templates:\n "
+        f"{base_templates} expected:\n {common_templates_expected_list}",
     )
 
 
@@ -362,7 +365,9 @@ def test_common_templates_machine_type(
         != machine_type_from_kubevirt_config
     ]
 
-    assert not unmatched_templates, f"Templates with machine-type that do not match kubevirt cm: {unmatched_templates}"
+    assert (
+        not unmatched_templates
+    ), f"Templates with machine-type that do not match kubevirt cm: {unmatched_templates}"
 
 
 @pytest.mark.polarion("CNV-5002")
@@ -404,27 +409,35 @@ def test_common_templates_golden_images_params(base_templates):
                         template.name: f"{DATA_SOURCE_NAMESPACE} wrong namespace {gi_params['value']}"
                     }
                 )
-    assert not unmatched_templates, f"The following templates fail on golden images verification: {unmatched_templates}"
+    assert (
+        not unmatched_templates
+    ), f"The following templates fail on golden images verification: {unmatched_templates}"
 
 
 @pytest.mark.polarion("CNV-5599")
 def test_provide_support_annotations(base_templates, templates_provider_support_dict):
     """Verify provider, provider-support-level and provider-url annotations"""
 
-    unmatched_annotations = {}
+    unmatched_templates = {}
     for template in base_templates:
         template_annotations_dict = template.instance.to_dict()["metadata"][
             "annotations"
         ]
-        template_os_name = re.search(r"([a-z]+).*", template.name).group(1)
+        template_os_name = (
+            "windows_experimental"
+            if any(
+                win_os_name in template_annotations_dict
+                for win_os_name in WIN_EXPERIMENTAL_LIST
+            )
+            else re.search(r"([a-z]+).*", template.name).group(1)
+        )
         for key, value in templates_provider_support_dict[template_os_name].items():
-            annotation = template_annotations_dict.get(key)
-            if annotation != value:
-                unmatched_annotations[template.name] = {key: annotation}
-    assert not unmatched_annotations, (
-        "The following templates annotations fail on provider and support"
-        f" verification: {unmatched_annotations}"
-    )
+            if template_annotations_dict.get(key) != value:
+                unmatched_templates[template.name] = template_annotations_dict
+                break
+    assert (
+        not unmatched_templates
+    ), f"The following templates fail on provider and support verification: {unmatched_templates}"
 
 
 @pytest.mark.polarion("CNV-6874")

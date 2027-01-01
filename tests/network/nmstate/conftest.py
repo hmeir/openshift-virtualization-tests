@@ -3,6 +3,7 @@
 import logging
 
 import pytest
+from ocp_resources.namespace import Namespace
 
 from tests.network.utils import wait_for_address_on_iface
 from utilities.constants import LINUX_BRIDGE, NMSTATE_HANDLER
@@ -14,6 +15,7 @@ from utilities.infra import (
 )
 from utilities.network import network_device
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -136,3 +138,10 @@ def nmstate_ds(admin_client, nmstate_namespace):
         daemonset_name=NMSTATE_HANDLER,
         namespace_name=nmstate_namespace.name,
     )
+
+
+@pytest.fixture(scope="session")
+def nmstate_namespace(admin_client):
+    nmstate_ns = Namespace(name="openshift-nmstate")
+    assert nmstate_ns.exists, "Namespace openshift-nmstate doesn't exist"
+    return nmstate_ns

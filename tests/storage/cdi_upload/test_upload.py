@@ -7,7 +7,6 @@ Upload tests
 import logging
 import multiprocessing
 import time
-from time import sleep
 
 import pytest
 import sh
@@ -31,7 +30,8 @@ from utilities.constants import (
     TIMEOUT_15SEC,
     Images,
 )
-from utilities.storage import check_disk_count_in_vm, downloaded_image
+from utilities.storage import downloaded_image
+
 
 LOGGER = logging.getLogger(__name__)
 HTTP_UNAUTHORIZED = 401
@@ -180,7 +180,7 @@ def test_successful_upload_with_supported_formats(
         )
         dv.wait_for_dv_success()
         with storage_utils.create_vm_from_dv(dv=dv) as vm_dv:
-            check_disk_count_in_vm(vm=vm_dv)
+            storage_utils.check_disk_count_in_vm(vm=vm_dv)
 
 
 @pytest.mark.parametrize(
@@ -208,6 +208,11 @@ def test_successful_upload_token_validity(
     upload_file_path,
 ):
     dv = data_volume_multi_storage_scope_function
+    dv.wait_for_condition(
+        condition=DataVolume.Condition.Type.BOUND,
+        status=DataVolume.Condition.Status.TRUE,
+        timeout=TIMEOUT_5MIN,
+    )
     dv.wait_for_status(status=DataVolume.Status.UPLOAD_READY, timeout=TIMEOUT_3MIN)
     with cluster_resource(UploadTokenRequest)(
         name=dv.name,
@@ -232,11 +237,7 @@ def test_successful_upload_token_validity(
             status=DataVolume.Condition.Status.TRUE,
             timeout=TIMEOUT_5MIN,
         )
-        dv.wait_for_condition(
-            condition=DataVolume.Condition.Type.READY,
-            status=DataVolume.Condition.Status.TRUE,
-            timeout=TIMEOUT_5MIN,
-        )
+        dv.wait_for_dv_success()
 
 
 @pytest.mark.parametrize(
@@ -286,16 +287,15 @@ def _upload_image(dv_name, namespace, storage_class, local_name, size=None):
         size=size,
         storage_class=storage_class,
     ) as dv:
-        LOGGER.info("Wait for DV to be UploadReady")
         dv.wait_for_status(status=DataVolume.Status.UPLOAD_READY, timeout=TIMEOUT_5MIN)
         with cluster_resource(UploadTokenRequest)(
             name=dv_name,
             namespace=namespace.name,
-            pvc_name=dv.pvc.name,
+            pvc_name=dv_name,
         ) as utr:
             token = utr.create().status.token
-            sleep(5)
-            LOGGER.info("Ensure upload was successful")
+            LOGGER.info(f"Ensure upload was successful for {dv_name}")
+
             wait_for_upload_response_code(
                 token=token, data=local_name, response_code=HTTP_OK
             )
@@ -312,6 +312,7 @@ def test_successful_concurrent_uploads(
     dvs_processes = []
     storage_class = [*storage_class_matrix__module__][0]
     available_pv = PersistentVolume(name=namespace).max_available_pvs
+    LOGGER.info(f"Available PV(s): {available_pv}")
     for dv in range(available_pv):
         dv_process = multiprocessing.Process(
             target=_upload_image,
@@ -319,7 +320,6 @@ def test_successful_concurrent_uploads(
         )
         dv_process.start()
         dvs_processes.append(dv_process)
-
     for dvs in dvs_processes:
         dvs.join()
         if dvs.exitcode != 0:

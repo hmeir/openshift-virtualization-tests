@@ -16,6 +16,7 @@ from tests.compute.virt.gpu.utils import (
 from utilities.constants import GPU_DEVICE_NAME, Images
 from utilities.virt import get_windows_os_dict
 
+
 pytestmark = [
     pytest.mark.post_upgrade,
     pytest.mark.usefixtures(

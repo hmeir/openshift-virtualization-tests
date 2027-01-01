@@ -72,7 +72,6 @@ class VirtualMachineClusterPreferenceForTest(
         features=None,
         firmware=None,
         machine=None,
-        storage_class=None,
         preference_spec_file_to_load=None,
         **kwargs,
     ):
@@ -84,7 +83,6 @@ class VirtualMachineClusterPreferenceForTest(
         self.features = features
         self.firmware = firmware
         self.machine = machine
-        self.storage_class = storage_class
         self.preference_spec_file_to_load = preference_spec_file_to_load
         super(VirtualMachineClusterPreference, self).__init__(
             name=name, client=client, teardown=teardown, yaml_file=yaml_file, **kwargs

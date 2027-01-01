@@ -32,6 +32,6 @@ spec:
       terminationGracePeriodSeconds: 30
       volumes:
       - containerDisk:
-          image: quay.io/openshift-cnv/qe-cnv-tests-fedora:38
+          image: quay.io/openshift-cnv/qe-cnv-tests-fedora:37
         name: containerdisk
 status: {}

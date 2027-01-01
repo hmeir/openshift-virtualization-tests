@@ -1,7 +1,6 @@
 """
 vGPU VM
 """
-
 import pytest
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 
@@ -79,7 +78,7 @@ def hco_cr_with_mdev_permitted_hostdevices(
             hyperconverged_resource_scope_class: {
                 "spec": {
                     "mediatedDevicesConfiguration": {
-                        "mediatedDeviceTypes": [MDEV_TYPE]
+                        "mediatedDevicesTypes": [MDEV_TYPE]
                     },
                     "permittedHostDevices": {
                         "mediatedDevices": [
@@ -112,10 +111,10 @@ def hco_cr_with_node_specific_mdev_permitted_hostdevices(
             hyperconverged_resource_scope_class: {
                 "spec": {
                     "mediatedDevicesConfiguration": {
-                        "mediatedDeviceTypes": [MDEV_TYPE],
+                        "mediatedDevicesTypes": [MDEV_TYPE],
                         "nodeMediatedDeviceTypes": [
                             {
-                                "mediatedDeviceTypes": [MDEV_GRID_T4_16Q_TYPE],
+                                "mediatedDevicesTypes": [MDEV_GRID_T4_16Q_TYPE],
                                 "nodeSelector": {
                                     "kubernetes.io/hostname": [*gpu_nodes][1].name
                                 },

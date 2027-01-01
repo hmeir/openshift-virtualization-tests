@@ -15,6 +15,7 @@ from utilities.constants import Images
 from utilities.hco import ResourceEditorValidateHCOReconcile
 from utilities.storage import virtctl_upload_dv
 
+
 FS_OVERHEAD_20 = 0.2
 
 
@@ -30,7 +31,7 @@ def assert_fs_overhead_added(actual_size, requested_size):
 
 
 @pytest.fixture()
-def skip_if_cannot_specify_volume_mode_in_virtctl(
+def skip_when_default_volume_mode_not_fs(
     storage_class_with_filesystem_volume_mode,
 ):
     volume_mode = cluster_resource(StorageProfile)(
@@ -124,7 +125,7 @@ def test_import_vm_with_specify_fs_overhead(
 
 @pytest.mark.polarion("CNV-8637")
 def test_upload_dv_with_specify_fs_overhead(
-    skip_if_cannot_specify_volume_mode_in_virtctl,
+    skip_when_default_volume_mode_not_fs,
     updated_fs_overhead_20_with_hco,
     uploaded_cirros_dv,
 ):

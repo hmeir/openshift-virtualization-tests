@@ -10,12 +10,8 @@ from tests.install_upgrade_operators.pod_validation.utils import (
     validate_cnv_pods_resource_request,
     validate_priority_class_value,
 )
-from utilities.constants import (
-    HOSTPATH_PROVISIONER,
-    HOSTPATH_PROVISIONER_CSI,
-    HPP_POOL,
-)
-from utilities.storage import get_hostpath_provisioner
+from utilities.constants import HOSTPATH_PROVISIONER, HOSTPATH_PROVISIONER_CSI, HPP_POOL
+
 
 pytestmark = pytest.mark.sno
 
@@ -24,12 +20,9 @@ LOGGER = logging.getLogger(__name__)
 
 @pytest.fixture()
 def cnv_pods_by_type(cnv_pod_matrix__function__, cnv_pods, sno_cluster):
-    if (
-        sno_cluster or not get_hostpath_provisioner()
-    ) and cnv_pod_matrix__function__ == HOSTPATH_PROVISIONER_CSI:
+    if sno_cluster and cnv_pod_matrix__function__ == HOSTPATH_PROVISIONER_CSI:
         pytest.skip(
-            f"{cnv_pod_matrix__function__} test won't be run against SNO cluster or cluster "
-            f"without {HOSTPATH_PROVISIONER}"
+            f"{cnv_pod_matrix__function__} test won't be run against SNO cluster"
         )
     pod_list = [
         pod for pod in cnv_pods if pod.name.startswith(cnv_pod_matrix__function__)

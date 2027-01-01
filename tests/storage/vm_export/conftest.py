@@ -1,7 +1,6 @@
 """
 Pytest conftest file for CNV VMExport tests
 """
-
 import base64
 
 import pytest

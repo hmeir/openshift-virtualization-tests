@@ -3,12 +3,10 @@
 """
 Pytest conftest file for CNV Storage snapshots tests
 """
-
 import logging
 import shlex
 
 import pytest
-from ocp_resources.datavolume import DataVolume
 from ocp_resources.role_binding import RoleBinding
 from ocp_resources.virtual_machine_snapshot import VirtualMachineSnapshot
 from ocp_utilities.infra import cluster_resource
@@ -17,12 +15,8 @@ from pyhelper_utils.shell import run_ssh_commands
 from tests.storage.snapshots.constants import WINDOWS_DIRECTORY_PATH
 from tests.storage.snapshots.utils import assert_directory_existence
 from tests.storage.utils import create_windows19_vm, set_permissions
-from utilities.constants import (
-    TIMEOUT_2MIN,
-    TIMEOUT_5SEC,
-    TIMEOUT_10MIN,
-    UNPRIVILEGED_USER,
-)
+from utilities.constants import TIMEOUT_10MIN, UNPRIVILEGED_USER
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -34,7 +28,6 @@ def permissions_for_dv(namespace):
     """
     with set_permissions(
         role_name="datavolume-cluster-role",
-        role_api_groups=[DataVolume.api_group],
         verbs=["*"],
         permissions_to_resources=["datavolumes", "datavolumes/source"],
         binding_name="role-bind-data-volume",
@@ -51,7 +44,7 @@ def windows_vm_for_snapshot(
     request,
     namespace,
     unprivileged_client,
-    modern_cpu_for_migration,
+    nodes_common_modern_cpu_models,
     storage_class_matrix_snapshot_matrix__module__,
 ):
     with create_windows19_vm(
@@ -59,7 +52,7 @@ def windows_vm_for_snapshot(
         namespace=namespace.name,
         client=unprivileged_client,
         vm_name=request.param["vm_name"],
-        cpu_model=modern_cpu_for_migration,
+        cpu_model=nodes_common_modern_cpu_models,
         storage_class=[*storage_class_matrix_snapshot_matrix__module__][0],
     ) as vm:
         yield vm
@@ -68,14 +61,9 @@ def windows_vm_for_snapshot(
 @pytest.fixture()
 def snapshot_windows_directory(windows_vm_for_snapshot):
     cmd = shlex.split(
-        f'powershell -command "New-Item -Path {WINDOWS_DIRECTORY_PATH} -ItemType Directory -Force"',
+        f'powershell -command "New-Item -Path {WINDOWS_DIRECTORY_PATH} -ItemType Directory"',
     )
-    run_ssh_commands(
-        host=windows_vm_for_snapshot.ssh_exec,
-        commands=cmd,
-        wait_timeout=TIMEOUT_2MIN,
-        sleep=TIMEOUT_5SEC,
-    )
+    run_ssh_commands(host=windows_vm_for_snapshot.ssh_exec, commands=cmd)
     assert_directory_existence(
         expected_result=True,
         windows_vm=windows_vm_for_snapshot,
@@ -102,12 +90,7 @@ def snapshot_dirctory_removed(windows_vm_for_snapshot, windows_snapshot):
     cmd = shlex.split(
         f'powershell -command "Remove-Item -Path {WINDOWS_DIRECTORY_PATH} -Recurse"',
     )
-    run_ssh_commands(
-        host=windows_vm_for_snapshot.ssh_exec,
-        commands=cmd,
-        wait_timeout=TIMEOUT_2MIN,
-        sleep=TIMEOUT_5SEC,
-    )
+    run_ssh_commands(host=windows_vm_for_snapshot.ssh_exec, commands=cmd)
     assert_directory_existence(
         expected_result=False,
         windows_vm=windows_vm_for_snapshot,
@@ -122,11 +105,6 @@ def file_created_during_snapshot(windows_vm_for_snapshot, windows_snapshot):
     cmd = shlex.split(
         f'powershell -command "for($i=1; $i -le 100; $i++){{$i| Out-File -FilePath {file} -Append}}"',
     )
-    run_ssh_commands(
-        host=windows_vm_for_snapshot.ssh_exec,
-        commands=cmd,
-        wait_timeout=TIMEOUT_2MIN,
-        sleep=TIMEOUT_5SEC,
-    )
+    run_ssh_commands(host=windows_vm_for_snapshot.ssh_exec, commands=cmd)
     windows_snapshot.wait_snapshot_done(timeout=TIMEOUT_10MIN)
     windows_vm_for_snapshot.stop(wait=True)

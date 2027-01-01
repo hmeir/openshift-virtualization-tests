@@ -16,6 +16,7 @@ from utilities.constants import NamespacesNames
 from utilities.data_collector import get_data_collector_dict
 from utilities.infra import ResourceMismatch, cluster_resource
 
+
 LOGGER = logging.getLogger(__name__)
 MUST_GATHER_VM_NAME_PREFIX = "must-gather-vm"
 VM_FILE_SUFFIX = ["bridge.txt", "ip.txt", "ruletables.txt", "dumpxml.xml"]
@@ -23,7 +24,6 @@ VALIDATE_UID_NAME = (("metadata", "uid"), ("metadata", "name"))
 VALIDATE_FIELDS = (("spec",),) + VALIDATE_UID_NAME
 TABLE_IP_FILTER = "table ip filter"
 TABLE_IP_NAT = "table ip nat"
-BRIDGE_COMMAND = "bridge link show"
 
 # TODO: this is a workaround for an openshift bug
 # An issue was opened in openshift for this:
@@ -258,24 +258,23 @@ def compare_webhook_svc_contents(
                 cnv_must_gather,
                 f"webhooks/validating/{webhook_resource.name}/service.yaml",
             )
-        webhooks_resource_instance_service = webhook_resource.instance.webhooks[0][
-            "clientConfig"
-        ].get("service")
-        if webhooks_resource_instance_service:
-            webhooks_svc_name = webhooks_resource_instance_service["name"]
-            webhooks_svc_namespace = webhooks_resource_instance_service["namespace"]
-            svc_resources = list(
-                cluster_resource(Service).get(
-                    dyn_client=dyn_client, namespace=webhooks_svc_namespace
-                )
+        webhooks_resource_instance = webhook_resource.instance.webhooks
+        webhooks_svc_name = webhooks_resource_instance[0]["clientConfig"]["service"][
+            "name"
+        ]
+        webhooks_svc_namespace = webhooks_resource_instance[0]["clientConfig"][
+            "service"
+        ]["namespace"]
+        svc_resources = list(
+            cluster_resource(Service).get(
+                dyn_client=dyn_client, namespace=webhooks_svc_namespace
             )
-            for svc_resource in svc_resources:
-                if webhooks_svc_name == svc_resource.name:
-                    compare_resource_values(
-                        resource=svc_resource, path=service_file, checks=checks
-                    )
-        else:
-            continue
+        )
+        for svc_resource in svc_resources:
+            if webhooks_svc_name == svc_resource.name:
+                compare_resource_values(
+                    resource=svc_resource, path=service_file, checks=checks
+                )
 
 
 def get_must_gather_output_file(path):
@@ -380,10 +379,9 @@ def assert_files_exists_for_running_vms(base_path, running_vms):
         if files_not_present:
             files_not_collected[vm.name] = files_not_present
 
-    assert not files_not_collected, (
-        f"Files are not present:{files_not_collected} for running VM's. Current "
-        f"data: {files_info}"
-    )
+    assert (
+        not files_not_collected
+    ), f"Files are not present:{files_not_collected} for running VM's. Current data:{files_info}"
 
 
 def assert_path_not_exists_for_stopped_vms(base_path, stopped_vms):
@@ -473,13 +471,13 @@ def assert_must_gather_stopped_vm_yaml_file_collection(
                 file_content = yaml.safe_load(vm_yaml.read())
                 # VM's ["spec"]["running"] has boolean value.
                 if file_content["spec"]["running"]:
-                    vms_path_and_running_status["vm_running_status"][vm_name] = (
-                        vm.instance.spec.running
-                    )
+                    vms_path_and_running_status["vm_running_status"][
+                        vm_name
+                    ] = vm.instance.spec.running
         else:
-            vms_path_and_running_status["path_not_exists"][vm_name] = (
-                vm_yaml_file_path_exists
-            )
+            vms_path_and_running_status["path_not_exists"][
+                vm_name
+            ] = vm_yaml_file_path_exists
     assert not vms_path_and_running_status, (
         f"Stopped VM's validation failed due to {vms_path_and_running_status.keys()}. "
         f"All data: {vms_path_and_running_status}"

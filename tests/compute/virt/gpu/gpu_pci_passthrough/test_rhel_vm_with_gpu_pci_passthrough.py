@@ -21,6 +21,7 @@ from tests.os_params import RHEL_LATEST, RHEL_LATEST_LABELS, RHEL_LATEST_OS
 from utilities.constants import GPU_DEVICE_NAME, TIMEOUT_5SEC, VGPU_DEVICE_NAME
 from utilities.virt import CIRROS_IMAGE, VirtualMachineForTests
 
+
 pytestmark = [
     pytest.mark.post_upgrade,
     pytest.mark.usefixtures(

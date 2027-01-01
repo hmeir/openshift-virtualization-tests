@@ -9,6 +9,7 @@ from utilities.constants import TIMEOUT_5SEC, TIMEOUT_10MIN
 from utilities.exceptions import ResourceValueError
 from utilities.infra import raise_multiple_exceptions
 
+
 LOGGER = logging.getLogger(__name__)
 DISABLED_CPU_LABEL_VALUE = "false"
 ENABLED_CPU_LABEL_VALUE = "true"
@@ -40,10 +41,9 @@ def worker1_supported_cpu_models_labels(worker_node1):
         if label_name.startswith(CPU_MODEL_LABEL_PREFIX)
         and label_value == ENABLED_CPU_LABEL_VALUE
     ]
-    assert node_cpu_models_labels, (
-        f"Node {worker_node1.name} does not have labels starting "
-        f"with {CPU_MODEL_LABEL_PREFIX}"
-    )
+    assert (
+        node_cpu_models_labels
+    ), f"Node {worker_node1.name} does not have labels starting with {CPU_MODEL_LABEL_PREFIX}"
     return node_cpu_models_labels
 
 

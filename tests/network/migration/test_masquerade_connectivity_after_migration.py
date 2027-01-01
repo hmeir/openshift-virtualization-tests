@@ -20,6 +20,7 @@ from utilities.virt import (
     wait_for_console,
 )
 
+
 LOGGER = logging.getLogger(__name__)
 
 
@@ -42,7 +43,7 @@ def running_vm_static(
 @pytest.fixture(scope="module")
 def running_vm_for_migration(
     unprivileged_client,
-    cpu_for_migration,
+    nodes_common_cpu_model,
     namespace,
 ):
     name = "vm-for-migration"
@@ -51,7 +52,7 @@ def running_vm_for_migration(
         name=name,
         body=fedora_vm_body(name=name),
         client=unprivileged_client,
-        cpu_model=cpu_for_migration,
+        cpu_model=nodes_common_cpu_model,
     ) as vm:
         running_vm(vm=vm, check_ssh_connectivity=False)
         yield vm

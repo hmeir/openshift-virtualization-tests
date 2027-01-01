@@ -20,16 +20,34 @@ from tests.network.utils import DHCP_SERVICE_RESTART
 from utilities.constants import LINUX_BRIDGE, NODE_TYPE_WORKER_LABEL
 from utilities.network import (
     BondNodeNetworkConfigurationPolicy,
+    EthernetNetworkConfigurationPolicy,
     VLANInterfaceNodeNetworkConfigurationPolicy,
     network_device,
     network_nad,
 )
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
+
 LOGGER = logging.getLogger(__name__)
 
 
 pytestmark = pytest.mark.usefixtures("workers_type")
+
+
+@pytest.fixture(scope="module")
+def base_ethernet_interface_for_vlan_creation(vlan_base_iface):
+    # W/A for BZ 2017623 <skip-bug-check>, which requires direct setting of the interface that serves
+    # as the VLAN base interface.
+    # As this BZ was fixed in CNV v4.14 and will not be back-ported, this W/A should remain permanent (and not depend
+    # on the bug fix) for all versions prior to 4.14.
+    with EthernetNetworkConfigurationPolicy(
+        name=f"{vlan_base_iface}-temp",
+        ipv4_enable=False,
+        ipv4_dhcp=False,
+        ipv6_enable=False,
+        interfaces_name=[vlan_base_iface],
+    ) as temp_interface:
+        yield temp_interface
 
 
 @pytest.fixture(scope="module")
@@ -41,6 +59,7 @@ def vlan_index_number_for_all_nodes(vlan_index_number):
 @pytest.fixture(scope="class")
 def vlan_iface_dhcp_client_1(
     vlan_base_iface,
+    base_ethernet_interface_for_vlan_creation,
     dhcp_client_1,
     vlan_index_number_for_all_nodes,
 ):
@@ -66,6 +85,7 @@ def vlan_iface_dhcp_client_1(
 @pytest.fixture(scope="class")
 def vlan_iface_dhcp_client_2(
     vlan_base_iface,
+    base_ethernet_interface_for_vlan_creation,
     dhcp_client_2,
     vlan_index_number_for_all_nodes,
 ):
@@ -92,6 +112,7 @@ def vlan_iface_dhcp_client_2(
 def vlan_iface_on_dhcp_client_2_with_different_tag(
     skip_if_no_multinic_nodes,
     vlan_base_iface,
+    base_ethernet_interface_for_vlan_creation,
     vlan_index_number,
     dhcp_client_nodes,
     dhcp_client_2,
@@ -107,11 +128,12 @@ def vlan_iface_on_dhcp_client_2_with_different_tag(
         yield vlan_iface
 
 
-@pytest.fixture()
+@pytest.fixture(scope="module")
 def vlan_iface_on_all_worker_nodes(
     skip_if_no_multinic_nodes,
     label_schedulable_nodes,
     vlan_base_iface,
+    base_ethernet_interface_for_vlan_creation,
     vlan_index_number_for_all_nodes,
 ):
     with VLANInterfaceNodeNetworkConfigurationPolicy(
@@ -173,7 +195,7 @@ def running_dhcp_server_vm(dhcp_server_vm):
 
 @pytest.fixture(scope="module")
 def dhcp_server_bridge(dhcp_server_vlan_iface, worker_node1):
-    bridge_name = "dhcp-server-br"
+    bridge_name = f"{dhcp_server_vlan_iface.iface_name}-br"
     with network_device(
         interface_type=LINUX_BRIDGE,
         nncp_name=f"{bridge_name}-nncp",
@@ -205,6 +227,7 @@ def dhcp_server_vlan_iface(
     skip_if_no_multinic_nodes,
     worker_node1,
     vlan_base_iface,
+    base_ethernet_interface_for_vlan_creation,
     vlan_index_number_for_all_nodes,
 ):
     with VLANInterfaceNodeNetworkConfigurationPolicy(
@@ -268,6 +291,7 @@ def vlan_iface_bond_dhcp_client_1(
     index_number,
     skip_if_no_multinic_nodes,
     hosts_common_available_ports,
+    base_ethernet_interface_for_vlan_creation,
     dhcp_client_1,
     vlan_index_number_for_all_nodes,
 ):
@@ -295,6 +319,7 @@ def vlan_iface_bond_dhcp_client_2(
     index_number,
     skip_if_no_multinic_nodes,
     hosts_common_available_ports,
+    base_ethernet_interface_for_vlan_creation,
     dhcp_client_2,
     vlan_iface_bond_dhcp_client_1,
     vlan_index_number_for_all_nodes,

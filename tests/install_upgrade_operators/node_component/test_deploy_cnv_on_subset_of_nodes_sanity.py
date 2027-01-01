@@ -22,6 +22,7 @@ from tests.install_upgrade_operators.node_component.utils import (
 )
 from utilities.hco import ResourceEditorValidateHCOReconcile
 
+
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.gating]
 
 
@@ -326,6 +327,7 @@ class TestDeployCNVOnSubsetOfClusterNodes:
         expected_node_by_label,
         nodes_labeled,
     ):
+
         assert nodes_labeled["op1"] == expected_node_by_label["op1"]
         # Verify all the operators are moved to master-0
         verify_all_components_on_node(

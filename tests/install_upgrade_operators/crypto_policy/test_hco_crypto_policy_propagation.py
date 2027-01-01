@@ -14,6 +14,7 @@ from tests.install_upgrade_operators.crypto_policy.utils import (
 )
 from utilities.constants import TLS_SECURITY_PROFILE
 
+
 LOGGER = logging.getLogger(__name__)
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 

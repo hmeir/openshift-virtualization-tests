@@ -3,7 +3,6 @@
 """
 CDI data protection test suite
 """
-
 import logging
 
 import pytest
@@ -20,6 +19,7 @@ from utilities.storage import (
     sc_is_hpp_with_immediate_volume_binding,
     sc_volume_binding_mode_is_wffc,
 )
+
 
 LOGGER = logging.getLogger(__name__)
 

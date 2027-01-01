@@ -21,6 +21,7 @@ from utilities.virt import (
     running_vm,
 )
 
+
 pytestmark = pytest.mark.destructive
 
 LOGGER = logging.getLogger(__name__)

@@ -1,7 +1,6 @@
 """
 Test VLAN network interfaces on hosts network only (not on CNV VM).
 """
-
 import logging
 
 import pytest
@@ -13,7 +12,11 @@ from tests.network.host_network.vlan.utils import (
 )
 from utilities.infra import ExecCommandOnPod
 
+
 LOGGER = logging.getLogger(__name__)
+
+
+pytestmark = pytest.mark.usefixtures("skip_if_workers_vms")
 
 
 class TestVlanInterface:

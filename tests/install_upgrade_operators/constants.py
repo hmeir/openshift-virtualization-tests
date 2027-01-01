@@ -1,5 +1,6 @@
 from utilities.constants import ENABLE_COMMON_BOOT_IMAGE_IMPORT
 
+
 HCO_CR_CERT_CONFIG_CA_KEY = "ca"
 HCO_CR_CERT_CONFIG_KEY = "certConfig"
 HCO_CR_CERT_CONFIG_SERVER_KEY = "server"
@@ -32,7 +33,6 @@ EXPECTED_KUBEVIRT_HARDCODED_FEATUREGATES = [
     "CPUNodeDiscovery",
     "Snapshot",
     "HotplugVolumes",
-    "HotplugNICs",
     "ExpandDisks",
     "GPU",
     "HostDevices",
@@ -43,7 +43,6 @@ EXPECTED_KUBEVIRT_HARDCODED_FEATUREGATES = [
     "VMExport",
     "KubevirtSeccompProfile",
     "DisableCustomSELinuxPolicy",
-    "VMPersistentState",
 ]
 EXPECTED_CDI_HARDCODED_FEATUREGATES = [
     "HonorWaitForFirstConsumer",
@@ -53,17 +52,6 @@ HCO_DEFAULT_FEATUREGATES = {
     DEPLOY_TEKTON_TASK: FG_DISABLED,
     DISABLE_MDEV_CONFIGURATION: FG_DISABLED,
     ENABLE_COMMON_BOOT_IMAGE_IMPORT: FG_ENABLED,
-    PERSISTENT_RESERVATION: FG_DISABLED,
     NON_ROOT: FG_ENABLED,
     WITH_HOST_PASSTHROUGH_CPU: FG_DISABLED,
-    "deployVmConsoleProxy": FG_DISABLED,
-    "enableManagedTenantQuota": FG_DISABLED,
 }
-CUSTOM_DATASOURCE_NAME = "custom-datasource"
-WORKLOAD_UPDATE_STRATEGY_KEY_NAME = "workloadUpdateStrategy"
-
-KONFLUX_IDMS_NAME = "zz-cnv-icsp-fallback"
-KONFLUX_MIRROR_BASE_URL = "quay.io/openshift-virtualization/konflux-builds"
-RH_IDMS_SOURCE = "registry.redhat.io/container-native-virtualization"
-KONFLUX_PIPELINE = "Konflux"
-BREW_MIRROR_BASE_URL = "brew.registry.redhat.io/container-native-virtualization"

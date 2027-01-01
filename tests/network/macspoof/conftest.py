@@ -20,6 +20,7 @@ from utilities.network import (
 )
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
+
 ETH1_INTERFACE_NAME = "eth1"
 BRIDGE_NAME = "br1macspoof"
 MAC_ADDRESS_SPOOF = "02:00:b5:b5:b5:c9"

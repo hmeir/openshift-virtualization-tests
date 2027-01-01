@@ -21,6 +21,7 @@ from utilities.constants import (
 )
 from utilities.infra import exit_pytest_execution
 
+
 LOGGER = logging.getLogger(__name__)
 CNV_TEST_RUN_IN_PROGRESS_NS = f"{CNV_TEST_RUN_IN_PROGRESS}-ns"
 

@@ -9,7 +9,7 @@ from ocp_utilities.infra import cluster_resource
 from tests.compute.virt.general.log_verbosity.constants import (
     VIRT_LOG_VERBOSITY_LEVEL_6,
 )
-from utilities.constants import MIGRATION_POLICY_VM_LABEL, TIMEOUT_1MIN, TIMEOUT_5SEC
+from utilities.constants import MIGRATION_POLICY_VM_LABEL, TIMEOUT_30SEC
 from utilities.virt import (
     VirtualMachineForTests,
     fedora_vm_body,
@@ -17,14 +17,14 @@ from utilities.virt import (
     running_vm,
 )
 
+
 LOGGER = logging.getLogger(__name__)
 
 
 def find_missing_progress_keys_in_pod_log(pod):
-    pod_log = pod.log(container="compute")
     missing_keys = list(
         filter(
-            lambda key: key not in pod_log,
+            lambda key: key not in pod.log(container="compute"),
             [
                 "TimeElapsed",
                 "DataProcessed",
@@ -41,7 +41,7 @@ def find_missing_progress_keys_in_pod_log(pod):
                 "NormalPages",
                 "NormalData",
                 "ExpectedDowntime",
-                "DiskMbps",
+                "DiskBps",
             ],
         )
     )
@@ -50,8 +50,8 @@ def find_missing_progress_keys_in_pod_log(pod):
 
 def wait_for_all_progress_keys_in_pod_log(pod):
     samples = TimeoutSampler(
-        wait_timeout=TIMEOUT_1MIN,
-        sleep=TIMEOUT_5SEC,
+        wait_timeout=TIMEOUT_30SEC,
+        sleep=4,
         func=find_missing_progress_keys_in_pod_log,
         pod=pod,
     )
@@ -69,7 +69,6 @@ def wait_for_all_progress_keys_in_pod_log(pod):
 def vm_for_migration_progress_test(
     namespace,
     unprivileged_client,
-    cpu_for_migration,
 ):
     name = "vm-for-migration-progress-test"
     with cluster_resource(VirtualMachineForTests)(
@@ -77,15 +76,9 @@ def vm_for_migration_progress_test(
         namespace=namespace.name,
         body=fedora_vm_body(name=name),
         additional_labels=MIGRATION_POLICY_VM_LABEL,
-        cpu_model=cpu_for_migration,
     ) as vm:
         running_vm(vm=vm)
         yield vm
-
-
-@pytest.fixture()
-def source_pod_log_verbosity_test(vm_for_migration_progress_test):
-    return vm_for_migration_progress_test.vmi.virt_launcher_pod
 
 
 @pytest.fixture()
@@ -100,7 +93,13 @@ def migrated_vm_with_policy(
 @pytest.mark.parametrize(
     "updated_log_verbosity_config",
     [
-        pytest.param("component"),
+        pytest.param(
+            {
+                "kubevirt": {
+                    "virtLauncher": VIRT_LOG_VERBOSITY_LEVEL_6,
+                }
+            }
+        ),
     ],
     indirect=True,
 )
@@ -121,10 +120,10 @@ class TestProgressOfMigrationInVirtLauncher:
     @pytest.mark.polarion("CNV-9058")
     def test_progress_of_vm_migration_in_virt_launcher_pod(
         self,
-        skip_if_no_common_cpu,
         updated_log_verbosity_config,
         vm_for_migration_progress_test,
-        source_pod_log_verbosity_test,
         migrated_vm_with_policy,
     ):
-        wait_for_all_progress_keys_in_pod_log(pod=source_pod_log_verbosity_test)
+        wait_for_all_progress_keys_in_pod_log(
+            pod=vm_for_migration_progress_test.vmi.virt_launcher_pod
+        )

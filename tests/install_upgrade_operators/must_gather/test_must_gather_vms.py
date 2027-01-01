@@ -6,12 +6,15 @@ from ocp_resources.network_attachment_definition import NetworkAttachmentDefinit
 from ocp_resources.virtual_machine import VirtualMachine
 
 from tests.install_upgrade_operators.must_gather.utils import (
-    BRIDGE_COMMAND,
     TABLE_IP_FILTER,
     TABLE_IP_NAT,
     VALIDATE_FIELDS,
+    assert_files_exists_for_running_vms,
+    assert_must_gather_stopped_vm_yaml_file_collection,
+    assert_path_not_exists_for_stopped_vms,
     check_list_of_resources,
 )
+
 
 pytestmark = [pytest.mark.sno, pytest.mark.post_upgrade]
 
@@ -74,11 +77,6 @@ class TestMustGatherVmDetails:
                 marks=(pytest.mark.polarion("CNV-2735")),
             ),
             pytest.param(
-                {"file_suffix": "bridge.txt", "section_title": f"{BRIDGE_COMMAND}:"},
-                "{bridge_link_show}",
-                marks=(pytest.mark.polarion("CNV-10280")),
-            ),
-            pytest.param(
                 {"file_suffix": "bridge.txt", "section_title": "bridge vlan show:"},
                 "{interface_name}",
                 marks=(pytest.mark.polarion("CNV-2736")),
@@ -91,12 +89,12 @@ class TestMustGatherVmDetails:
             pytest.param(
                 {"file_suffix": "ruletables.txt", "section_title": None},
                 TABLE_IP_FILTER,
-                marks=(pytest.mark.polarion("CNV-2737"),),
+                marks=(pytest.mark.polarion("CNV-2737")),
             ),
             pytest.param(
                 {"file_suffix": "ruletables.txt", "section_title": None},
                 TABLE_IP_NAT,
-                marks=(pytest.mark.polarion("CNV-2741"),),
+                marks=(pytest.mark.polarion("CNV-2741")),
             ),
             pytest.param(
                 {"file_suffix": "qemu.log", "section_title": None},
@@ -120,7 +118,6 @@ class TestMustGatherVmDetails:
         extracted_data_from_must_gather_file,
         nftables_ruleset_from_utility_pods,
         format_regex,
-        executed_bridge_link_show_command,
     ):
         if "name" in format_regex and "namespace" in format_regex:
             format_regex = format_regex.format(
@@ -130,8 +127,6 @@ class TestMustGatherVmDetails:
             format_regex = format_regex.format(mac_address=nad_mac_address)
         if "interface_name" in format_regex:
             format_regex = format_regex.format(interface_name=vm_interface_name)
-        if "bridge_link_show" in format_regex:
-            format_regex = executed_bridge_link_show_command
         LOGGER.info(
             f"Results from search: "
             f"{re.search(format_regex, extracted_data_from_must_gather_file, re.MULTILINE | re.IGNORECASE)}"
@@ -161,3 +156,34 @@ class TestMustGatherVmDetails:
                     f"Gathered data are not matching expected format.\nExpected format:\n{format_regex}\n "
                     f"Gathered data:\n{extracted_data_from_must_gather_file}"
                 )
+
+
+@pytest.mark.usefixtures("must_gather_stopped_vms")
+class TestMustGatherStoppedVmDetails:
+    @pytest.mark.polarion("CNV-9039")
+    def test_must_gather_stopped_vm(
+        self,
+        must_gather_vms_alternate_namespace_base_path,
+        must_gather_vms_from_alternate_namespace,
+        must_gather_stopped_vms,
+    ):
+        """
+        Test must-gather collects information for stopped virtual machines.
+        Also test colletion of other files of running virtual machines.
+        """
+        assert_must_gather_stopped_vm_yaml_file_collection(
+            base_path=must_gather_vms_alternate_namespace_base_path,
+            must_gather_stopped_vms=must_gather_stopped_vms,
+        )
+        running_vms = list(
+            set(must_gather_vms_from_alternate_namespace) - set(must_gather_stopped_vms)
+        )
+        assert_files_exists_for_running_vms(
+            base_path=must_gather_vms_alternate_namespace_base_path,
+            running_vms=running_vms,
+        )
+
+        assert_path_not_exists_for_stopped_vms(
+            base_path=must_gather_vms_alternate_namespace_base_path,
+            stopped_vms=must_gather_stopped_vms,
+        )

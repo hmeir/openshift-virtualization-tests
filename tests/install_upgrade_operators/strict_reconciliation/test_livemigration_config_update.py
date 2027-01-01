@@ -8,6 +8,7 @@ from tests.install_upgrade_operators.strict_reconciliation.constants import (
     LIVE_MIGRATION_CONFIG_KEY,
 )
 
+
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno, pytest.mark.gating]
 EXPECTED_VALUE = True
 SPEC_STR = "spec"
