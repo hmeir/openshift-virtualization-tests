@@ -15,6 +15,7 @@ from tests.compute.virt.longevity_tests.utils import (
     wait_vms_booted_and_start_processes,
 )
 
+
 LOGGER = logging.getLogger(__name__)
 
 
@@ -45,8 +46,8 @@ def multi_vms(
     unprivileged_client,
     multi_datasources,
     rhsm_created_secret,
-    nodes_intel_cpu_model,
-    vm_cpu_flags,
+    nodes_common_cpu_model,
+    nodes_cpu_architecture,
     fips_enabled_cluster,
 ):
     yield from create_dv_vms(
@@ -55,27 +56,28 @@ def multi_vms(
         namespace=namespace,
         datasources=multi_datasources,
         vm_params=request.param["vm_params"],
-        nodes_common_cpu_model=nodes_intel_cpu_model,
-        cpu_flags=vm_cpu_flags,
+        nodes_common_cpu_model=nodes_common_cpu_model,
+        nodes_cpu_architecture=nodes_cpu_architecture,
+        skip_win11_deploys=fips_enabled_cluster,
     )
 
 
 @pytest.fixture()
-def linux_vms_with_pids(multi_vms, container_disk_vms):
+def linux_vms_with_pids(cluster_cpu_model_scope_module, multi_vms, container_disk_vms):
     return wait_vms_booted_and_start_processes(
         vms_list=multi_vms + container_disk_vms, os_type=LINUX_OS_PREFIX
     )
 
 
 @pytest.fixture()
-def windows_vms_with_pids(multi_vms):
+def windows_vms_with_pids(cluster_cpu_model_scope_module, multi_vms):
     return wait_vms_booted_and_start_processes(
         vms_list=multi_vms, os_type=WINDOWS_OS_PREFIX
     )
 
 
 @pytest.fixture()
-def wsl2_vms_with_pids(multi_vms):
+def wsl2_vms_with_pids(cluster_cpu_model_scope_module, multi_vms):
     return wait_vms_booted_and_start_processes(
         vms_list=multi_vms, os_type=WINDOWS_OS_PREFIX, wsl2_guest=True
     )
@@ -87,6 +89,7 @@ def multi_dv(request, admin_client, golden_images_namespace, fips_enabled_cluste
         namespace=golden_images_namespace,
         client=admin_client,
         dv_params=request.param["dv_params"],
+        skip_win11_deploys=fips_enabled_cluster,
     )
 
 

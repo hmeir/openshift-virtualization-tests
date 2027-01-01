@@ -10,12 +10,13 @@ from ocp_utilities.infra import cluster_resource
 from utilities.constants import Images
 from utilities.virt import VirtualMachineForTests, running_vm
 
+
 LOGGER = logging.getLogger(__name__)
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 
 
 UNIQUE_PREFERENCE_LIST = ["alpine", "cirros", "fedora", "ubuntu"]
-CENTOS_PREFERENCE_LIST = ["centos.7", "centos.stream8", "centos.stream9"]
+CENTOS_PREFERENCE_LIST = ["centos.7", "centos.8.stream", "centos.9.stream"]
 RHEL_PREFERENCE_LIST = ["rhel.7", "rhel.8", "rhel.9"]
 WINDOWS_PREFERENCE_LIST = [
     "windows.10",
@@ -28,19 +29,13 @@ WINDOWS_PREFERENCE_LIST = [
 
 
 def start_vm_with_cluster_preference(client, preference_name, namespace_name):
-    cluster_preference = cluster_resource(VirtualMachineClusterPreference)(
-        name=preference_name
-    )
-
     with cluster_resource(VirtualMachineForTests)(
         client=client,
         name=f"rhel-vm-with-{preference_name}",
         namespace=namespace_name,
-        # TODO add corresponding images to the VM based on preference
         image=Images.Rhel.RHEL9_REGISTRY_GUEST_IMG,
-        memory_guest=cluster_preference.instance.spec.requirements.memory.guest,
-        cpu_sockets=cluster_preference.instance.spec.requirements.cpu.guest,
-        vm_preference=cluster_preference,
+        memory_requests=Images.Rhel.DEFAULT_MEMORY_SIZE,
+        vm_preference=VirtualMachineClusterPreference(name=preference_name),
     ) as vm:
         running_vm(vm=vm, wait_for_interfaces=False, check_ssh_connectivity=False)
 

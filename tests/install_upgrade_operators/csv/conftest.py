@@ -8,6 +8,7 @@ from tests.install_upgrade_operators.csv.utils import (
 )
 from utilities.infra import get_kubevirt_package_manifest
 
+
 LOGGER = logging.getLogger(__name__)
 
 

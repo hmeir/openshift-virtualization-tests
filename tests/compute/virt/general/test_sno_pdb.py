@@ -1,6 +1,7 @@
 import pytest
 from ocp_resources.pod_disruption_budget import PodDisruptionBudget
 
+
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 
 

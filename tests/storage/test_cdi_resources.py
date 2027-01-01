@@ -15,10 +15,8 @@ from ocp_resources.role_binding import RoleBinding
 from ocp_resources.secret import Secret
 from ocp_resources.service import Service
 from ocp_resources.service_account import ServiceAccount
-from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
-from ocp_utilities.infra import cluster_resource
+from ocp_resources.utils import TimeoutSampler
 
-from tests.storage.constants import CDI_UPLOAD
 from tests.storage.utils import import_image_to_dv, upload_image_to_dv
 from utilities.constants import (
     CDI_APISERVER,
@@ -31,7 +29,9 @@ from utilities.constants import (
 )
 from utilities.storage import create_dv, data_volume, get_images_server_url
 
+
 pytestmark = pytest.mark.post_upgrade
+
 
 LOGGER = logging.getLogger(__name__)
 CDI_LABEL = Resource.ApiGroup.CDI_KUBEVIRT_IO
@@ -85,14 +85,6 @@ def verify_cdi_app_label(cdi_resources, cnv_version):
                 ), f"Missing label {Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by for {resource.name}"
 
 
-@pytest.fixture(scope="module")
-def cdi_resources_scope_module(request, admin_client):
-    rcs_object = request.param
-    LOGGER.info(f"Get all resources with kind: {rcs_object.kind}")
-    resource_list = list(cluster_resource(rcs_object).get(dyn_client=admin_client))
-    return [rcs for rcs in resource_list if rcs.name.startswith("cdi-")]
-
-
 @pytest.fixture()
 def data_volume_without_snapshot_capability_scope_function(
     request,
@@ -110,7 +102,7 @@ def data_volume_without_snapshot_capability_scope_function(
 
 @pytest.mark.sno
 @pytest.mark.parametrize(
-    "cdi_resources_scope_module",
+    "cdi_resources",
     [
         pytest.param(
             Pod,
@@ -165,32 +157,28 @@ def data_volume_without_snapshot_capability_scope_function(
     ],
     indirect=True,
 )
-def test_verify_pod_cdi_label(cdi_resources_scope_module):
-    verify_label(cdi_resources=cdi_resources_scope_module)
+def test_verify_pod_cdi_label(cdi_resources):
+    verify_label(cdi_resources=cdi_resources)
 
 
-def wait_for_cdi_worker_pod(pod_name, storage_ns_name):
+def _pods_list(pod_name, storage_ns_name):
+    pods = list(Pod.get(namespace=storage_ns_name))
+    return [pod for pod in pods if pod_name in pod.name]
+
+
+def is_cdi_worker_pod(pod_name, storage_ns_name):
     """pod_name can also be partial pod name"""
     LOGGER.info("waiting for worker pod")
-    try:
-        for sample in TimeoutSampler(
-            wait_timeout=TIMEOUT_30SEC,
-            sleep=1,
-            func=lambda: list(
-                cluster_resource(Pod).get(
-                    namespace=storage_ns_name,
-                    label_selector=CDI_LABEL,
-                )
-            ),
-        ):
-            if sample:
-                if [pod for pod in sample if pod_name in pod.name]:
-                    return
-    except TimeoutExpiredError:
-        LOGGER.error(
-            f"Pod: {pod_name} with label: {CDI_LABEL} not found in namespace: {storage_ns_name}"
-        )
-        raise
+    sampler = TimeoutSampler(
+        wait_timeout=TIMEOUT_30SEC,
+        sleep=1,
+        func=_pods_list,
+        pod_name=pod_name,
+        storage_ns_name=storage_ns_name,
+    )
+    for sample in sampler:
+        if [pod for pod in sample if CDI_LABEL in pod.labels.keys()]:
+            break
 
 
 @pytest.mark.sno
@@ -203,7 +191,7 @@ def test_importer_pod_cdi_label(skip_upstream, namespace, https_server_certifica
         storage_ns_name=namespace.name,
         https_server_certificate=https_server_certificate,
     ):
-        wait_for_cdi_worker_pod(
+        is_cdi_worker_pod(
             pod_name="importer",
             storage_ns_name=namespace.name,
         )
@@ -223,8 +211,8 @@ def test_uploader_pod_cdi_label(
         storage_ns_name=namespace.name,
         client=unprivileged_client,
     ):
-        wait_for_cdi_worker_pod(
-            pod_name=CDI_UPLOAD,
+        is_cdi_worker_pod(
+            pod_name="cdi-upload",
             storage_ns_name=namespace.name,
         )
 
@@ -260,13 +248,11 @@ def test_cloner_pods_cdi_label(
         cdv.wait_for_status(
             status=DataVolume.Status.CLONE_IN_PROGRESS, timeout=TIMEOUT_10MIN
         )
-        wait_for_cdi_worker_pod(
-            pod_name=f"{CDI_UPLOAD}-tmp-pvc"
-            if cdv.pvc.use_populator
-            else f"{CDI_UPLOAD}-dv-target",
+        is_cdi_worker_pod(
+            pod_name="cdi-upload-dv-target",
             storage_ns_name=cdv.namespace,
         )
-        wait_for_cdi_worker_pod(
+        is_cdi_worker_pod(
             pod_name="-source-pod",
             storage_ns_name=cdv.namespace,
         )
@@ -274,7 +260,7 @@ def test_cloner_pods_cdi_label(
 
 @pytest.mark.sno
 @pytest.mark.parametrize(
-    "cdi_resources_scope_module",
+    "cdi_resources",
     [
         pytest.param(
             Pod,
@@ -335,9 +321,7 @@ def test_cloner_pods_cdi_label(
     indirect=True,
 )
 def test_verify_cdi_res_app_label(
-    cdi_resources_scope_module,
+    cdi_resources,
     cnv_current_version,
 ):
-    verify_cdi_app_label(
-        cdi_resources=cdi_resources_scope_module, cnv_version=cnv_current_version
-    )
+    verify_cdi_app_label(cdi_resources=cdi_resources, cnv_version=cnv_current_version)

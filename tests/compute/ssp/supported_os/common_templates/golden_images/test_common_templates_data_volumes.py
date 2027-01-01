@@ -10,6 +10,7 @@ from tests.os_params import FEDORA_LATEST, FEDORA_LATEST_LABELS, FEDORA_LATEST_O
 from utilities.constants import HOSTPATH_CSI_BASIC, StorageClassNames
 from utilities.virt import VirtualMachineForTestsFromTemplate, running_vm
 
+
 pytestmark = pytest.mark.post_upgrade
 
 
@@ -47,12 +48,12 @@ class DataVolumeTemplatesVirtualMachine(VirtualMachineForTestsFromTemplate):
         ]["spec"]["storage"]
         if self.updated_storage_class_params:
             # Update SC params
-            vm_datavolumetemplates_storage_spec["storageClassName"] = (
-                self.updated_storage_class_params["storage_class"]
-            )
-            vm_datavolumetemplates_storage_spec["volumeMode"] = (
-                self.updated_storage_class_params["volume_mode"]
-            )
+            vm_datavolumetemplates_storage_spec[
+                "storageClassName"
+            ] = self.updated_storage_class_params["storage_class"]
+            vm_datavolumetemplates_storage_spec[
+                "volumeMode"
+            ] = self.updated_storage_class_params["volume_mode"]
             vm_datavolumetemplates_storage_spec["accessModes"] = [
                 self.updated_storage_class_params["access_mode"]
             ]

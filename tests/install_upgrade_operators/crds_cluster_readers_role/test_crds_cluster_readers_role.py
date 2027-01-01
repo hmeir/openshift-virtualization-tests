@@ -7,6 +7,7 @@ from ocp_resources.custom_resource_definition import CustomResourceDefinition
 from ocp_resources.resource import Resource
 from ocp_utilities.infra import cluster_resource
 
+
 LOGGER = logging.getLogger(__name__)
 
 
@@ -39,7 +40,6 @@ def test_crds_cluster_readers_role(crds):
         can_read = check_output(shlex.split(f"oc adm policy who-can get {crd.name}"))
         if cluster_readers not in str(can_read):
             cannot_read.append(crd.name)
-
     if cannot_read:
         cannot_read_str = "\n".join(cannot_read)
         pytest.fail(

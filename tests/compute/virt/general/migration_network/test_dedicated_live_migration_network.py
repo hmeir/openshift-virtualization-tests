@@ -26,6 +26,7 @@ from utilities.virt import (
     wait_for_updated_kv_value,
 )
 
+
 pytestmark = pytest.mark.destructive
 
 LOGGER = logging.getLogger(__name__)
@@ -131,6 +132,7 @@ def migration_vm_2(
     golden_image_data_source_scope_class,
     tainted_all_nodes_but_one,
 ):
+
     with VirtualMachineForTestsFromTemplate(
         name="migration-vm-2",
         labels=Template.generate_template_labels(**RHEL_LATEST_LABELS),
@@ -190,7 +192,6 @@ class TestDedicatedLiveMigrationNetwork:
     def test_migrate_vm_via_dedicated_network(
         self,
         cluster_cpu_model_scope_module,
-        skip_if_no_common_cpu,
         workers_utility_pods,
         migration_interface,
         virt_handler_pods_with_migration_network,

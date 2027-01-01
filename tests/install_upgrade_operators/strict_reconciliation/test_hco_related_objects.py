@@ -4,6 +4,7 @@ from tests.install_upgrade_operators.strict_reconciliation.utils import (
     validate_related_objects,
 )
 
+
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno, pytest.mark.gating]
 
 

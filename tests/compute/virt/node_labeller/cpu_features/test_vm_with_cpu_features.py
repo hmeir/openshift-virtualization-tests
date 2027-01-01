@@ -1,13 +1,13 @@
 """
 VM with CPU features
 """
-
 import pytest
 from ocp_utilities.infra import cluster_resource
 from openshift.dynamic.exceptions import UnprocessibleEntityError
 
 from utilities.constants import AMD
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
+
 
 pytestmark = [
     pytest.mark.post_upgrade,
@@ -17,9 +17,9 @@ pytestmark = [
 
 
 @pytest.fixture()
-def skip_if_amd_cpu_nodes(nodes_cpu_vendor):
-    if nodes_cpu_vendor == AMD:
-        pytest.skip("PCID CPU feature is not supported on AMD CPU")
+def skip_if_amd_cpu_nodes(nodes_cpu_architecture):
+    if nodes_cpu_architecture == AMD:
+        pytest.skip("PCID CPU feautre is not supported on AMD CPU")
 
 
 @pytest.fixture(
@@ -53,13 +53,10 @@ def test_vm_with_cpu_feature_positive(cpu_features_vm_positive):
     Test VM with cpu flag, test the VM started and is accessible via SSH
     """
     cpu_features_vm_positive.ssh_exec.executor().is_connective()
-    assert (
-        cpu_features_vm_positive.cpu_flags["features"][0]["name"]
-        == (
-            cpu_features_vm_positive.instance["spec"]["template"]["spec"]["domain"][
-                "cpu"
-            ]["features"][0]["name"]
-        )
+    assert cpu_features_vm_positive.cpu_flags["features"][0]["name"] == (
+        cpu_features_vm_positive.instance["spec"]["template"]["spec"]["domain"]["cpu"][
+            "features"
+        ][0]["name"]
     )
 
 

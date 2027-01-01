@@ -17,6 +17,7 @@ from utilities.virt import (
     wait_for_vm_interfaces,
 )
 
+
 pytestmark = pytest.mark.post_upgrade
 
 

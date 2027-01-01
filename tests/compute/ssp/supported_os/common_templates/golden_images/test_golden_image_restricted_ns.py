@@ -4,6 +4,7 @@ from ocp_resources.pod import Pod
 
 from utilities.storage import ErrorMsg
 
+
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 
 

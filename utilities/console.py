@@ -11,9 +11,9 @@ from utilities.constants import (
     OS_FLAVOR_RHEL,
     OS_LOGIN_PARAMS,
     TIMEOUT_5MIN,
-    VIRTCTL,
 )
 from utilities.data_collector import get_data_collector_dict
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -114,8 +114,8 @@ class Console(object):
                 break
 
     def _generate_cmd(self):
-        virtctl_str = os.environ.get(VIRTCTL.upper(), VIRTCTL)
-        cmd = f"{virtctl_str} console {self.vm.name}"
+        virtctl = os.environ.get("VIRTCTL", "virtctl")
+        cmd = f"{virtctl} console {self.vm.name}"
         if self.vm.namespace:
             cmd += f" -n {self.vm.namespace}"
         return cmd

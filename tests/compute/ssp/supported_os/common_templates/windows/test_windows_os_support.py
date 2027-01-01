@@ -3,7 +3,6 @@
 """
 Common templates test Windows OS support
 """
-
 import logging
 
 import pytest
@@ -20,6 +19,7 @@ from tests.compute.utils import (
 )
 from utilities.ssp import validate_os_info_vmi_vs_windows_os
 from utilities.virt import migrate_vm_and_verify, running_vm
+
 
 pytestmark = pytest.mark.post_upgrade
 
@@ -46,7 +46,7 @@ class TestCommonTemplatesWindows:
     def test_create_vm(
         self,
         skip_upstream,
-        cluster_modern_cpu_model_scope_class,
+        cluster_cpu_model_scope_class,
         unprivileged_client,
         namespace,
         windows_os_matrix__class__,
@@ -178,6 +178,7 @@ class TestCommonTemplatesWindows:
         golden_image_data_volume_multi_windows_os_multi_storage_scope_class,
         golden_image_vm_object_from_template_multi_windows_os_multi_storage_scope_class,
     ):
+
         LOGGER.info("Verify VM HyperV values.")
         common_templates_utils.check_vm_xml_hyperv(
             vm=golden_image_vm_object_from_template_multi_windows_os_multi_storage_scope_class
@@ -246,8 +247,8 @@ class TestCommonTemplatesWindows:
     def test_migrate_vm(
         self,
         skip_upstream,
-        skip_if_no_common_modern_cpu,
         skip_access_mode_rwo_scope_class,
+        skip_win_11_and_2022_on_fips_enabled_cluster,
         unprivileged_client,
         namespace,
         windows_os_matrix__class__,
@@ -270,6 +271,7 @@ class TestCommonTemplatesWindows:
         self,
         skip_upstream,
         skip_access_mode_rwo_scope_class,
+        skip_win_11_and_2022_on_fips_enabled_cluster,
         unprivileged_client,
         namespace,
         windows_os_matrix__class__,
@@ -288,6 +290,7 @@ class TestCommonTemplatesWindows:
         self,
         skip_upstream,
         skip_access_mode_rwo_scope_class,
+        skip_win_11_and_2022_on_fips_enabled_cluster,
         unprivileged_client,
         namespace,
         windows_os_matrix__class__,

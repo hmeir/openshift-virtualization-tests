@@ -1,5 +1,4 @@
 import pytest
-from ocp_resources.cdi import CDI
 from ocp_resources.resource import Resource
 
 from tests.install_upgrade_operators.json_patch.constants import (
@@ -31,7 +30,6 @@ def json_patched_cdi(
         path=PATH_CDI,
         op="remove",
         component=COMPONENT_CDI,
-        resource_list=[CDI],
     ):
         yield
     assert not is_hco_tainted(

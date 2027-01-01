@@ -22,11 +22,7 @@ from utilities.constants import (
     KUBEMACPOOL_MAC_CONTROLLER_MANAGER,
     MASTER_NODE_LABEL_KEY,
     SSP_OPERATOR,
-    TIMEOUT_4MIN,
     TIMEOUT_5MIN,
-    TIMEOUT_5SEC,
-    TIMEOUT_10MIN,
-    TIMEOUT_30SEC,
     VIRT_CONTROLLER,
     VIRT_HANDLER,
     VIRT_OPERATOR,
@@ -34,6 +30,7 @@ from utilities.constants import (
     WORKER_NODE_LABEL_KEY,
 )
 from utilities.hco import wait_for_hco_post_update_stable_state
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -224,8 +221,8 @@ def verify_all_components_on_node(
         f"Validating that following pod types: {component_list} are present for node: {node_name}"
     )
     samples = TimeoutSampler(
-        wait_timeout=TIMEOUT_5MIN,
-        sleep=TIMEOUT_5SEC,
+        wait_timeout=300,
+        sleep=5,
         func=find_components_on_node,
         component_list=component_list,
         node_name=node_name,
@@ -293,8 +290,8 @@ def verify_no_components_on_nodes(
         }
 
     samples = TimeoutSampler(
-        wait_timeout=TIMEOUT_4MIN,
-        sleep=TIMEOUT_5SEC,
+        wait_timeout=200,
+        sleep=5,
         func=_check_found_components_all_nodes,
     )
     sample = None
@@ -382,7 +379,7 @@ def get_pod_per_nodes(admin_client, hco_namespace, filter_pods_by_name=None):
     pod_names_per_nodes = {}
     samples = TimeoutSampler(
         wait_timeout=TIMEOUT_5MIN,
-        sleep=TIMEOUT_30SEC,
+        sleep=30,
         func=_get_pods_per_nodes,
         _filter_pods_by_name=filter_pods_by_name,
         exceptions_dict={NotFoundError: []},
@@ -433,41 +430,3 @@ def update_subscription_config(admin_client, hco_namespace, subscription, config
         admin_client=admin_client,
         hco_namespace=hco_namespace,
     )
-
-
-def pods_with_node_selector(namespace_name, node_selectors):
-    pods_with_labels = []
-    for pod in list(cluster_resource(Pod).get(namespace=namespace_name)):
-        node_selectors_from_pod = pod.instance.spec.get("nodeSelector", [])
-        LOGGER.info(f"Node selector for pod {pod.name}: {node_selectors_from_pod}")
-        if node_selectors_from_pod and (
-            set(node_selectors_from_pod.keys()).intersection(node_selectors)
-        ):
-            pods_with_labels.append(
-                f"Pod: {pod.name} with labels: {node_selectors_from_pod} still exists"
-            )
-    return pods_with_labels
-
-
-def wait_for_pod_node_selector_clean_up(namespace_name):
-    node_selectors = set(list(zip(*SELECTORS))[0])
-    LOGGER.info(f"Looking for pods with nodeSelectors keys: {node_selectors}")
-    samples = TimeoutSampler(
-        wait_timeout=TIMEOUT_10MIN,
-        sleep=TIMEOUT_30SEC,
-        func=pods_with_node_selector,
-        namespace_name=namespace_name,
-        node_selectors=node_selectors,
-        exceptions_dict={NotFoundError: []},
-    )
-    sample = None
-    try:
-        for sample in samples:
-            if sample:
-                LOGGER.info(f"Following pods still has labels: {sample}")
-            else:
-                return
-    except TimeoutExpiredError:
-        if sample:
-            LOGGER.error(f"Following pods still has labels: {sample}")
-            raise

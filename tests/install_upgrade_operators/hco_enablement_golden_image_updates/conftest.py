@@ -122,6 +122,15 @@ def modified_common_templates_scope_session(hyperconverged_resource_scope_sessio
 
 
 @pytest.fixture()
+def hyperconverged_status_templates_scope_function(
+    hyperconverged_resource_scope_function,
+):
+    return hyperconverged_resource_scope_function.instance.to_dict()["status"][
+        SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME
+    ]
+
+
+@pytest.fixture()
 def ssp_spec_templates_scope_function(ssp_resource_scope_function):
     return ssp_resource_scope_function.instance.to_dict()["spec"][
         COMMON_TEMPLATES_KEY_NAME

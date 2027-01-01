@@ -27,12 +27,13 @@ from tests.install_upgrade_operators.crypto_policy.utils import (
 )
 from utilities.constants import (
     CDI_KUBEVIRT_HYPERCONVERGED,
-    CLUSTER,
+    CLUSTER_RESOURCE_NAME,
     KUBEVIRT_HCO_NAME,
     SSP_KUBEVIRT_HYPERCONVERGED,
     TLS_SECURITY_PROFILE,
 )
 from utilities.exceptions import MissingResourceException
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -55,7 +56,7 @@ def resources_dict(hco_namespace):
             KEY_NAME_STR: f"config{KEY_PATH_SEPARATOR}{TLS_SECURITY_PROFILE}",
         },
         NetworkAddonsConfig: {
-            RESOURCE_NAME_STR: CLUSTER,
+            RESOURCE_NAME_STR: CLUSTER_RESOURCE_NAME,
             KEY_NAME_STR: TLS_SECURITY_PROFILE,
         },
     }
@@ -73,10 +74,14 @@ def resource_crypto_policy_settings(request):
 
 @pytest.fixture(scope="module")
 def api_server(admin_client):
-    api_server = cluster_resource(APIServer)(client=admin_client, name=CLUSTER)
+    api_server = cluster_resource(APIServer)(
+        client=admin_client, name=CLUSTER_RESOURCE_NAME
+    )
     if api_server.exists:
         return api_server
-    raise ResourceNotFoundError(f"{api_server.kind}: {CLUSTER} not found.")
+    raise ResourceNotFoundError(
+        f"{api_server.kind}: {CLUSTER_RESOURCE_NAME} not found."
+    )
 
 
 @pytest.fixture()
@@ -86,7 +91,9 @@ def updated_api_server_crypto_policy(
     tls_security_spec = CRYPTO_POLICY_SPEC_DICT.get(
         cnv_crypto_policy_matrix__function__
     )
-    assert tls_security_spec, f"{cnv_crypto_policy_matrix__function__} needs to be added to {CRYPTO_POLICY_SPEC_DICT}"
+    assert (
+        tls_security_spec
+    ), f"{cnv_crypto_policy_matrix__function__} needs to be added to {CRYPTO_POLICY_SPEC_DICT}"
     with update_apiserver_crypto_policy(
         admin_client=admin_client,
         hco_namespace=hco_namespace,

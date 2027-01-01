@@ -8,6 +8,7 @@ from tests.compute.ssp.supported_os.common_templates.golden_images.update_boot_s
 )
 from utilities.virt import VirtualMachineForTestsFromTemplate, running_vm
 
+
 LOGGER = logging.getLogger(__name__)
 
 

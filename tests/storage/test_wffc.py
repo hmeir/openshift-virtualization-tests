@@ -31,10 +31,8 @@ from utilities.infra import (
     get_artifactory_secret,
 )
 from utilities.storage import (
-    add_dv_to_vm,
     cdi_feature_gate_list_with_added_feature,
     check_cdi_feature_gate_enabled,
-    check_disk_count_in_vm,
     check_upload_virtctl_result,
     create_dv,
     downloaded_image,
@@ -42,6 +40,7 @@ from utilities.storage import (
     virtctl_upload_dv,
 )
 from utilities.virt import VirtualMachineForTests, running_vm, wait_for_ssh_connectivity
+
 
 pytestmark = [
     pytest.mark.usefixtures("skip_test_if_no_hpp_sc"),
@@ -105,7 +104,7 @@ def get_dv_template_dict(namespace, dv_name, storage_class):
 
 def _valid_vm_and_disk_count(vm):
     running_vm(vm=vm, wait_for_interfaces=False)
-    check_disk_count_in_vm(vm=vm)
+    storage_utils.check_disk_count_in_vm(vm=vm)
 
 
 @pytest.fixture(scope="class")
@@ -139,19 +138,11 @@ def vm_from_uploaded_dv(namespace, uploaded_dv_via_virtctl_wffc, uploaded_wffc_d
         vm_name=WFFC_DV_NAME,
         start=False,
     ) as vm_dv:
-        pvc = uploaded_wffc_dv.pvc
         vm_dv.start(wait=False)
-        if pvc.use_populator:
-            vm_status = VirtualMachineInstance.Status.SCHEDULING
-            bounded_pvc = pvc.prime_pvc
-        else:
-            vm_status = VirtualMachineInstance.Status.PENDING
-            bounded_pvc = pvc
-        vm_dv.vmi.wait_for_status(status=vm_status)
-        bounded_pvc.wait_for_status(
+        vm_dv.vmi.wait_for_status(status=VirtualMachineInstance.Status.PENDING)
+        uploaded_wffc_dv.pvc.wait_for_status(
             status=PersistentVolumeClaim.Status.BOUND, timeout=TIMEOUT_10SEC
         )
-        uploaded_wffc_dv.wait_for_status(status=uploaded_wffc_dv.Status.UPLOAD_READY)
         yield vm_dv
 
 
@@ -169,20 +160,17 @@ class TestWFFCUploadVirtctl:
         check_upload_virtctl_result(
             result=uploaded_dv_via_virtctl_wffc,
             expected_success=False,
-            expected_output=(
-                f"cannot upload to DataVolume in {uploaded_wffc_dv.Status.PENDING_POPULATION} phase, "
-                "make sure the PVC is Bound, or use force-bind flag"
-            ),
+            expected_output="cannot upload to DataVolume in WaitForFirstConsumer state, make sure the PVC is Bound",
             assert_message="Upload DV via virtctl, with wffc SC binding mode ended up with success instead of failure",
         )
-        uploaded_dv_pvc = uploaded_wffc_dv.pvc
+        pending_status = uploaded_wffc_dv.pvc.Status.PENDING
+        wffc_status = uploaded_wffc_dv.Status.WAIT_FOR_FIRST_CONSUMER
         assert (
-            uploaded_dv_pvc.status == uploaded_dv_pvc.Status.PENDING
-        ), f"The status of PVC {uploaded_dv_pvc.name}:{uploaded_dv_pvc.status} and not {uploaded_dv_pvc.Status.PENDING}"
-        assert uploaded_wffc_dv.status == uploaded_wffc_dv.Status.PENDING_POPULATION, (
-            f"The status of DV {uploaded_wffc_dv.name}:{uploaded_wffc_dv.status} and not "
-            f"{uploaded_wffc_dv.Status.PENDING_POPULATION}"
-        )
+            uploaded_wffc_dv.pvc.status == pending_status
+        ), f"The status of PVC {uploaded_wffc_dv.pvc.name}:{uploaded_wffc_dv.pvc.status} and not {pending_status}"
+        assert (
+            uploaded_wffc_dv.status == wffc_status
+        ), f"The status of DV {uploaded_wffc_dv.name}:{uploaded_wffc_dv.status} and not {wffc_status}"
 
     @pytest.mark.sno
     @pytest.mark.polarion("CNV-7413")
@@ -207,7 +195,7 @@ class TestWFFCUploadVirtctl:
             check_upload_virtctl_result(result=res)
             vm_from_uploaded_dv.vmi.wait_until_running()
             wait_for_ssh_connectivity(vm=vm_from_uploaded_dv, timeout=TIMEOUT_2MIN)
-            check_disk_count_in_vm(vm=vm_from_uploaded_dv)
+            storage_utils.check_disk_count_in_vm(vm=vm_from_uploaded_dv)
 
 
 @pytest.mark.sno
@@ -229,7 +217,7 @@ def test_wffc_import_http_dv(
     with storage_utils.create_vm_from_dv(
         dv=data_volume_multi_hpp_storage, vm_name=data_volume_multi_hpp_storage.name
     ) as vm_dv:
-        check_disk_count_in_vm(vm=vm_dv)
+        storage_utils.check_disk_count_in_vm(vm=vm_dv)
 
 
 @pytest.mark.sno
@@ -251,7 +239,7 @@ def test_wffc_import_registry_dv(
     ) as dv:
         dv.wait_for_dv_success()
         with storage_utils.create_vm_from_dv(dv=dv, vm_name=dv_name) as vm_dv:
-            check_disk_count_in_vm(vm=vm_dv)
+            storage_utils.check_disk_count_in_vm(vm=vm_dv)
 
 
 @pytest.mark.sno
@@ -282,7 +270,7 @@ def test_wffc_upload_dv_via_token(
         )
         dv.wait_for_dv_success()
         with storage_utils.create_vm_from_dv(dv=dv, vm_name=dv_name) as vm_dv:
-            check_disk_count_in_vm(vm=vm_dv)
+            storage_utils.check_disk_count_in_vm(vm=vm_dv)
 
 
 @pytest.mark.sno
@@ -312,7 +300,7 @@ def test_wffc_clone_dv(
     ) as cdv:
         cdv.wait_for_dv_success(timeout=TIMEOUT_10MIN)
         with storage_utils.create_vm_from_dv(dv=cdv, vm_name=cdv.name) as vm_dv:
-            check_disk_count_in_vm(vm=vm_dv)
+            storage_utils.check_disk_count_in_vm(vm=vm_dv)
 
 
 @pytest.mark.sno
@@ -346,7 +334,7 @@ def test_wffc_add_dv_to_vm_with_data_volume_template(
         _valid_vm_and_disk_count(vm=vm)
         # Add DV
         vm.stop(wait=True)
-        add_dv_to_vm(vm=vm, dv_name=data_volume_multi_hpp_storage.name)
+        storage_utils.add_dv_to_vm(vm=vm, dv_name=data_volume_multi_hpp_storage.name)
         # Check DV was added
         _valid_vm_and_disk_count(vm=vm)
 
@@ -371,7 +359,7 @@ def test_wffc_vm_with_two_data_volume_templates(
         ),
         memory_requests=Images.Cirros.DEFAULT_MEMORY_SIZE,
     ) as vm:
-        add_dv_to_vm(
+        storage_utils.add_dv_to_vm(
             vm=vm,
             template_dv=get_dv_template_dict(
                 namespace=namespace.name,

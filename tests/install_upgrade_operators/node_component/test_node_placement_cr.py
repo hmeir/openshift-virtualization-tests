@@ -11,6 +11,7 @@ from tests.install_upgrade_operators.node_component.utils import (
     verify_components_exist_only_on_selected_node,
 )
 
+
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.gating]
 
 LOGGER = logging.getLogger(__name__)
@@ -118,10 +119,9 @@ class TestCreateHCOWithNodePlacement:
             != NODE_PLACEMENT_WORKLOADS["nodePlacement"]["nodeSelector"]["work-comp"]
         }
 
-        assert not daemonsets_mismatch, (
-            "For following daemonsets workload change did not"
-            f" get propagated: {daemonsets_mismatch}"
-        )
+        assert (
+            not daemonsets_mismatch
+        ), f"For following daemonsets workload change did not get propagated: {daemonsets_mismatch}"
 
         # Verify that node placement configuration has been correctly
         # propagated to network related deployments
@@ -132,10 +132,9 @@ class TestCreateHCOWithNodePlacement:
             != NODE_PLACEMENT_INFRA["nodePlacement"]["nodeSelector"]["infra-comp"]
         }
 
-        assert not deployment_mismatch, (
-            "For following deployment workload change "
-            f"did not get propagated: {daemonsets_mismatch}"
-        )
+        assert (
+            not deployment_mismatch
+        ), f"For following deployment workload change did not get propagated: {daemonsets_mismatch}"
 
     @pytest.mark.polarion("CNV-5383")
     @pytest.mark.dependency(depends=["test_hco_cr_with_node_placement"])

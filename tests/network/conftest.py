@@ -5,8 +5,8 @@ Pytest conftest file for CNV network tests
 """
 
 import pytest
+from ocp_resources.deployment import Deployment
 from ocp_resources.namespace import Namespace
-from ocp_resources.network import Network
 from ocp_resources.pod import Pod
 from openshift.dynamic.exceptions import ResourceNotFoundError
 from pytest_testconfig import config as py_config
@@ -14,9 +14,9 @@ from pytest_testconfig import config as py_config
 from tests.network.constants import BRCNV
 from tests.network.utils import get_vlan_index_number, vm_for_brcnv_tests
 from utilities.constants import (
-    CLUSTER,
     IPV6_STR,
     ISTIO_SYSTEM_DEFAULT_NS,
+    KUBEMACPOOL_MAC_CONTROLLER_MANAGER,
     OVS_BRIDGE,
     VIRT_HANDLER,
 )
@@ -27,12 +27,12 @@ from utilities.network import ip_version_data_from_matrix, network_nad
 @pytest.fixture(scope="session")
 def bond_supported(hosts_common_available_ports):
     """
-    Check if setup support BOND (have 2 or more NICs up)
+    Check if setup support BOND (have more then 2 NICs up)
     """
-    return len(hosts_common_available_ports) >= 2
+    return len(hosts_common_available_ports) > 2
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="class")
 def skip_no_bond_support(bond_supported):
     if not bond_supported:
         pytest.skip("No BOND support")
@@ -101,6 +101,13 @@ def dual_stack_network_data(dual_stack_cluster):
                 },
             },
         }
+
+
+@pytest.fixture(scope="module")
+def kmp_deployment(hco_namespace):
+    return Deployment(
+        namespace=hco_namespace.name, name=KUBEMACPOOL_MAC_CONTROLLER_MANAGER
+    )
 
 
 @pytest.fixture(scope="session")
@@ -186,40 +193,3 @@ def brcnv_vma_with_vlan_1(
         address_suffix=1,
         node_selector=worker_node1.hostname,
     )
-
-
-@pytest.fixture(scope="session")
-def skip_if_not_ovn_cluster(ovn_kubernetes_cluster):
-    if not ovn_kubernetes_cluster:
-        pytest.skip("Test can only run on cluster with OVN-Kubernetes network type")
-
-
-@pytest.fixture(scope="session")
-def cluster_network_mtu():
-    network_resource = Network(name=CLUSTER)
-    if not network_resource.exists:
-        raise ResourceNotFoundError(f"{CLUSTER} Network resource not found.")
-
-    return network_resource.instance.status.clusterNetworkMTU
-
-
-@pytest.fixture(scope="session")
-def network_overhead(ovn_kubernetes_cluster):
-    # The cluster network overlay overhead that should be subtracted from the cluster MTU, based on
-    # https://docs.openshift.com/container-platform/4.12/networking/changing-cluster-network-mtu.html#mtu-value-selection_changing-cluster-network-mtu
-    return 100 if ovn_kubernetes_cluster else 50
-
-
-@pytest.fixture(scope="session")
-def cluster_hardware_mtu(network_overhead, cluster_network_mtu):
-    # cluster_network_mtu contains the pod network MTU. We should add to it the network overlay to get the hardware MTU.
-    return cluster_network_mtu + network_overhead
-
-
-@pytest.fixture(scope="session")
-def skip_when_no_jumbo_frame_support(cluster_network_mtu, network_overhead):
-    # 7950 is the minimal hardware MTU for jumbo frame support we currently have, on PSI clusters.
-    if cluster_network_mtu < (7950 - network_overhead):
-        pytest.skip(
-            f"Cluster network MTU {cluster_network_mtu} not suitable for jumbo traffic."
-        )

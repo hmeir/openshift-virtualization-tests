@@ -45,6 +45,7 @@ from utilities.infra import (
 )
 from utilities.virt import running_vm, vm_console_run_commands, wait_for_console
 
+
 LOGGER = logging.getLogger(__name__)
 
 

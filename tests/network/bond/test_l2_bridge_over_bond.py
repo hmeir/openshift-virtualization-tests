@@ -1,7 +1,6 @@
 """
 Connectivity over bond bridge on secondary interface
 """
-
 from collections import OrderedDict
 
 import pytest
@@ -16,6 +15,7 @@ from utilities.network import (
     network_nad,
 )
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
+
 
 pytestmark = pytest.mark.usefixtures(
     "hyperconverged_ovs_annotations_enabled_scope_session",

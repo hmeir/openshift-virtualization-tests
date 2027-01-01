@@ -43,6 +43,7 @@ from utilities.virt import (
     running_vm,
 )
 
+
 PING_LOG = "ping.log"
 LOGGER = logging.getLogger(__name__)
 
@@ -118,7 +119,7 @@ def br1test_nad(namespace, bridge_worker_1, bridge_worker_2):
 def vma(
     namespace,
     unprivileged_client,
-    cpu_for_migration,
+    nodes_common_cpu_model,
     dual_stack_network_data,
     br1test_nad,
 ):
@@ -137,7 +138,7 @@ def vma(
         interfaces=sorted(networks.keys()),
         client=unprivileged_client,
         cloud_init_data=cloud_init_data,
-        cpu_model=cpu_for_migration,
+        cpu_model=nodes_common_cpu_model,
     ) as vm:
         vm.start(wait=True)
         yield vm
@@ -147,7 +148,7 @@ def vma(
 def vmb(
     namespace,
     unprivileged_client,
-    cpu_for_migration,
+    nodes_common_cpu_model,
     dual_stack_network_data,
     br1test_nad,
 ):
@@ -167,7 +168,7 @@ def vmb(
         interfaces=sorted(networks.keys()),
         client=unprivileged_client,
         cloud_init_data=cloud_init_data,
-        cpu_model=cpu_for_migration,
+        cpu_model=nodes_common_cpu_model,
     ) as vm:
         vm.start(wait=True)
         yield vm

@@ -1,6 +1,6 @@
 import pytest
+from kubernetes.dynamic.exceptions import UnprocessibleEntityError
 from ocp_resources.resource import ResourceEditor
-from ocp_resources.utils import TimeoutExpiredError
 from ocp_resources.virtual_machine_cluster_instance_types import (
     VirtualMachineClusterInstancetype,
 )
@@ -43,14 +43,8 @@ def get_mismatched_fields_list(
 
 
 @pytest.fixture()
-def vm_cluster_instance_type_to_update():
-    cluster_instancetype_list = list(
-        VirtualMachineClusterInstancetype.get(
-            label_selector="instancetype.kubevirt.io/memory=4Gi, instancetype.kubevirt.io/cpu=1"
-        )
-    )
-    assert cluster_instancetype_list, "No cluster instance type found on the cluster"
-    return cluster_instancetype_list[0]
+def server_tiny_vm_cluster_instance_type():
+    return VirtualMachineClusterInstancetype(name="server.tiny")
 
 
 @pytest.fixture()
@@ -72,12 +66,12 @@ def simple_rhel_vm(admin_client, namespace):
 
 @pytest.fixture()
 def updated_vm_with_instancetype_and_preference(
-    simple_rhel_vm, vm_cluster_instance_type_to_update, rhel_9_vm_cluster_preference
+    simple_rhel_vm, server_tiny_vm_cluster_instance_type, rhel_9_vm_cluster_preference
 ):
     spec_dict = {
         "instancetype": {
-            "kind": vm_cluster_instance_type_to_update.kind,
-            "name": vm_cluster_instance_type_to_update.name,
+            "kind": server_tiny_vm_cluster_instance_type.kind,
+            "name": server_tiny_vm_cluster_instance_type.name,
         },
         "preference": {
             "kind": rhel_9_vm_cluster_preference.kind,
@@ -93,7 +87,7 @@ def updated_vm_with_instancetype_and_preference(
 @pytest.mark.polarion("CNV-9680")
 def test_add_reference_to_existing_vm(
     updated_vm_with_instancetype_and_preference,
-    vm_cluster_instance_type_to_update,
+    server_tiny_vm_cluster_instance_type,
     rhel_9_vm_cluster_preference,
 ):
     vm_spec = updated_vm_with_instancetype_and_preference.instance.spec
@@ -102,7 +96,7 @@ def test_add_reference_to_existing_vm(
     mismatch_list = get_mismatched_fields_list(
         vm_instancetype_dict=vm_instancetype_dict,
         vm_reference_dict=vm_preference_dict,
-        instancetype_object_dict=vm_cluster_instance_type_to_update.instance.to_dict(),
+        instancetype_object_dict=server_tiny_vm_cluster_instance_type.instance.to_dict(),
         preference_object_dict=rhel_9_vm_cluster_preference.instance.to_dict(),
     )
     assert (
@@ -130,7 +124,7 @@ def test_add_non_existing_reference_to_existing_vm(
     error_match, spec_field, reference_class, simple_rhel_vm
 ):
     reference_object = reference_class(name="non-existing")
-    with pytest.raises(TimeoutExpiredError, match=error_match):
+    with pytest.raises(UnprocessibleEntityError, match=error_match):
         spec_dict = {
             spec_field: {
                 "kind": reference_object.kind,

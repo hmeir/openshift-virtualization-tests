@@ -6,12 +6,7 @@ import logging
 import os
 
 import pytest
-from ocp_resources.virtual_machine_cluster_instance_types import (
-    VirtualMachineClusterInstancetype,
-)
-from ocp_resources.virtual_machine_cluster_preferences import (
-    VirtualMachineClusterPreference,
-)
+from ocp_resources.template import Template
 from ocp_utilities.infra import cluster_resource
 from openshift.dynamic.exceptions import UnprocessibleEntityError
 from pytest_testconfig import config as py_config
@@ -21,33 +16,35 @@ from tests.compute.utils import (
     assert_windows_efi,
     update_vm_efi_spec_and_restart,
 )
-from utilities.constants import OS_FLAVOR_WINDOWS, TIMEOUT_3MIN, TIMEOUT_5MIN, Images
-from utilities.storage import data_volume_template_with_source_ref_dict
-from utilities.virt import VirtualMachineForTests, migrate_vm_and_verify, running_vm
+from utilities.constants import TIMEOUT_5MIN, Images
+from utilities.virt import (
+    VirtualMachineForTests,
+    VirtualMachineForTestsFromTemplate,
+    migrate_vm_and_verify,
+    running_vm,
+)
+
 
 LOGGER = logging.getLogger(__name__)
 
 
 @pytest.fixture(scope="class")
 def windows_efi_secureboot_vm(
-    cluster_modern_cpu_model_scope_class,
+    cluster_cpu_model_scope_class,
     namespace,
     unprivileged_client,
     golden_image_data_source_scope_class,
 ):
     """Create VM with EFI secureBoot set as True"""
-    with cluster_resource(VirtualMachineForTests)(
+    with VirtualMachineForTestsFromTemplate(
         name="windows-efi-secureboot",
         namespace=namespace.name,
         client=unprivileged_client,
-        vm_instance_type=VirtualMachineClusterInstancetype(name="u1.large"),
-        vm_preference=VirtualMachineClusterPreference(name="windows.10"),
-        data_volume_template=data_volume_template_with_source_ref_dict(
-            data_source=golden_image_data_source_scope_class
+        labels=Template.generate_template_labels(
+            **py_config["system_windows_os_matrix"][0]["win-10"]["template_labels"]
         ),
-        termination_grace_period=TIMEOUT_3MIN,
-        os_flavor=OS_FLAVOR_WINDOWS,
-        disk_type=None,
+        data_source=golden_image_data_source_scope_class,
+        cpu_cores=2,
         smm_enabled=True,
         efi_params={"secureBoot": True},
     ) as vm:
@@ -103,10 +100,7 @@ class TestEFISecureBootWindows:
 
     @pytest.mark.polarion("CNV-5465")
     def test_migrate_vm_windows(
-        self,
-        skip_if_no_common_modern_cpu,
-        skip_access_mode_rwo_scope_class,
-        windows_efi_secureboot_vm,
+        self, skip_access_mode_rwo_scope_class, windows_efi_secureboot_vm
     ):
         """Test EFI Windows VM is migrated."""
 

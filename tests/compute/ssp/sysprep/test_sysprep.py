@@ -16,10 +16,16 @@ from pyhelper_utils.shell import run_ssh_commands
 from pytest_testconfig import py_config
 
 from tests.os_params import WINDOWS_2019, WINDOWS_2019_OS
-from utilities.constants import OS_FLAVOR_WINDOWS, TCP_TIMEOUT_30SEC, TIMEOUT_5MIN
+from utilities.constants import (
+    OS_FLAVOR_WINDOWS,
+    TCP_TIMEOUT_30SEC,
+    TIMEOUT_3MIN,
+    TIMEOUT_5MIN,
+)
 from utilities.ssp import get_windows_timezone
 from utilities.storage import data_volume_template_with_source_ref_dict
 from utilities.virt import VirtualMachineForTests, migrate_vm_and_verify, running_vm
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -129,7 +135,6 @@ def sysprep_resource(
 def sysprep_vm(
     sysprep_source_matrix__class__,
     golden_image_data_source_scope_class,
-    modern_cpu_for_migration,
     unprivileged_client,
     namespace,
     instance_type_for_test_scope_class,
@@ -145,8 +150,8 @@ def sysprep_vm(
                 data_source=golden_image_data_source_scope_class
             ),
             os_flavor=OS_FLAVOR_WINDOWS,
+            termination_grace_period=TIMEOUT_3MIN,
             disk_type=None,
-            cpu_model=modern_cpu_for_migration,
         ) as vm:
             running_vm(vm=vm)
             yield vm
@@ -205,6 +210,7 @@ def attached_sysprep_volume_to_vm(sysprep_resource, sysprep_vm):
             }
         },
     ) as edits:
+
         sysprep_vm.username = NEW_ADMIN_USERNAME
         sysprep_vm.password = NEW_ADMIN_PASSWORD
 
@@ -291,13 +297,7 @@ class TestSysprep:
         )
 
     @pytest.mark.polarion("CNV-6761")
-    def test_migrate_vm_with_sysprep_cm(
-        self,
-        skip_access_mode_rwo_scope_class,
-        skip_if_no_common_modern_cpu,
-        sysprep_vm,
-        migrated_sysprep_vm,
-    ):
+    def test_migrate_vm_with_sysprep_cm(self, sysprep_vm, migrated_sysprep_vm):
         verify_changes_from_autounattend(
             vm=sysprep_vm, timezone=NEW_TIMEZONE, hostname=NEW_HOSTNAME
         )

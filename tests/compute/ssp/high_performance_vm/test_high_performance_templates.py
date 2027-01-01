@@ -13,6 +13,7 @@ from tests.os_params import (
 )
 from utilities.virt import running_vm, vm_instance_from_template
 
+
 pytestmark = [
     pytest.mark.usefixtures("skip_if_no_cpumanager_workers"),
 ]

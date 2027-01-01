@@ -14,13 +14,14 @@ from pyhelper_utils.shell import run_ssh_commands
 from pytest_testconfig import config as py_config
 
 from tests.compute.virt.utils import verify_wsl2_guest_running
-from utilities.constants import TCP_TIMEOUT_30SEC, Images
+from utilities.constants import INTEL, TCP_TIMEOUT_30SEC, Images
 from utilities.virt import (
     VirtualMachineForTestsFromTemplate,
     get_windows_os_dict,
     migrate_vm_and_verify,
     running_vm,
 )
+
 
 pytestmark = [
     pytest.mark.usefixtures("skip_if_workers_vms"),
@@ -71,10 +72,11 @@ def windows_wsl2_vm(
     namespace,
     unprivileged_client,
     golden_image_data_source_scope_class,
-    nodes_intel_cpu_model,
-    vm_cpu_flags,
+    nodes_common_modern_cpu_models,
+    nodes_cpu_architecture,
 ):
     """Create Windows 10/11 VM, Run VM and wait for WSL2 guest to start"""
+    cpu_features = "vmx" if nodes_cpu_architecture == INTEL else "svm"
     win_ver = request.param["win_ver"]
     with VirtualMachineForTestsFromTemplate(
         name=f"{win_ver}-wsl2",
@@ -84,15 +86,23 @@ def windows_wsl2_vm(
         namespace=namespace.name,
         client=unprivileged_client,
         data_source=golden_image_data_source_scope_class,
-        cpu_model=nodes_intel_cpu_model,
-        cpu_flags=vm_cpu_flags,
-        memory_guest=Images.Windows.DEFAULT_MEMORY_SIZE_WSL,
+        cpu_model=nodes_common_modern_cpu_models
+        if nodes_cpu_architecture == INTEL
+        else None,
+        cpu_flags={"features": [{"name": cpu_features, "policy": "require"}]},
+        memory_requests=Images.Windows.DEFAULT_MEMORY_SIZE_WSL,
         cpu_cores=16,
         cpu_threads=1,  # TODO: Remove once WSL2 image is fixed to work with multi-threads
     ) as vm:
         running_vm(vm=vm)
         verify_wsl2_guest_running(vm=vm)
         yield vm
+
+
+@pytest.fixture(scope="class")
+def skip_win11_on_fips_enabled_cluster(fips_enabled_cluster, windows_wsl2_vm):
+    if fips_enabled_cluster and "win-11" in windows_wsl2_vm.name:
+        pytest.skip("Skip Win-11 tests on FIPS enabled cluster")
 
 
 @pytest.mark.ibm_bare_metal
@@ -151,8 +161,8 @@ class TestWSL2:
     def test_migration_with_wsl2_guest(
         self,
         skip_upstream,
-        skip_if_no_common_modern_cpu,
         skip_rwo_default_access_mode,
+        skip_win11_on_fips_enabled_cluster,
         golden_image_data_volume_scope_class,
         windows_wsl2_vm,
     ):

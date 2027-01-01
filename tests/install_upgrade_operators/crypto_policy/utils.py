@@ -24,13 +24,15 @@ from tests.install_upgrade_operators.utils import (
     get_resource_key_value,
 )
 from utilities.constants import (
-    CLUSTER,
+    CLUSTER_RESOURCE_NAME,
     TIMEOUT_2MIN,
     TLS_SECURITY_PROFILE,
 )
 from utilities.hco import ResourceEditorValidateHCOReconcile, wait_for_hco_conditions
 from utilities.infra import ExecCommandOnPod
 from utilities.operator import wait_for_cluster_operator_stabilize
+from utilities.ssp import verify_ssp_pod_is_running
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -159,7 +161,7 @@ def assert_no_crypto_policy_in_hco(crypto_policy, hco_namespace, hco_name):
         namespace=hco_namespace,
     )
     assert not hco_crypto_policy, (
-        f"On updating APIServer {CLUSTER} with {crypto_policy}, HCO crypto policy "
+        f"On updating APIServer {CLUSTER_RESOURCE_NAME} with {crypto_policy}, HCO crypto policy "
         f"was set up to {hco_crypto_policy}:"
     )
 
@@ -261,8 +263,10 @@ def update_apiserver_crypto_policy(
     with ResourceEditor(
         patches={apiserver: {"spec": {TLS_SECURITY_PROFILE: tls_spec}}},
     ):
+        verify_ssp_pod_is_running(dyn_client=admin_client, hco_namespace=hco_namespace)
         yield
     wait_for_cluster_operator_stabilize(admin_client=admin_client)
+    verify_ssp_pod_is_running(dyn_client=admin_client, hco_namespace=hco_namespace)
     wait_for_hco_conditions(
         admin_client=admin_client,
         hco_namespace=hco_namespace,

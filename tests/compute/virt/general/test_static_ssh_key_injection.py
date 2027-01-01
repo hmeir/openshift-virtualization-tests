@@ -19,6 +19,7 @@ from utilities.constants import (
 from utilities.infra import authorized_key, base64_encode_str
 from utilities.virt import VirtualMachineForTests, running_vm
 
+
 NAME = "static-access-creds-injection"
 
 

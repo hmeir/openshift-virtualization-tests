@@ -38,7 +38,6 @@ def test_desired_number_of_cnao_pods_on_sno_cluster(
                     )
                 }
             )
-    assert not invalid_resources, (
-        f"The following resources do not have {desired_num_pods} "
-        f"desired number of pods: {invalid_resources}"
-    )
+    assert (
+        not invalid_resources
+    ), f"The following resources do not have {desired_num_pods} desired number of pods: {invalid_resources}"

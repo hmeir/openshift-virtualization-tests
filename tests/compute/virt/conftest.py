@@ -1,22 +1,21 @@
 import logging
 
 import pytest
+from ocp_resources.migration_policy import MigrationPolicy
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.pod import Pod
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import py_config
 
 from tests.compute.utils import generate_rhsm_secret
 from tests.compute.virt.utils import append_feature_gate_to_hco
-from utilities.constants import AMD, INTEL
+from utilities.constants import INTEL, MIGRATION_POLICY_VM_LABEL
+from utilities.infra import get_daemonset_by_name
 from utilities.storage import create_or_update_data_source
 from utilities.virt import vm_instance_from_template
 
+
 LOGGER = logging.getLogger(__name__)
-
-
-@pytest.fixture(scope="session")
-def nodes_intel_cpu_model(cluster_common_modern_node_cpu, nodes_cpu_vendor):
-    return cluster_common_modern_node_cpu if nodes_cpu_vendor == INTEL else None
 
 
 @pytest.fixture()
@@ -54,6 +53,15 @@ def golden_image_dv_scope_module_data_source_scope_class(
 
 
 @pytest.fixture(scope="module")
+def virt_handler_daemonset_scope_module(hco_namespace, admin_client):
+    return get_daemonset_by_name(
+        admin_client=admin_client,
+        daemonset_name="virt-handler",
+        namespace_name=hco_namespace.name,
+    )
+
+
+@pytest.fixture(scope="module")
 def virt_pods(request, admin_client, hco_namespace):
     podprefix = request.param
     pods_list = list(
@@ -72,30 +80,14 @@ def rhsm_created_secret(namespace):
     yield from generate_rhsm_secret(namespace=namespace)
 
 
-@pytest.fixture(scope="session")
-def nodes_cpu_virt_extension(nodes_cpu_vendor):
-    if nodes_cpu_vendor == INTEL:
-        return "vmx"
-    elif nodes_cpu_vendor == AMD:
-        return "svm"
-    else:
-        return None
-
-
-@pytest.fixture(scope="session")
-def vm_cpu_flags(nodes_cpu_virt_extension):
-    return (
-        {
-            "features": [
-                {
-                    "name": nodes_cpu_virt_extension,
-                    "policy": "require",
-                }
-            ]
-        }
-        if nodes_cpu_virt_extension
-        else None
-    )
+@pytest.fixture()
+def migration_policy_with_bandwidth():
+    with cluster_resource(MigrationPolicy)(
+        name="migration-policy",
+        bandwidth_per_migration="128Ki",
+        vmi_selector=MIGRATION_POLICY_VM_LABEL,
+    ) as mp:
+        yield mp
 
 
 @pytest.fixture()
@@ -104,15 +96,18 @@ def vm_with_memory_load(
     unprivileged_client,
     namespace,
     golden_image_data_source_scope_function,
-    nodes_intel_cpu_model,
-    vm_cpu_flags,
+    nodes_common_modern_cpu_models,
+    nodes_cpu_architecture,
 ):
+    cpu_features = "vmx" if nodes_cpu_architecture == INTEL else "svm"
     with vm_instance_from_template(
         request=request,
         unprivileged_client=unprivileged_client,
         namespace=namespace,
         data_source=golden_image_data_source_scope_function,
-        vm_cpu_model=nodes_intel_cpu_model,
-        vm_cpu_flags=vm_cpu_flags,
+        vm_cpu_model=nodes_common_modern_cpu_models
+        if nodes_cpu_architecture == INTEL
+        else None,
+        vm_cpu_flags={"features": [{"name": cpu_features, "policy": "require"}]},
     ) as vm:
         yield vm

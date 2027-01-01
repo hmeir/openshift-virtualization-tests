@@ -15,6 +15,7 @@ from utilities.virt import (
     start_and_fetch_processid_on_linux_vm,
 )
 
+
 LINUX_OS_PREFIX = "lin"
 WINDOWS_OS_PREFIX = "win"
 
@@ -38,7 +39,7 @@ LINUX_DV_PARAMS = [
         "dv-ocs-lin": {
             "image_path": os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL8_7_IMG),
             "dv_size": Images.Rhel.DEFAULT_DV_SIZE,
-            "storage_class": StorageClassNames.CEPH_RBD_VIRTUALIZATION,
+            "storage_class": StorageClassNames.CEPH_RBD,
         }
     },
     {
@@ -55,7 +56,7 @@ WINDOWS_DV_PARAMS = [
         "dv-ocs-win": {
             "image_path": os.path.join(Images.Windows.DIR, Images.Windows.WIN10_IMG),
             "dv_size": Images.Windows.DEFAULT_DV_SIZE,
-            "storage_class": StorageClassNames.CEPH_RBD_VIRTUALIZATION,
+            "storage_class": StorageClassNames.CEPH_RBD,
         }
     },
     {
@@ -74,7 +75,7 @@ WSL2_DV_PARAMS = [
                 Images.Windows.DIR, Images.Windows.WIN10_WSL2_IMG
             ),
             "dv_size": Images.Windows.WSL2_DV_SIZE,
-            "storage_class": StorageClassNames.CEPH_RBD_VIRTUALIZATION,
+            "storage_class": StorageClassNames.CEPH_RBD,
         }
     },
     {
@@ -83,7 +84,7 @@ WSL2_DV_PARAMS = [
                 Images.Windows.DIR, Images.Windows.WIN11_WSL2_IMG
             ),
             "dv_size": Images.Windows.DEFAULT_DV_SIZE,
-            "storage_class": StorageClassNames.CEPH_RBD_VIRTUALIZATION,
+            "storage_class": StorageClassNames.CEPH_RBD,
         }
     },
 ]
@@ -155,7 +156,7 @@ WSL2_VM_PARAMS = [
                 "flavor": Template.Flavor.MEDIUM,
             },
             "datasource_name": "dv-win10-wsl2-win",
-            "memory_guest": Images.Windows.DEFAULT_MEMORY_SIZE_WSL,
+            "memory_requests": "12Gi",
             "cpu_cores": 16,
             "cpu_threads": 1,
             "cpu_features": {INTEL: "vmx", AMD: "svm"},
@@ -169,7 +170,7 @@ WSL2_VM_PARAMS = [
                 "flavor": Template.Flavor.MEDIUM,
             },
             "datasource_name": "dv-win11-wsl2-win",
-            "memory_guest": Images.Windows.DEFAULT_MEMORY_SIZE_WSL,
+            "memory_requests": "12Gi",
             "cpu_cores": 16,
             "cpu_threads": 1,
             "cpu_features": {INTEL: "vmx", AMD: "svm"},

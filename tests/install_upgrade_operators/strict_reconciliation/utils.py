@@ -10,13 +10,14 @@ from tests.install_upgrade_operators.strict_reconciliation.constants import (
 from tests.install_upgrade_operators.utils import (
     get_function_name,
     get_network_addon_config,
+    wait_for_cr_labels_change,
 )
-from tests.utils import wait_for_cr_labels_change
 from utilities.constants import TIMEOUT_3MIN
 from utilities.hco import get_hco_spec
 from utilities.infra import get_hyperconverged_resource
 from utilities.storage import get_hyperconverged_cdi
 from utilities.virt import get_hyperconverged_kubevirt
+
 
 LOGGER = logging.getLogger(__name__)
 

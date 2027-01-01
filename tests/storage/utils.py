@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 
 import logging
+import shlex
 from contextlib import contextmanager
-from typing import Generator
 
 import requests
 from ocp_resources.cdi import CDI
@@ -12,17 +12,15 @@ from ocp_resources.daemonset import DaemonSet
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.hostpath_provisioner import HostPathProvisioner
 from ocp_resources.pod import Pod
-from ocp_resources.resource import Resource
+from ocp_resources.resource import ResourceEditor
 from ocp_resources.role_binding import RoleBinding
 from ocp_resources.route import Route
 from ocp_resources.service import Service
-from ocp_resources.storage_class import StorageClass
 from ocp_resources.storage_profile import StorageProfile
 from ocp_resources.template import Template
 from ocp_resources.upload_token_request import UploadTokenRequest
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
-from ocp_resources.virtual_machine import VirtualMachine
-from ocp_utilities.infra import cluster_resource
+from pyhelper_utils.shell import run_ssh_commands
 from pytest_testconfig import config as py_config
 
 from utilities.constants import (
@@ -35,13 +33,18 @@ from utilities.constants import (
 from utilities.hco import ResourceEditorValidateHCOReconcile
 from utilities.infra import (
     cleanup_artifactory_secret_and_config_map,
+    cluster_resource,
     get_artifactory_config_map,
     get_artifactory_secret,
     get_http_image_url,
     get_pod_by_name_prefix,
 )
 from utilities.ssp import validate_os_info_vmi_vs_windows_os
-from utilities.storage import create_dv
+from utilities.storage import (
+    create_dv,
+    is_snapshot_supported_by_sc,
+    sc_volume_binding_mode_is_wffc,
+)
 from utilities.virt import (
     VirtualMachineForTests,
     VirtualMachineForTestsFromTemplate,
@@ -49,6 +52,7 @@ from utilities.virt import (
     vm_instance_from_template,
     wait_for_windows_vm,
 )
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -113,6 +117,56 @@ def upload_token_request(storage_ns_name, pvc_name, data):
         for sample in sampler:
             if sample == 200:
                 break
+
+
+def check_disk_count_in_vm(vm):
+    LOGGER.info("Check disk count.")
+    cmd = shlex.split("lsblk | grep disk | grep -v SWAP | wc -l")
+    out = run_ssh_commands(host=vm.ssh_exec, commands=cmd)[0].strip()
+    assert out == str(
+        len(vm.instance.spec.template.spec.domain.devices.disks)
+    ), "Failed to verify actual disk count against VMI"
+
+
+def add_dv_to_vm(vm, dv_name=None, template_dv=None):
+    """
+    Add another DV to a VM
+
+    Can also be used to add a dataVolumeTemplate DV, just pass in template_dv param
+    """
+    if not (dv_name or template_dv):
+        raise ValueError(
+            "Either a dv_name (of an existing DV) or template_dv (dataVolumeTemplate spec) must be passed"
+        )
+    vm_instance = vm.instance.to_dict()
+    template_spec = vm_instance["spec"]["template"]["spec"]
+    dv_name = dv_name or template_dv["metadata"]["name"]
+    patch = {
+        "spec": {
+            "template": {
+                "spec": {
+                    "domain": {
+                        "devices": {
+                            "disks": [
+                                *template_spec["domain"]["devices"]["disks"],
+                                {"disk": {"bus": "virtio"}, "name": dv_name},
+                            ]
+                        }
+                    },
+                    "volumes": [
+                        *template_spec["volumes"],
+                        {"name": dv_name, "dataVolume": {"name": dv_name}},
+                    ],
+                },
+            },
+        }
+    }
+    if template_dv:
+        patch["spec"]["dataVolumeTemplates"] = [
+            *vm_instance["spec"].setdefault("dataVolumeTemplates", []),
+            template_dv,
+        ]
+    ResourceEditor(patches={vm: patch}).update()
 
 
 @contextmanager
@@ -200,12 +254,7 @@ def get_file_url_https_server(images_https_server, file_name):
 
 
 @contextmanager
-def create_cluster_role(
-    name: str,
-    api_groups: list[str],
-    verbs: list[str],
-    permissions_to_resources: list[str],
-) -> Generator:
+def create_cluster_role(name, api_groups, verbs, permissions_to_resources):
     """
     Create cluster role
     """
@@ -224,15 +273,15 @@ def create_cluster_role(
 
 @contextmanager
 def create_role_binding(
-    name: str,
-    namespace: str,
-    subjects_kind: str,
-    subjects_name: str,
-    role_ref_kind: str,
-    role_ref_name: str,
-    subjects_namespace: str | None = None,
-    subjects_api_group: str | None = None,
-) -> Generator:
+    name,
+    namespace,
+    subjects_kind,
+    subjects_name,
+    role_ref_kind,
+    role_ref_name,
+    subjects_namespace=None,
+    subjects_api_group=None,
+):
     """
     Create role binding
     """
@@ -251,20 +300,19 @@ def create_role_binding(
 
 @contextmanager
 def set_permissions(
-    role_name: str,
-    role_api_groups: list[str],
-    verbs: list[str],
-    permissions_to_resources: list[str],
-    binding_name: str,
-    namespace: str,
-    subjects_name: str,
-    subjects_kind: str = "User",
-    subjects_api_group: str | None = None,
-    subjects_namespace: str | None = None,
-) -> Generator:
+    role_name,
+    verbs,
+    permissions_to_resources,
+    binding_name,
+    namespace,
+    subjects_name,
+    subjects_kind="User",
+    subjects_api_group=None,
+    subjects_namespace=None,
+):
     with create_cluster_role(
         name=role_name,
-        api_groups=role_api_groups,
+        api_groups=["cdi.kubevirt.io"],
         permissions_to_resources=permissions_to_resources,
         verbs=verbs,
     ) as cluster_role:
@@ -277,25 +325,21 @@ def set_permissions(
             subjects_namespace=subjects_namespace,
             role_ref_kind=cluster_role.kind,
             role_ref_name=cluster_role.name,
-        ):
-            yield
+        ) as role_binding:
+            yield [cluster_role, role_binding]
 
 
-def create_vm_and_verify_image_permission(dv: DataVolume) -> None:
+def create_vm_and_verify_image_permission(dv):
     with create_vm_from_dv(dv=dv) as vm:
         running_vm(vm=vm, check_ssh_connectivity=False, wait_for_interfaces=False)
-        verify_vm_disk_image_permission(vm=vm)
-
-
-def verify_vm_disk_image_permission(vm: VirtualMachine) -> None:
-    v_pod = vm.vmi.virt_launcher_pod
-    LOGGER.debug("Check image exist, permission and ownership")
-    output = v_pod.execute(
-        command=["ls", "-l", "/var/run/kubevirt-private/vmi-disks/dv-disk"]
-    )
-    assert "disk.img" in output
-    assert "-rw-rw----." in output
-    assert "qemu qemu" in output
+        v_pod = vm.vmi.virt_launcher_pod
+        LOGGER.debug("Check image exist, permission and ownership")
+        output = v_pod.execute(
+            command=["ls", "-l", "/var/run/kubevirt-private/vmi-disks/dv-disk"]
+        )
+        assert "disk.img" in output
+        assert "-rw-rw----." in output
+        assert "qemu qemu" in output
 
 
 def storage_params(storage_class_matrix):
@@ -361,18 +405,21 @@ def importer_container_status_reason(pod):
         return container_state.terminated.reason
 
 
-def assert_pvc_snapshot_clone_annotation(pvc, storage_class):
-    clone_type_annotation_str = f"{Resource.ApiGroup.CDI_KUBEVIRT_IO}/cloneType"
-    clone_type_annotation = (
-        pvc.instance["metadata"].get("annotations").get(clone_type_annotation_str)
-    )
-    # For snapshot capable storage, 'csi-clone' may be set in the StorageProfile
-    expected_clone_type_annotation = cluster_resource(StorageProfile)(
-        name=storage_class
-    ).instance.status.cloneStrategy
+def verify_snapshot_used_namespace_transfer(cdv, unprivileged_client):
+    cdv.wait_for_dv_success()
+    storage_class = cdv.storage_class
+    # Namespace transfer is not possible with WFFC
+    if is_snapshot_supported_by_sc(
+        sc_name=storage_class, client=unprivileged_client
+    ) and not sc_volume_binding_mode_is_wffc(sc=storage_class):
+        assert_pvc_snapshot_annotation(pvc=cdv.pvc)
+
+
+def assert_pvc_snapshot_annotation(pvc):
     assert (
-        clone_type_annotation == expected_clone_type_annotation
-    ), f"{clone_type_annotation_str}: {clone_type_annotation}, expected: '{expected_clone_type_annotation}'"
+        pvc.instance["metadata"]["annotations"].get("k8s.io/SmartCloneRequest")
+        == "true"
+    ), "Smart clone annotation does not exist on target PVC"
 
 
 def hpp_cr_suffix(is_hpp_cr_legacy):
@@ -494,10 +541,9 @@ def check_snapshot_indication(snapshot, is_online):
     if is_online:
         assert online in snapshot_indications, f"No Snapshot indication '{online}'"
     else:
-        assert not snapshot_indications, (
-            "Snapshot should not have indications, "
-            f"current indications: {snapshot_indications}"
-        )
+        assert (
+            not snapshot_indications
+        ), f"Snapshot should not have indications, current indications: {snapshot_indications}"
 
 
 @contextmanager
@@ -547,12 +593,10 @@ def create_cirros_vm(
         yield vm
 
 
-def assert_use_populator(pvc, storage_class, cluster_csi_drivers_names):
-    expected_use_populator_value = (
-        cluster_resource(StorageClass)(name=storage_class).instance.get("provisioner")
-        in cluster_csi_drivers_names
-    )
-    assert pvc.use_populator == expected_use_populator_value
+def assert_disk_img(pod):
+    disk_img = "disk.img"
+    ls_pvc_output = pod.execute(command=shlex.split(f"ls -1 /pvc/{disk_img}"))
+    assert disk_img in ls_pvc_output, f"{disk_img} is not in: {ls_pvc_output}"
 
 
 def wait_for_processes_exit_successfully(processes, timeout):

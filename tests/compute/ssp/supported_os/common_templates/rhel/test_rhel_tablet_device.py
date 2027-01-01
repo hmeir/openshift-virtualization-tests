@@ -20,6 +20,7 @@ from tests.os_params import RHEL_LATEST, RHEL_LATEST_LABELS, RHEL_LATEST_OS
 from utilities.constants import Images
 from utilities.virt import migrate_vm_and_verify
 
+
 LOGGER = logging.getLogger(__name__)
 # Negative tests require a DV, however its content is not important (VM will not be created).
 FAILED_VM_IMAGE = f"{Images.Cirros.DIR}/{Images.Cirros.QCOW2_IMG}"
@@ -77,6 +78,7 @@ class TestRHELTabletDevice:
         golden_image_data_volume_multi_storage_scope_class,
         golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function,
     ):
+
         LOGGER.info("Test tablet device - virtio bus.")
 
         check_vm_system_tablet_device(
@@ -112,6 +114,7 @@ class TestRHELTabletDevice:
         golden_image_data_volume_multi_storage_scope_class,
         golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function,
     ):
+
         LOGGER.info("Test tablet device -  USB bus.")
 
         check_vm_system_tablet_device(
@@ -147,6 +150,7 @@ class TestRHELTabletDevice:
         golden_image_data_volume_multi_storage_scope_class,
         golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function,
     ):
+
         LOGGER.info("Test tablet device - default device bus - USB.")
 
         check_vm_system_tablet_device(
@@ -167,7 +171,6 @@ class TestRHELTabletDevice:
                     "vm_dict": utils.set_vm_tablet_device_dict(
                         {"name": "my_tablet", "type": "tablet", "bus": "usb"}
                     ),
-                    "set_vm_common_cpu": True,
                 },
                 marks=pytest.mark.polarion("CNV-5833"),
             ),
@@ -179,7 +182,6 @@ class TestRHELTabletDevice:
         skip_upstream,
         skip_access_mode_rwo_scope_class,
         cluster_cpu_model_scope_class,
-        skip_if_no_common_cpu,
         unprivileged_client,
         namespace,
         golden_image_data_volume_multi_storage_scope_class,
@@ -253,6 +255,7 @@ class TestRHELTabletDeviceNegative:
         golden_image_data_volume_multi_storage_scope_class,
         golden_image_vm_object_from_template_multi_storage_dv_scope_class_vm_scope_function,
     ):
+
         LOGGER.info("Test tablet device - wrong device bus.")
 
         with pytest.raises(
@@ -285,6 +288,7 @@ class TestRHELTabletDeviceNegative:
         golden_image_data_volume_multi_storage_scope_class,
         golden_image_vm_object_from_template_multi_storage_dv_scope_class_vm_scope_function,
     ):
+
         LOGGER.info("Test tablet device - wrong device type.")
 
         with pytest.raises(

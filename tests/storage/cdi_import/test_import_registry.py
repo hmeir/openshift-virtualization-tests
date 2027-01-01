@@ -9,6 +9,7 @@ import utilities.storage
 from tests.storage import utils
 from tests.storage.constants import REGISTRY_STR
 from tests.storage.utils import (
+    check_disk_count_in_vm,
     clean_up_multiprocess,
     create_vm_from_dv,
     get_importer_pod,
@@ -16,16 +17,12 @@ from tests.storage.utils import (
     wait_for_importer_container_message,
     wait_for_processes_exit_successfully,
 )
-from utilities.constants import (
-    OS_FLAVOR_CIRROS,
-    TIMEOUT_5MIN,
-    TIMEOUT_10MIN,
-    Images,
-)
+from utilities.constants import OS_FLAVOR_CIRROS, TIMEOUT_5MIN, TIMEOUT_10MIN, Images
 from utilities.exceptions import ProcessWithException
 from utilities.ssp import wait_for_condition_message_value
-from utilities.storage import ErrorMsg, check_disk_count_in_vm, create_dv
+from utilities.storage import ErrorMsg, create_dv
 from utilities.virt import VirtualMachineForTests, running_vm
+
 
 pytestmark = pytest.mark.post_upgrade
 
@@ -143,7 +140,15 @@ def test_public_registry_multiple_data_volume(
             None,
             None,
             "5Gi",
-            marks=(pytest.mark.polarion("CNV-2195"), pytest.mark.smoke()),
+            marks=(pytest.mark.polarion("CNV-2195")),
+        ),
+        pytest.param(
+            "import-public-registry-empty-content-type-dv",
+            QUAY_IMAGE,
+            None,
+            "",
+            "5Gi",
+            marks=(pytest.mark.polarion("CNV-2197"), pytest.mark.smoke()),
         ),
         pytest.param(
             "import-public-registry-quay-dv",
@@ -156,6 +161,7 @@ def test_public_registry_multiple_data_volume(
     ],
     ids=[
         "import-public-registry-no-content-type-dv",
+        "import-public-registry-empty-content-type-dv",
         "import-public-registry-quay-dv",
     ],
 )
@@ -188,13 +194,14 @@ def test_public_registry_data_volume(
 @pytest.mark.sno
 @pytest.mark.polarion("CNV-2024")
 def test_public_registry_data_volume_low_capacity(
-    namespace, storage_class_name_scope_function
+    namespace,
+    storage_class_matrix__function__,
 ):
     dv_param = {
         "dv_name": "import-public-registry-low-capacity-dv",
         "source": REGISTRY_STR,
         "url": QUAY_IMAGE,
-        "storage_class": storage_class_name_scope_function,
+        "storage_class": [*storage_class_matrix__function__][0],
     }
     # negative flow - low capacity volume
     with create_dv(
@@ -202,6 +209,7 @@ def test_public_registry_data_volume_low_capacity(
         dv_name=dv_param["dv_name"],
         namespace=namespace.name,
         url=dv_param["url"],
+        content_type="",
         size="16Mi",
         storage_class=dv_param["storage_class"],
     ) as dv:
@@ -223,7 +231,7 @@ def test_public_registry_data_volume_low_capacity(
     ) as dv:
         dv.wait_for_dv_success()
         with utils.create_vm_from_dv(dv=dv) as vm_dv:
-            check_disk_count_in_vm(vm=vm_dv)
+            utils.check_disk_count_in_vm(vm=vm_dv)
 
 
 @pytest.mark.sno

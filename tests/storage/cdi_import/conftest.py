@@ -7,6 +7,8 @@ import logging
 import pytest
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
+from ocp_resources.storage_profile import StorageProfile
+from ocp_resources.utils import TimeoutSampler
 from ocp_utilities.infra import cluster_resource
 
 from tests.storage.constants import FEDORA_IMAGE, HPP_STORAGE_CLASSES
@@ -19,12 +21,14 @@ from utilities.constants import (
     OS_FLAVOR_FEDORA,
     TIMEOUT_1MIN,
     TIMEOUT_4MIN,
+    TIMEOUT_20SEC,
     Images,
 )
 from utilities.exceptions import ProcessWithException
 from utilities.network import network_device, network_nad
-from utilities.storage import sc_volume_binding_mode_is_wffc
+from utilities.storage import PodWithPVC, sc_volume_binding_mode_is_wffc
 from utilities.virt import VirtualMachineForTests
+
 
 LOGGER = logging.getLogger(__name__)
 BRIDGE_NAME = "br1-dv"
@@ -75,6 +79,38 @@ def pvc_original_timestamp(
 
 
 @pytest.fixture()
+def recreated_pvc(multi_storage_cirros_vm, cirros_pvc, pvc_original_timestamp):
+    multi_storage_cirros_vm.stop(wait=True)
+    cirros_pvc.delete(wait=True)
+    multi_storage_cirros_vm.start(wait=True)
+    for sample in TimeoutSampler(
+        wait_timeout=TIMEOUT_20SEC,
+        sleep=1,
+        func=lambda: cirros_pvc.instance.metadata.creationTimestamp
+        != pvc_original_timestamp,
+    ):
+        if sample:
+            break
+    yield cirros_pvc
+
+
+@pytest.fixture()
+def running_pod_with_cirros_pvc(
+    recreated_pvc, storage_class_matrix__function__, cirros_pvc
+):
+    with cluster_resource(PodWithPVC)(
+        namespace=recreated_pvc.namespace,
+        name=f"{cirros_pvc.name}-pod",
+        pvc_name=cirros_pvc.name,
+        volume_mode=StorageProfile(
+            name=[*storage_class_matrix__function__][0],
+        ).instance.status["claimPropertySets"][0]["volumeMode"],
+    ) as pod:
+        pod.wait_for_status(status=pod.Status.RUNNING)
+        yield pod
+
+
+@pytest.fixture()
 def dv_list_created_by_multiprocess(
     namespace, storage_class_name_scope_module, number_of_processes
 ):
@@ -107,7 +143,7 @@ def vm_list_created_by_multiprocess(
     for dv in dv_list_created_by_multiprocess:
         if sc_volume_binding_mode_is_wffc(sc=storage_class_name_scope_module):
             dv.wait_for_status(
-                status=DataVolume.Status.PENDING_POPULATION, timeout=TIMEOUT_1MIN
+                status=DataVolume.Status.WAIT_FOR_FIRST_CONSUMER, timeout=TIMEOUT_1MIN
             )
         else:
             dv.wait_for_dv_success(timeout=TIMEOUT_1MIN)

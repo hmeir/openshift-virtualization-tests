@@ -8,6 +8,7 @@ from tests.install_upgrade_operators.utils import (
 )
 from utilities.infra import ResourceMismatch
 
+
 VALID_PRIORITY_CLASS = [
     "openshift-user-critical",
     "system-cluster-critical",

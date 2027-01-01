@@ -6,6 +6,7 @@ from tests.network.utils import DHCP_SERVER_CONF_FILE, update_cloud_init_extra_u
 from utilities.infra import ExecCommandOnPod
 from utilities.network import cloud_init_network_data
 
+
 LOGGER = logging.getLogger(__name__)
 DHCP_IP_SUBNET = "10.200.1"
 DHCP_IP_RANGE_START = f"{DHCP_IP_SUBNET}.3"

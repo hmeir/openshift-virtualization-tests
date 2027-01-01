@@ -1,7 +1,6 @@
 """
 GPU PCI Passthrough and vGPU Testing
 """
-
 import pytest
 
 from tests.compute.virt.gpu.utils import (

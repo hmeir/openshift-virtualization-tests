@@ -1,6 +1,7 @@
 import pytest
 from ocp_resources.resource import Resource
 
+
 pytestmark = pytest.mark.sno
 
 

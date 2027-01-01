@@ -13,6 +13,7 @@ from tests.storage.vm_export.utils import get_pvc_sha256sum
 from utilities.constants import Images
 from utilities.virt import running_vm
 
+
 VIRTUALMACHINEEXPORTS = "virtualmachineexports"
 ERROR_MSG_USER_CANNOT_CREATE_VM_EXPORT = (
     rf".*{VIRTUALMACHINEEXPORTS}.{Resource.ApiGroup.EXPORT_KUBEVIRT_IO} is forbidden: User.*cannot create resource"
@@ -61,7 +62,10 @@ def test_fail_to_vmexport_with_unprivileged_client_no_permissions(
         pytest.param(
             {"vm_name": "vm-cnv-9903"},
             {"number_of_snapshots": 1},
-            marks=pytest.mark.polarion("CNV-9903"),
+            marks=(
+                pytest.mark.polarion("CNV-9903"),
+                pytest.mark.gating(),
+            ),
         ),
     ],
     indirect=True,

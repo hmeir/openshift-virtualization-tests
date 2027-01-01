@@ -3,10 +3,10 @@ import logging
 
 from tests.install_upgrade_operators.relationship_labels.constants import (
     HPP_POOL,
-    KUBEVIRT_APISERVER_PROXY,
     VIRITO_WIN_STORAGE,
 )
 from utilities.constants import ROLEBINDING_STR, VIRTIO_WIN
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -28,8 +28,6 @@ def verify_component_labels_by_resource(component, expected_component_labels):
 
     if component.name.startswith(HPP_POOL):
         expected_labels = expected_component_labels.get(HPP_POOL)
-    elif component.name.startswith(KUBEVIRT_APISERVER_PROXY):
-        expected_labels = expected_component_labels.get(KUBEVIRT_APISERVER_PROXY)
     elif component.name == VIRTIO_WIN and component.kind == ROLEBINDING_STR:
         expected_labels = expected_component_labels.get(VIRITO_WIN_STORAGE)
     else:

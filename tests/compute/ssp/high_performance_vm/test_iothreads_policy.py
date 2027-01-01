@@ -1,7 +1,6 @@
 """
 Test ioThreadsPolicy feature.
 """
-
 import logging
 
 import pytest
@@ -14,10 +13,8 @@ from tests.compute.ssp.high_performance_vm.utils import (
 from tests.os_params import RHEL_LATEST, RHEL_LATEST_OS
 from utilities.virt import vm_instance_from_template
 
+
 LOGGER = logging.getLogger(__name__)
-
-
-pytestmark = pytest.mark.usefixtures("skip_if_no_cpumanager_workers")
 
 
 @pytest.fixture()
@@ -72,7 +69,6 @@ class TestIsolateEmulatorThreadAndIOThreadsPolicy:
                     "isolate_emulator_thread": True,
                     "iothreads_policy": "auto",
                     "dedicated_iothread": True,
-                    "memory_guest": "4Gi",
                 },
                 marks=pytest.mark.polarion("CNV-6755"),
                 id="test_latest_rhel_template_flavor_large",

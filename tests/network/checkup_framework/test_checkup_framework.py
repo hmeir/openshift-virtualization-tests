@@ -9,6 +9,7 @@ from tests.network.checkup_framework.utils import (
     verify_failure_reason_in_log,
 )
 
+
 pytestmark = pytest.mark.usefixtures("framework_resources")
 
 CNCF_IO_RESOURCE = Resource.ApiGroup.K8S_CNI_CNCF_IO

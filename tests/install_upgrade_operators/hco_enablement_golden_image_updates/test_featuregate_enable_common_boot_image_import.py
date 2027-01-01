@@ -2,12 +2,15 @@ import logging
 
 import pytest
 
+from tests.install_upgrade_operators.hco_enablement_golden_image_updates.utils import (
+    wait_for_auto_boot_config_stabilization,
+)
 from utilities.constants import (
     COMMON_TEMPLATES_KEY_NAME,
     ENABLE_COMMON_BOOT_IMAGE_IMPORT,
     SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME,
 )
-from utilities.hco import wait_for_auto_boot_config_stabilization
+
 
 pytestmark = pytest.mark.gating
 

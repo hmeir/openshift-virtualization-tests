@@ -8,6 +8,7 @@ from tests.network.utils import (
 )
 from utilities.constants import TIMEOUT_3MIN
 
+
 LOGGER = logging.getLogger(__name__)
 
 

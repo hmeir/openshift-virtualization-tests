@@ -2,6 +2,7 @@ import logging
 
 from utilities.infra import get_kubevirt_package_manifest
 
+
 LOGGER = logging.getLogger(__name__)
 
 

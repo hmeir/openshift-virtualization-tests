@@ -11,6 +11,7 @@ from tests.chaos.migration.utils import taint_node_for_migration
 from tests.chaos.utils import rebooting_node
 from utilities.constants import MIGRATION_POLICY_VM_LABEL
 
+
 LOGGER = logging.getLogger(__name__)
 
 

@@ -11,24 +11,21 @@ from ocp_resources.pod import Pod
 from ocp_resources.resource import Resource
 from ocp_resources.virtual_machine_instance_types import VirtualMachineInstancetype
 from ocp_resources.virtual_machine_preferences import VirtualMachinePreference
+from ocp_utilities.infra import cluster_resource
 from openshift.dynamic.exceptions import ResourceNotFoundError
 
 import utilities.network
 from tests.install_upgrade_operators.must_gather.utils import (
-    BRIDGE_COMMAND,
     MUST_GATHER_VM_NAME_PREFIX,
     collect_must_gather,
     get_must_gather_dir,
 )
-from tests.utils import create_vms
+from tests.install_upgrade_operators.utils import create_vms
 from utilities.constants import LINUX_BRIDGE
 from utilities.exceptions import MissingResourceException
-from utilities.infra import (
-    ExecCommandOnPod,
-    cluster_resource,
-    create_ns,
-)
+from utilities.infra import ExecCommandOnPod, create_ns
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -290,20 +287,6 @@ def extracted_data_from_must_gather_file(
             )
             gathered_data = matches[0]
         return gathered_data
-
-
-@pytest.fixture(scope="class")
-def executed_bridge_link_show_command(must_gather_vm):
-    output = (
-        must_gather_vm.vmi.virt_launcher_pod.execute(
-            command=shlex.split(f"bash -c {shlex.quote(BRIDGE_COMMAND)}"),
-            container="compute",
-        )
-        .splitlines()[0]
-        .strip()
-    )
-    LOGGER.info(f"Bridge command output: {output}")
-    return output.split(" ")[-1]
 
 
 @pytest.fixture()

@@ -26,11 +26,12 @@ from tests.install_upgrade_operators.crypto_policy.utils import (
 )
 from utilities.constants import (
     CDI_KUBEVIRT_HYPERCONVERGED,
-    CLUSTER,
+    CLUSTER_RESOURCE_NAME,
     KUBEVIRT_HCO_NAME,
     SSP_KUBEVIRT_HYPERCONVERGED,
     TLS_SECURITY_PROFILE,
 )
+
 
 LOGGER = logging.getLogger(__name__)
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
@@ -42,7 +43,7 @@ pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
         pytest.param(
             {
                 RESOURCE_TYPE_STR: APIServer,
-                RESOURCE_NAME_STR: CLUSTER,
+                RESOURCE_NAME_STR: CLUSTER_RESOURCE_NAME,
                 KEY_NAME_STR: TLS_SECURITY_PROFILE,
             },
             APIServer,
@@ -95,7 +96,7 @@ pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
         pytest.param(
             {
                 RESOURCE_TYPE_STR: NetworkAddonsConfig,
-                RESOURCE_NAME_STR: CLUSTER,
+                RESOURCE_NAME_STR: CLUSTER_RESOURCE_NAME,
                 KEY_NAME_STR: TLS_SECURITY_PROFILE,
             },
             NetworkAddonsConfig,

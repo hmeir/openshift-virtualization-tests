@@ -11,6 +11,7 @@ from tests.install_upgrade_operators.constants import (
     HCO_CR_CERT_CONFIG_RENEW_BEFORE_KEY,
 )
 
+
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 
 LOGGER = logging.getLogger(__name__)

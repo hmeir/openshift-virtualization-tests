@@ -2,6 +2,7 @@ from pytest_testconfig import config as py_config
 
 from utilities.virt import get_rhel_os_dict, get_windows_os_dict
 
+
 # Common templates
 
 RHEL_LATEST = py_config["latest_rhel_os_dict"]

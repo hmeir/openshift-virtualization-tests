@@ -14,6 +14,7 @@ from utilities.constants import TIMEOUT_3MIN
 from utilities.hco import ResourceEditorValidateHCOReconcile
 from utilities.virt import running_vm, vm_instance_from_template
 
+
 pytestmark = [
     pytest.mark.post_upgrade,
     pytest.mark.usefixtures("enabled_downward_metrics_hco_featuregate"),

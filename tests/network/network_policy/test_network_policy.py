@@ -1,7 +1,6 @@
 """
 Network policy tests
 """
-
 import shlex
 
 import pytest
@@ -13,6 +12,7 @@ from pyhelper_utils.shell import run_ssh_commands
 from utilities.constants import PORT_80
 from utilities.infra import create_ns
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
+
 
 PORT_81 = 81
 CURL_TIMEOUT = 5

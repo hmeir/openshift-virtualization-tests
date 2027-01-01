@@ -5,7 +5,6 @@ Pytest conftest file for CNV CDI tests
 """
 
 import base64
-import ipaddress
 import logging
 import os
 import ssl
@@ -13,7 +12,6 @@ import ssl
 import pytest
 from ocp_resources.cdi import CDI
 from ocp_resources.configmap import ConfigMap
-from ocp_resources.csidriver import CSIDriver
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.deployment import Deployment
 from ocp_resources.route import Route
@@ -64,9 +62,18 @@ from utilities.storage import (
 )
 from utilities.virt import VirtualMachineForTests
 
+
 LOGGER = logging.getLogger(__name__)
 LOCAL_PATH = f"/tmp/{Images.Cdi.QCOW2_IMG}"
 ROUTER_CERT_NAME = "router.crt"
+
+
+@pytest.fixture()
+def cdi_resources(request, admin_client):
+    rcs_object = request.param
+    LOGGER.info(f"Get all resources with kind: {rcs_object.kind}")
+    resource_list = list(rcs_object.get(dyn_client=admin_client))
+    return [rcs for rcs in resource_list if rcs.name.startswith("cdi-")]
 
 
 @pytest.fixture()
@@ -82,13 +89,9 @@ def internal_http_configmap(
     namespace, internal_http_service, workers_utility_pods, worker_node1
 ):
     svc_ip = internal_http_service.instance.to_dict()["spec"]["clusterIP"]
-    service_ip = ipaddress.ip_address(address=svc_ip)
-    connect_addr = (
-        f"[{service_ip}]:443" if service_ip.version == 6 else f"{service_ip}:443"
-    )
     cert = ExecCommandOnPod(utility_pods=workers_utility_pods, node=worker_node1).exec(
         command=(
-            f"openssl s_client -showcerts -connect {connect_addr} </dev/null 2>/dev/null|"
+            f"openssl s_client -showcerts -connect {svc_ip}:443 </dev/null 2>/dev/null|"
             "sed -n '/-----BEGIN/,/-----END/p'"
         )
     )
@@ -391,6 +394,11 @@ def available_hpp_storage_class(skip_test_if_no_hpp_sc, cluster_storage_classes)
 
 
 @pytest.fixture(scope="session")
+def available_storage_classes_names():
+    return [[*sc][0] for sc in py_config["storage_class_matrix"]]
+
+
+@pytest.fixture(scope="session")
 def storage_class_with_filesystem_volume_mode(available_storage_classes_names):
     yield get_storage_class_with_specified_volume_mode(
         volume_mode=DataVolume.VolumeMode.FILE, sc_names=available_storage_classes_names
@@ -401,6 +409,11 @@ def storage_class_with_filesystem_volume_mode(available_storage_classes_names):
 def skip_test_if_no_filesystem_sc(storage_class_with_filesystem_volume_mode):
     if not storage_class_with_filesystem_volume_mode:
         pytest.skip("Skip the test: no Storage class with Filesystem volume mode")
+
+
+@pytest.fixture()
+def storage_class_name_scope_module(storage_class_matrix__module__):
+    return [*storage_class_matrix__module__][0]
 
 
 @pytest.fixture(scope="module")
@@ -532,7 +545,7 @@ def multi_storage_cirros_vm(
         namespace=namespace.name,
         client=unprivileged_client,
         dv_name=f"{request.param['dv_name']}-{storage_class}",
-        vm_name=f"{request.param['vm_name']}",
+        vm_name=f"{request.param['vm_name']}-{storage_class}",
     ) as vm:
         yield vm
 
@@ -540,25 +553,3 @@ def multi_storage_cirros_vm(
 @pytest.fixture()
 def data_volume_template_metadata(multi_storage_cirros_vm):
     return multi_storage_cirros_vm.data_volume_template["metadata"]
-
-
-@pytest.fixture()
-def storage_class_name_scope_function(storage_class_matrix__function__):
-    return [*storage_class_matrix__function__][0]
-
-
-@pytest.fixture(scope="module")
-def storage_class_name_scope_module(storage_class_matrix__module__):
-    return [*storage_class_matrix__module__][0]
-
-
-@pytest.fixture(scope="module")
-def snapshot_storage_class_name_scope_module(
-    storage_class_matrix_snapshot_matrix__module__,
-):
-    return [*storage_class_matrix_snapshot_matrix__module__][0]
-
-
-@pytest.fixture(scope="session")
-def cluster_csi_drivers_names():
-    yield [csi_driver.name for csi_driver in list(cluster_resource(CSIDriver).get())]

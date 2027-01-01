@@ -2,7 +2,6 @@
 import logging
 
 import pytest
-from ocp_resources.kubevirt import KubeVirt
 from ocp_utilities.infra import cluster_resource
 from openshift.dynamic.exceptions import UnprocessibleEntityError
 from pytest_testconfig import config as py_config
@@ -18,6 +17,7 @@ from utilities.virt import (
     running_vm,
     wait_for_updated_kv_value,
 )
+
 
 pytestmark = pytest.mark.post_upgrade
 LOGGER = logging.getLogger(__name__)
@@ -44,20 +44,17 @@ def updated_hco_emulated_machine_i440fx(
     admin_client,
     hco_namespace,
 ):
-    annotations_path = "architectureConfiguration"
+    annotations_path = "emulatedMachines"
     with update_hco_annotations(
         resource=hyperconverged_resource_scope_function,
         path=annotations_path,
-        value={
-            "amd64": {"emulatedMachines": ["q35*", "pc-q35*", "pc-i440fx-rhel7.6.0"]}
-        },
-        resource_list=[KubeVirt],
+        value=[MachineTypesNames.pc_i440fx_rhel7_6],
     ):
         wait_for_updated_kv_value(
             admin_client=admin_client,
             hco_namespace=hco_namespace,
-            path=[annotations_path, "amd64", "emulatedMachines"],
-            value=["q35*", "pc-q35*", "pc-i440fx-rhel7.6.0"],
+            path=[annotations_path],
+            value=[MachineTypesNames.pc_i440fx_rhel7_6],
         )
         yield
     assert not is_hco_tainted(
@@ -146,7 +143,6 @@ def test_pc_q35_vm_machine_type(vm, expected):
 )
 @pytest.mark.gating
 def test_migrate_vm(
-    skip_if_no_common_cpu,
     machine_type_from_kubevirt_config,
     vm,
 ):

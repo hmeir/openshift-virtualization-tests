@@ -32,6 +32,8 @@ from utilities.hco import (
     update_hco_annotations,
     wait_for_hco_conditions,
 )
+from utilities.ssp import verify_ssp_pod_is_running
+
 
 pytestmark = pytest.mark.post_upgrade
 
@@ -82,7 +84,6 @@ def updated_cr_with_custom_crypto_policy(
         path=request.param["key"],
         value=tls_policy,
         component=request.param["component"],
-        resource_list=[resource],
     ):
         wait_for_hco_conditions(
             admin_client=admin_client,
@@ -92,7 +93,17 @@ def updated_cr_with_custom_crypto_policy(
                 **{"TaintedConfiguration": Resource.Condition.Status.TRUE},
             },
         )
+        if resource == SSP:
+            verify_ssp_pod_is_running(
+                dyn_client=admin_client,
+                hco_namespace=hco_namespace,
+            )
         yield {"resource": resource, "tls_policy": value}
+    if resource == SSP:
+        verify_ssp_pod_is_running(
+            dyn_client=admin_client,
+            hco_namespace=hco_namespace,
+        )
     assert not is_hco_tainted(
         admin_client=admin_client, hco_namespace=hco_namespace.name
     )

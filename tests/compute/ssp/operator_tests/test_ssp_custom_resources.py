@@ -13,9 +13,10 @@ from utilities.constants import (
 )
 from utilities.infra import get_pod_by_name_prefix
 
+
 LOGGER = logging.getLogger(__name__)
 
-pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
+pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno, pytest.mark.gating]
 
 
 @pytest.fixture()
@@ -28,7 +29,9 @@ def pods_list_with_given_prefix(request, admin_client, hco_namespace):
         namespace=namespace_name,
         get_all=True,
     )
-    assert pods_list_by_prefix, f"Did not find pods with prefix: {pods_prefix_name} in namespace: {namespace_name}"
+    assert (
+        pods_list_by_prefix
+    ), f"Did not find pods with prefix: {pods_prefix_name} in namespace: {namespace_name}"
     return pods_list_by_prefix
 
 
@@ -119,10 +122,10 @@ def test_podantiaffinity(
     assert (
         not virt_template_validator_without_affinity
     ), f"Affinity is not defined in {virt_template_validator_without_affinity}"
-    assert not virt_template_validator_without_podantiaffinity, (
-        f"podantiaffinity not defined in"
-        f" {virt_template_validator_without_podantiaffinity}"
-    )
+
+    assert (
+        not virt_template_validator_without_podantiaffinity
+    ), f"podantiaffinity not defined in {virt_template_validator_without_podantiaffinity}"
     assert (
         not pods_with_same_node
     ), f"pods {pods_with_same_node} are getting scheduled on same nodes"

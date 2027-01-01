@@ -1,5 +1,4 @@
 from ocp_resources.cdi import CDI
-from ocp_resources.data_import_cron import DataImportCron
 from ocp_resources.hyperconverged import HyperConverged
 from ocp_resources.kubevirt import KubeVirt
 from ocp_resources.network_addons_config import NetworkAddonsConfig
@@ -13,9 +12,9 @@ from urllib3.exceptions import (
     ResponseError,
 )
 
+
 # Images
 BASE_IMAGES_DIR = "cnv-tests"
-ALPINE_VERSION = "3.20.1"
 NON_EXISTS_IMAGE = "non-exists-image-test-cnao-alerts"
 
 
@@ -52,31 +51,23 @@ class Images:
         WIN10_IMG = "win_10.qcow2"
         WIN10_WSL2_IMG = "win_10_wsl2.qcow2"
         WIN10_EFI_IMG = "win_10_efi.qcow2"
-        WIN10_ISO_IMG = "Win10_22H2_English_x64.iso"
         WIN12_IMG = "win_12.qcow2"
         WIN16_IMG = "win_16.qcow2"
         WIN19_IMG = "win_19.qcow2"
         WIN11_IMG = "win_11.qcow2"
         WIN11_WSL2_IMG = "win_11_wsl2.qcow2"
-        WIN11_ISO_IMG = "Win11_22H2_English_x64.iso"
         WIN19_RAW = "win19.raw"
         WIN2022_IMG = "win_2022.qcow2"
-        WIN2022_ISO_IMG = "Windows_Server_2022_x64FRE_en-us.iso"
         DIR = f"{BASE_IMAGES_DIR}/windows-images"
         RAW_DIR = f"{DIR}/raw_images"
-        ISO_WIN10_DIR = f"{DIR}/install_iso/win10"
-        ISO_WIN11_DIR = f"{DIR}/install_iso/win11"
-        ISO_WIN2022_DIR = f"{DIR}/install_iso/win2022"
         DEFAULT_DV_SIZE = "70Gi"
         WSL2_DV_SIZE = "40Gi"
         DEFAULT_MEMORY_SIZE = "8Gi"
         DEFAULT_MEMORY_SIZE_WSL = "12Gi"
-        DEFAULT_CPU_CORES = 4
         DEFAULT_CPU_THREADS = 2
 
     class Fedora:
-        FEDORA38_IMG = "Fedora-Cloud-Base-38-1.6.x86_64.qcow2"
-        FEDORA_CONTAINER_IMAGE = "quay.io/openshift-cnv/qe-cnv-tests-fedora:38"
+        FEDORA37_IMG = "Fedora-Cloud-Base-37-1.7.x86_64.qcow2"
         DISK_DEMO = "fedora-cloud-registry-disk-demo"
         DIR = f"{BASE_IMAGES_DIR}/fedora-images"
         DEFAULT_DV_SIZE = "10Gi"
@@ -89,22 +80,14 @@ class Images:
         DIR = f"{BASE_IMAGES_DIR}/centos-images"
         DEFAULT_DV_SIZE = "15Gi"
 
-    class Alpine:
-        QCOW2_IMG_VERSIONED = f"alpine-{ALPINE_VERSION}-x86_64-disk.qcow2"
-        RAW_IMG_XZ = f"alpine-{ALPINE_VERSION}-x86_64-disk.raw.xz"
-        DIR = f"{BASE_IMAGES_DIR}/alpine-images"
-        DEFAULT_DV_SIZE = "1Gi"
-        DEFAULT_MEMORY_SIZE = "128M"
-
     class Cdi:
         QCOW2_IMG = "cirros-qcow2.img"
         DIR = f"{BASE_IMAGES_DIR}/cdi-test-images"
 
 
 # Virtctl constants
-VIRTCTL = "virtctl"
-VIRTCTL_CLI_DOWNLOADS = f"{VIRTCTL}-clidownloads-kubevirt-hyperconverged"
-AMD_64 = "amd64"
+VIRTCTL_CLI_DOWNLOADS = "virtctl-clidownloads-kubevirt-hyperconverged"
+
 #  Network constants
 SRIOV = "sriov"
 IP_FAMILY_POLICY_PREFER_DUAL_STACK = "PreferDualStack"
@@ -116,7 +99,6 @@ BRIDGE_MARKER = "bridge-marker"
 KUBE_CNI_LINUX_BRIDGE_PLUGIN = "kube-cni-linux-bridge-plugin"
 LINUX_BRIDGE = "linux-bridge"
 OVS_BRIDGE = "ovs-bridge"
-FLAT_OVERLAY_STR = "layer2"
 KUBEMACPOOL_CERT_MANAGER = "kubemacpool-cert-manager"
 KUBEMACPOOL_MAC_CONTROLLER_MANAGER = "kubemacpool-mac-controller-manager"
 KUBEMACPOOL_MAC_RANGE_CONFIG = "kubemacpool-mac-range-config"
@@ -216,10 +198,10 @@ HCO_PART_OF_LABEL_VALUE = "hyperconverged-cluster"
 MANAGED_BY_LABEL_VALUE_OLM = "olm"
 HPP_POOL = "hpp-pool"
 HCO_CATALOG_SOURCE = "hco-catalogsource"
+TEKTON_TASK_OPERATOR = "tekton-tasks-operator"
 KUBEVIRT_CONSOLE_PLUGIN = "kubevirt-console-plugin"
 CNAO_OPERATOR = "cnao-operator"
 HYPERCONVERGED_CLUSTER = "hyperconverged-cluster"
-RESOURCE_REQUIREMENTS_KEY_HCO_CR = "resourceRequirements"
 
 # CDI related constants
 CDI_SECRETS = [
@@ -259,8 +241,7 @@ PODS_TO_COLLECT_INFO = [
     NMSTATE_HANDLER,
 ]
 WORKERS_TYPE = "WORKERS_TYPE"
-FILTER_BY_OS_OPTION = f"filter-by-os=linux/{AMD_64}"
-QUARANTINED = "quarantined"
+FILTER_BY_OS_OPTION = "filter-by-os=linux/amd64"
 
 
 # GPU/vGPU Common constants
@@ -356,19 +337,18 @@ CDI_KUBEVIRT_HYPERCONVERGED = "cdi-kubevirt-hyperconverged"
 CLUSTER = "cluster"
 TTO_KUBEVIRT_HYPERCONVERGED = "tto-kubevirt-hyperconverged"
 VIRTCTL_CLIDOWNLOADS_KUBEVIRT_HYPERCONVERGED = (
-    f"{VIRTCTL}-clidownloads-kubevirt-hyperconverged"
+    "virtctl-clidownloads-kubevirt-hyperconverged"
 )
 KUBEVIRT_CONSOLE_PLUGIN_SERVICE = "kubevirt-console-plugin-service"
 CREATING_VIRTUAL_MACHINE = "creating-virtual-machine"
-CREATING_VIRTUAL_MACHINE_FROM_VOLUME = "creating-virtual-machine-from-volume"
 UPLOAD_BOOT_SOURCE = "upload-boot-source"
 GRAFANA_DASHBOARD_KUBEVIRT_TOP_CONSUMERS = "grafana-dashboard-kubevirt-top-consumers"
 RHEL8_GUEST = "rhel8-guest"
 RHEL9_GUEST = "rhel9-guest"
 VIRTIO_WIN = "virtio-win"
 NGINX_CONF = "nginx-conf"
-HYPERCONVERGED_CLUSTER_OPERATOR = "hyperconverged-cluster-operator"
-PROMETHEUS_RULES_STR = "prometheus-rules"
+
+
 # components kind
 ROLEBINDING_STR = "RoleBinding"
 PROMETHEUSRULE_STR = "PrometheusRule"
@@ -389,7 +369,6 @@ CONSOLE_PLUGIN_STR = "ConsolePlugin"
 KUBEVIRT_PLUGIN = "kubevirt-plugin"
 CDI_STR = "CDI"
 SSP_STR = "SSP"
-KUBEVIRT_APISERVER_PROXY = "kubevirt-apiserver-proxy"
 # All hco relate objects with kind
 ALL_HCO_RELATED_OBJECTS = [
     {KUBEVIRT_HYPERCONVERGED_PROMETHEUS_RULE: PROMETHEUSRULE_STR},
@@ -402,14 +381,12 @@ ALL_HCO_RELATED_OBJECTS = [
     {CDI_KUBEVIRT_HYPERCONVERGED: CDI_STR},
     {CLUSTER: NETWORKADDONSCONFIG_STR},
     {SSP_KUBEVIRT_HYPERCONVERGED: SSP_STR},
+    {TTO_KUBEVIRT_HYPERCONVERGED: TEKTONTASKS_STR},
     {VIRTCTL_CLIDOWNLOADS_KUBEVIRT_HYPERCONVERGED: CONSOLECLIDOWNLOAD_STR},
     {HYPERCONVERGED_CLUSTER_CLI_DOWNLOAD: ROUTE_STR},
     {HYPERCONVERGED_CLUSTER_CLI_DOWNLOAD: SERVICE_STR},
     {KUBEVIRT_CONSOLE_PLUGIN_SERVICE: SERVICE_STR},
-    {f"{KUBEVIRT_APISERVER_PROXY}-{SERVICE_STR.lower()}": SERVICE_STR},
-    {KUBEVIRT_APISERVER_PROXY: DEPLOYMENT_STR},
     {CREATING_VIRTUAL_MACHINE: CONSOLEQUICKSTART_STR},
-    {CREATING_VIRTUAL_MACHINE_FROM_VOLUME: CONSOLEQUICKSTART_STR},
     {UPLOAD_BOOT_SOURCE: CONSOLEQUICKSTART_STR},
     {GRAFANA_DASHBOARD_KUBEVIRT_TOP_CONSUMERS: CONFIGMAP_STR},
     {RHEL8_GUEST: IMAGESTREAM_STR},
@@ -421,7 +398,7 @@ ALL_HCO_RELATED_OBJECTS = [
     {NGINX_CONF: CONFIGMAP_STR},
     {KUBEVIRT_PLUGIN: CONSOLE_PLUGIN_STR},
 ]
-MTQ_OPERATOR = "mtq-operator"
+
 ALL_CNV_PODS = [
     BRIDGE_MARKER,
     CDI_APISERVER,
@@ -438,15 +415,14 @@ ALL_CNV_PODS = [
     KUBEMACPOOL_CERT_MANAGER,
     KUBEMACPOOL_MAC_CONTROLLER_MANAGER,
     KUBEVIRT_CONSOLE_PLUGIN,
-    MTQ_OPERATOR,
     SSP_OPERATOR,
     VIRT_API,
     VIRT_CONTROLLER,
     VIRT_HANDLER,
     VIRT_OPERATOR,
     VIRT_TEMPLATE_VALIDATOR,
+    TEKTON_TASK_OPERATOR,
     VIRT_EXPORTPROXY,
-    KUBEVIRT_APISERVER_PROXY,
 ]
 ALL_CNV_DEPLOYMENTS = [
     CDI_APISERVER,
@@ -462,14 +438,13 @@ ALL_CNV_DEPLOYMENTS = [
     KUBEMACPOOL_CERT_MANAGER,
     KUBEMACPOOL_MAC_CONTROLLER_MANAGER,
     KUBEVIRT_CONSOLE_PLUGIN,
-    MTQ_OPERATOR,
     SSP_OPERATOR,
     VIRT_API,
     VIRT_CONTROLLER,
     VIRT_OPERATOR,
     VIRT_TEMPLATE_VALIDATOR,
+    TEKTON_TASK_OPERATOR,
     VIRT_EXPORTPROXY,
-    KUBEVIRT_APISERVER_PROXY,
 ]
 ALL_CNV_DAEMONSETS = [
     BRIDGE_MARKER,
@@ -482,10 +457,10 @@ CNV_OPERATORS = [
     CDI_OPERATOR,
     CLUSTER_NETWORK_ADDONS_OPERATOR,
     HOSTPATH_PROVISIONER_OPERATOR,
-    HYPERCONVERGED_CLUSTER_OPERATOR,
+    "hyperconverged-cluster-operator",
     "kubevirt-operator",
     SSP_OPERATOR,
-    MTQ_OPERATOR,
+    TEKTON_TASK_OPERATOR,
 ]
 # Node labels
 NODE_TYPE_WORKER_LABEL = {"node-type": "worker"}
@@ -530,7 +505,6 @@ MACHINE_CONFIG_PODS_TO_COLLECT = [
 ]
 BREW_REGISTERY_SOURCE = "brew.registry.redhat.io"
 ICSP_FILE = "imageContentSourcePolicy.yaml"
-IDMS_FILE = "imageDigestMirrorSet.yaml"
 BASE_EXCEPTIONS_DICT = {
     NewConnectionError: [],
     ConnectionRefusedError: [],
@@ -540,11 +514,6 @@ BASE_EXCEPTIONS_DICT = {
     InternalServerError: [],
     ConnectionResetError: [],
 }
-
-# Container images
-NET_UTIL_CONTAINER_IMAGE = (
-    "quay.io/openshift-cnv/qe-cnv-tests-net-util-container:centos-stream-9"
-)
 
 OC_ADM_LOGS_COMMAND = "oc adm node-logs"
 AUDIT_LOGS_PATH = "--path=kube-apiserver"
@@ -561,12 +530,12 @@ ALL_CNV_CRDS = [
     f"hostpathprovisioners.{Resource.ApiGroup.HOSTPATHPROVISIONER_KUBEVIRT_IO}",
     f"hyperconvergeds.{Resource.ApiGroup.HCO_KUBEVIRT_IO}",
     f"kubevirts.{Resource.ApiGroup.KUBEVIRT_IO}",
-    f"mtqs.mtq.{Resource.ApiGroup.KUBEVIRT_IO}",
     f"migrationpolicies.{Resource.ApiGroup.MIGRATIONS_KUBEVIRT_IO}",
     f"networkaddonsconfigs.{Resource.ApiGroup.NETWORKADDONSOPERATOR_NETWORK_KUBEVIRT_IO}",
     f"objecttransfers.{Resource.ApiGroup.CDI_KUBEVIRT_IO}",
     f"ssps.{Resource.ApiGroup.SSP_KUBEVIRT_IO}",
     f"storageprofiles.{Resource.ApiGroup.CDI_KUBEVIRT_IO}",
+    f"tektontasks.{Resource.ApiGroup.TEKTONTASKS_KUBEVIRT_IO}",
     f"virtualmachineclusterinstancetypes.{Resource.ApiGroup.INSTANCETYPE_KUBEVIRT_IO}",
     f"virtualmachineinstancetypes.{Resource.ApiGroup.INSTANCETYPE_KUBEVIRT_IO}",
     f"virtualmachineinstancemigrations.{Resource.ApiGroup.KUBEVIRT_IO}",
@@ -582,11 +551,9 @@ ALL_CNV_CRDS = [
     f"virtualmachineclusterpreferences.{Resource.ApiGroup.INSTANCETYPE_KUBEVIRT_IO}",
     VM_EXPORT_CRD,
     f"virtualmachinepreferences.{Resource.ApiGroup.INSTANCETYPE_KUBEVIRT_IO}",
-    f"volumeuploadsources.{Resource.ApiGroup.CDI_KUBEVIRT_IO}",
-    f"volumeimportsources.{Resource.ApiGroup.CDI_KUBEVIRT_IO}",
-    f"volumeclonesources.{Resource.ApiGroup.CDI_KUBEVIRT_IO}",
 ]
 PRODUCTION_CATALOG_SOURCE = "redhat-operators"
+CLUSTER_RESOURCE_NAME = "cluster"
 TLS_OLD_POLICY = "old"
 TLS_CUSTOM_POLICY = "custom"
 HOTFIX_STR = "hotfix"
@@ -601,26 +568,14 @@ class UpgradeStreams:
 IMAGE_CRON_STR = "image-cron"
 TLS_SECURITY_PROFILE = "tlsSecurityProfile"
 KUBELET_READY_CONDITION = {"KubeletReady": "True"}
-CNV_PROMETHEUS_RULES = [
-    f"{PROMETHEUS_RULES_STR}-{CLUSTER_NETWORK_ADDONS_OPERATOR}",
-    KUBEVIRT_HYPERCONVERGED_PROMETHEUS_RULE,
-    "prometheus-cdi-rules",
-    "prometheus-hpp-rules",
-    "prometheus-k8s-rules-cnv",
-    "prometheus-kubevirt-rules",
-]
 
 
 class StorageClassNames:
     CEPH_RBD = "ocs-storagecluster-ceph-rbd"
-    CEPH_RBD_VIRTUALIZATION = f"{CEPH_RBD}-virtualization"
-    CEPHFS = "ocs-storagecluster-cephfs"
     HOSTPATH = "hostpath-provisioner"
     NFS = "nfs"
     TOPOLVM = "lvms-vg1"
-    PORTWORX_CSI_DB_SHARED = "px-csi-db-shared"
     RH_INTERNAL_NFS = "rh-internal-nfs"
-    TRIDENT_CSI_FSX = "trident-csi-fsx"
 
 
 # Namespace constants
@@ -638,42 +593,16 @@ class NamespacesNames:
 
 # CNV supplemental-templates
 CNV_SUPPLEMENTAL_TEMPLATES_URL = "https://raw.githubusercontent.com/RHsyseng/cnv-supplemental-templates/main/templates"
-
 LINUX_AMD_64 = "linux/amd64"
 ICSP_FILTER_BY_OS_LINUX_AMD64 = f"filter-by-os={LINUX_AMD_64}"
+EVICTION_STRATEGY = "evictionStrategy"
 
-CRITICAL_STR = "critical"
-ES_LIVE_MIGRATE_IF_POSSIBLE = "LiveMigrateIfPossible"
-ES_NONE = "None"
 POD_SECURITY_NAMESPACE_LABELS = {
     "pod-security.kubernetes.io/enforce": "privileged",
     "security.openshift.io/scc.podSecurityLabelSync": "false",
 }
 CNV_TEST_RUN_IN_PROGRESS = "cnv-tests-run-in-progress"
-DATA_IMPORT_CRON_ENABLE = (
-    f"metadata->annotations->{DataImportCron.ApiGroup.DATA_IMPORT_CRON_TEMPLATE_KUBEVIRT_IO}/"
-    "enable"
-)
-WILDCARD_CRON_EXPRESSION = "* * * * *"
-OUTDATED = "Outdated"
-PROMETHEUS_K8S = "prometheus-k8s"
-EVICTION_STRATEGY = "evictionStrategy"
 ARTIFACTORY_SECRET_NAME = "cnv-tests-artifactory-secret"
 CNV_TEST_RUN_IN_PROGRESS_NS = f"{CNV_TEST_RUN_IN_PROGRESS}-ns"
 BASE_ARTIFACTORY_LOCATION = "artifactory/cnv-qe-server-local"
-CNV_VERSION_EXPLORER_URL = (
-    "http://cnv-version-explorer.apps.cnv2.engineering.redhat.com"
-)
-# Opteron - Windows image can't boot
-# Penryn - does not support WSL2
-EXCLUDED_CPU_MODELS = ["Opteron", "Penryn"]
-# Latest windows can't boot with old cpu models
-EXCLUDED_OLD_CPU_MODELS = [
-    *EXCLUDED_CPU_MODELS,
-    "Westmere",
-    "SandyBridge",
-    "Nehalem",
-    "IvyBridge",
-    "Skylake",
-]
 HTTP_OK = 200

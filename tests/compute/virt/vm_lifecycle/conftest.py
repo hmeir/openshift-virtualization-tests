@@ -8,6 +8,7 @@ from utilities.constants import Images
 from utilities.storage import data_volume_template_with_source_ref_dict
 from utilities.virt import VirtualMachineForTests, fedora_vm_body
 
+
 default_run_strategy = VirtualMachine.RunStrategy.MANUAL
 
 

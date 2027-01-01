@@ -40,9 +40,36 @@ def namespace_for_backup(admin_client):
 
 
 @pytest.fixture()
+def backup_single_ns(admin_client, namespace_for_backup):
+    with cluster_resource(VeleroBackup)(
+        included_namespaces=[
+            namespace_for_backup.name,
+        ],
+        name="backup-ns",
+        client=admin_client,
+    ) as backup:
+        yield backup
+
+
+@pytest.fixture()
 def namespace_for_backup2(admin_client):
     with cluster_resource(Namespace)(client=admin_client, name="velero-test-ns2") as ns:
         yield ns
+
+
+@pytest.fixture()
+def restore_single_ns(admin_client, backup_single_ns):
+    # Delete NS in order to restore it
+    cluster_resource(Namespace)(
+        client=admin_client, name=backup_single_ns.included_namespaces[0]
+    ).delete(wait=True)
+    with cluster_resource(VeleroRestore)(
+        included_namespaces=backup_single_ns.included_namespaces,
+        name="restore-ns",
+        client=admin_client,
+        backup_name=backup_single_ns.name,
+    ) as restore:
+        yield restore
 
 
 @pytest.fixture()

@@ -2,12 +2,12 @@ import logging
 
 import pytest
 from ocp_resources.node import Node
+from ocp_utilities.infra import cluster_resource
 
 from tests.install_upgrade_operators.node_component.utils import (
     SELECTORS,
     get_pod_per_nodes,
     update_subscription_config,
-    wait_for_pod_node_selector_clean_up,
 )
 from tests.install_upgrade_operators.utils import get_network_addon_config
 from utilities.constants import (
@@ -27,7 +27,6 @@ from utilities.constants import (
 )
 from utilities.hco import add_labels_to_nodes, apply_np_changes, wait_for_hco_conditions
 from utilities.infra import (
-    cluster_resource,
     get_daemonset_by_name,
     get_deployment_by_name,
     get_subscription,
@@ -37,6 +36,7 @@ from utilities.virt import (
     fedora_vm_body,
     wait_for_vm_interfaces,
 )
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -81,12 +81,12 @@ def node_placement_labels(
 
     for resource in all_resources:
         resource.restore()
+
     wait_for_hco_conditions(
         admin_client=admin_client,
         hco_namespace=hco_namespace,
         consecutive_checks_count=6,
     )
-    wait_for_pod_node_selector_clean_up(namespace_name=hco_namespace.name)
 
 
 def create_dict_by_label(values):

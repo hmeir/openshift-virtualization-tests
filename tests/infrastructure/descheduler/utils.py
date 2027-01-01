@@ -32,6 +32,7 @@ from utilities.virt import (
     start_and_fetch_processid_on_linux_vm,
 )
 
+
 LOGGER = logging.getLogger(__name__)
 
 STRATEGIES = "strategies"
@@ -64,6 +65,7 @@ class VirtualMachineForDeschedulerTest(VirtualMachineForTests):
             namespace=namespace,
             client=client,
             memory_requests=memory_requests,
+            eviction=True,
             cpu_model=cpu_model,
             body=body,
             cpu_requests=cpu_requests,

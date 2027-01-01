@@ -1,14 +1,11 @@
 import pytest
 from ocp_resources.datavolume import DataVolume
 
-from tests.storage.constants import REGISTRY_STR
 from tests.storage.utils import (
+    create_cirros_dv,
     get_storage_class_with_specified_volume_mode,
 )
-from utilities.constants import Images
-from utilities.storage import create_dv, data_volume
-
-QUAY_FEDORA_CONTAINER_IMAGE = f"docker://{Images.Fedora.FEDORA_CONTAINER_IMAGE}"
+from utilities.storage import data_volume
 
 
 @pytest.fixture(scope="session")
@@ -16,6 +13,34 @@ def storage_class_with_block_volume_mode(available_storage_classes_names):
     yield get_storage_class_with_specified_volume_mode(
         volume_mode=DataVolume.VolumeMode.BLOCK,
         sc_names=available_storage_classes_names,
+    )
+
+
+@pytest.fixture(scope="module")
+def cirros_dv_with_filesystem_volume_mode(
+    namespace,
+    storage_class_with_filesystem_volume_mode,
+):
+    yield from create_cirros_dv(
+        namespace=namespace.name,
+        name="cirros-fs",
+        storage_class=storage_class_with_filesystem_volume_mode,
+        access_modes=DataVolume.AccessMode.RWO,
+        volume_mode=DataVolume.VolumeMode.BLOCK,
+    )
+
+
+@pytest.fixture(scope="module")
+def cirros_dv_with_block_volume_mode(
+    namespace,
+    storage_class_with_block_volume_mode,
+):
+    yield from create_cirros_dv(
+        namespace=namespace.name,
+        name="cirros-block",
+        storage_class=storage_class_with_block_volume_mode,
+        access_modes=DataVolume.AccessMode.RWO,
+        volume_mode=DataVolume.VolumeMode.BLOCK,
     )
 
 
@@ -38,43 +63,3 @@ def data_volume_snapshot_capable_storage_scope_function(
 def skip_test_if_no_block_sc(storage_class_with_block_volume_mode):
     if not storage_class_with_block_volume_mode:
         pytest.skip("Skip the test: no Storage class with Block volume mode")
-
-
-@pytest.fixture(scope="module")
-def fedora_dv_with_filesystem_volume_mode(
-    unprivileged_client,
-    namespace,
-    storage_class_with_filesystem_volume_mode,
-):
-    with create_dv(
-        dv_name="dv-fedora-fs",
-        namespace=namespace.name,
-        source=REGISTRY_STR,
-        url=QUAY_FEDORA_CONTAINER_IMAGE,
-        size=Images.Fedora.DEFAULT_DV_SIZE,
-        storage_class=storage_class_with_filesystem_volume_mode,
-        volume_mode=DataVolume.VolumeMode.FILE,
-        client=unprivileged_client,
-    ) as dv:
-        dv.wait_for_dv_success()
-        yield dv
-
-
-@pytest.fixture(scope="module")
-def fedora_dv_with_block_volume_mode(
-    unprivileged_client,
-    namespace,
-    storage_class_with_block_volume_mode,
-):
-    with create_dv(
-        dv_name="dv-fedora-block",
-        namespace=namespace.name,
-        source=REGISTRY_STR,
-        url=QUAY_FEDORA_CONTAINER_IMAGE,
-        size=Images.Fedora.DEFAULT_DV_SIZE,
-        storage_class=storage_class_with_block_volume_mode,
-        volume_mode=DataVolume.VolumeMode.BLOCK,
-        client=unprivileged_client,
-    ) as dv:
-        dv.wait_for_dv_success()
-        yield dv

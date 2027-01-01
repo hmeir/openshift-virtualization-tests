@@ -11,28 +11,18 @@ from contextlib import contextmanager
 import bitmath
 import pytest
 from kubernetes.client import ApiException
-from ocp_resources.datavolume import DataVolume
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_resources.virtual_machine_restore import VirtualMachineRestore
 from ocp_resources.virtual_machine_snapshot import VirtualMachineSnapshot
 from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 
+from tests.storage import utils
 from tests.storage.utils import create_cirros_dv
-from utilities.constants import (
-    OS_FLAVOR_CIRROS,
-    TIMEOUT_2MIN,
-    TIMEOUT_4MIN,
-    TIMEOUT_5SEC,
-    Images,
-)
-from utilities.storage import (
-    ErrorMsg,
-    add_dv_to_vm,
-    create_dv,
-    is_snapshot_supported_by_sc,
-)
+from utilities.constants import OS_FLAVOR_CIRROS, TIMEOUT_4MIN, Images
+from utilities.storage import ErrorMsg, create_dv, is_snapshot_supported_by_sc
 from utilities.virt import VirtualMachineForTests, migrate_vm_and_verify, running_vm
+
 
 LOGGER = logging.getLogger(__name__)
 SMALLEST_POSSIBLE_EXPAND = "1Gi"
@@ -71,15 +61,10 @@ def cksum_file(vm, filename, create=False):
         run_ssh_commands(
             host=vm.ssh_exec,
             commands=shlex.split(f"dd if=/dev/urandom of={filename} count=100 && sync"),
-            wait_timeout=TIMEOUT_2MIN,
-            sleep=TIMEOUT_5SEC,
         )
 
     out = run_ssh_commands(
-        host=vm.ssh_exec,
-        commands=shlex.split(f"sha256sum {filename}"),
-        wait_timeout=TIMEOUT_2MIN,
-        sleep=TIMEOUT_5SEC,
+        host=vm.ssh_exec, commands=shlex.split(f"sha256sum {filename}")
     )[0]
     sha256sum = out.split()[0]
     LOGGER.info(f"File sha256sum is {sha256sum}")
@@ -125,14 +110,7 @@ def expand_pvc(dv, size_change):
 
 def get_resize_count(vm):
     commands = shlex.split("dmesg | grep -c 'new size' || true")
-    return int(
-        run_ssh_commands(
-            host=vm.ssh_exec,
-            commands=commands,
-            wait_timeout=TIMEOUT_2MIN,
-            sleep=TIMEOUT_5SEC,
-        )[0]
-    )
+    return int(run_ssh_commands(host=vm.ssh_exec, commands=commands)[0])
 
 
 def check_file_unchanged(orig_cksum, vm):
@@ -162,12 +140,7 @@ def wait_for_resize(vm, count=1):
             if current_resize_count == desired_count:
                 break
     except TimeoutExpiredError:
-        dmesg = run_ssh_commands(
-            host=vm.ssh_exec,
-            commands=shlex.split("dmesg"),
-            wait_timeout=TIMEOUT_2MIN,
-            sleep=TIMEOUT_5SEC,
-        )[0]
+        dmesg = run_ssh_commands(host=vm.ssh_exec, commands=shlex.split("dmesg"))[0]
         LOGGER.error(f"Failed to reach resize count {desired_count}.\ndmesg:\n{dmesg}")
         raise
 
@@ -315,7 +288,7 @@ def test_simultaneous_disk_expand(
     second_cirros_dv_for_online_resize,
     cirros_vm_for_online_resize,
 ):
-    add_dv_to_vm(
+    utils.add_dv_to_vm(
         vm=cirros_vm_for_online_resize, dv_name=second_cirros_dv_for_online_resize.name
     )
     running_vm(vm=cirros_vm_for_online_resize, wait_for_interfaces=False)
@@ -375,11 +348,7 @@ def test_disk_expand_then_clone_success(
         dv=cirros_dv_for_online_resize,
         size=cirros_dv_for_online_resize.pvc.instance.spec.resources.requests.storage,
     ) as cdv:
-        cdv.wait_for_condition(
-            condition=DataVolume.Condition.Type.READY,
-            status=DataVolume.Condition.Status.TRUE,
-            timeout=TIMEOUT_4MIN,
-        )
+        cdv.wait_for_dv_success()
 
 
 @pytest.mark.polarion("CNV-6580")
@@ -393,7 +362,7 @@ def test_disk_expand_then_clone_success(
     indirect=True,
 )
 def test_disk_expand_then_migrate(
-    cpu_for_migration, cirros_vm_after_expand, orig_cksum
+    nodes_common_cpu_model, cirros_vm_after_expand, orig_cksum
 ):
     migrate_vm_and_verify(
         vm=cirros_vm_after_expand,

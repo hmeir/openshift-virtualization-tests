@@ -12,6 +12,7 @@ from pytest_testconfig import config as py_config
 from tests.os_params import RHEL_LATEST_LABELS, WINDOWS_LATEST_LABELS
 from utilities.constants import Images
 
+
 LOGGER = logging.getLogger(__name__)
 # Image is not relevant - needed for VM creation with a template but will not be used
 SMALL_VM_IMAGE = f"{Images.Cirros.DIR}/{Images.Cirros.QCOW2_IMG}"
@@ -33,7 +34,7 @@ SMALL_VM_IMAGE = f"{Images.Cirros.DIR}/{Images.Cirros.QCOW2_IMG}"
                 "diskless_vm": True,
                 "start_vm": False,
             },
-            marks=(pytest.mark.polarion("CNV-4696"), pytest.mark.gating()),
+            marks=pytest.mark.polarion("CNV-4696"),
         ),
         pytest.param(
             {

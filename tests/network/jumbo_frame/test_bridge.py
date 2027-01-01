@@ -1,13 +1,13 @@
 """
 VM to VM connectivity over bridge with custom MTU (jumbo frame)
 """
-
 from collections import OrderedDict
 
 import pytest
 from ocp_utilities.infra import cluster_resource
 
 from tests.network.utils import assert_no_ping
+from utilities.constants import MTU_9000
 from utilities.network import (
     assert_ping_successful,
     cloud_init_network_data,
@@ -17,7 +17,9 @@ from utilities.network import (
 )
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
+
 pytestmark = pytest.mark.usefixtures(
+    "skip_if_workers_vms",
     "skip_if_no_multinic_nodes",
     "skip_when_one_node",
     "skip_when_no_jumbo_frame_support",
@@ -32,7 +34,6 @@ def jumbo_frame_bridge_device_name(index_number):
 
 @pytest.fixture(scope="class")
 def jumbo_frame_bridge_device_worker_1(
-    cluster_hardware_mtu,
     bridge_device_matrix__class__,
     worker_node1,
     nodes_available_nics,
@@ -44,14 +45,13 @@ def jumbo_frame_bridge_device_worker_1(
         interface_name=jumbo_frame_bridge_device_name,
         node_selector=worker_node1.hostname,
         ports=[nodes_available_nics[worker_node1.name][-1]],
-        mtu=cluster_hardware_mtu,
+        mtu=MTU_9000,
     ) as br:
         yield br
 
 
 @pytest.fixture(scope="class")
 def jumbo_frame_bridge_device_worker_2(
-    cluster_hardware_mtu,
     bridge_device_matrix__class__,
     worker_node2,
     nodes_available_nics,
@@ -63,14 +63,13 @@ def jumbo_frame_bridge_device_worker_2(
         interface_name=jumbo_frame_bridge_device_name,
         node_selector=worker_node2.hostname,
         ports=[nodes_available_nics[worker_node2.name][-1]],
-        mtu=cluster_hardware_mtu,
+        mtu=MTU_9000,
     ) as br:
         yield br
 
 
 @pytest.fixture(scope="class")
 def br1test_bridge_nad(
-    cluster_hardware_mtu,
     bridge_device_matrix__class__,
     namespace,
     jumbo_frame_bridge_device_name,
@@ -82,7 +81,7 @@ def br1test_bridge_nad(
         nad_type=bridge_device_matrix__class__,
         nad_name=f"{jumbo_frame_bridge_device_name}-nad",
         interface_name=jumbo_frame_bridge_device_name,
-        mtu=cluster_hardware_mtu,
+        mtu=MTU_9000,
     ) as nad:
         yield nad
 
@@ -107,7 +106,7 @@ def bridge_attached_vma(
         cloud_init_data=cloud_init_data,
         client=unprivileged_client,
     ) as vm:
-        running_vm(vm=vm, wait_for_cloud_init=True)
+        vm.start(wait=True)
         yield vm
 
 
@@ -131,8 +130,18 @@ def bridge_attached_vmb(
         cloud_init_data=cloud_init_data,
         client=unprivileged_client,
     ) as vm:
-        running_vm(vm=vm, wait_for_cloud_init=True)
+        vm.start(wait=True)
         yield vm
+
+
+@pytest.fixture(scope="class")
+def running_bridge_attached_vma(bridge_attached_vma):
+    return running_vm(vm=bridge_attached_vma)
+
+
+@pytest.fixture(scope="class")
+def running_bridge_attached_vmb(bridge_attached_vmb):
+    return running_vm(vm=bridge_attached_vmb)
 
 
 class TestJumboFrameBridge:
@@ -143,6 +152,8 @@ class TestJumboFrameBridge:
         br1test_bridge_nad,
         bridge_attached_vma,
         bridge_attached_vmb,
+        running_bridge_attached_vma,
+        running_bridge_attached_vmb,
     ):
         """
         Check connectivity over linux bridge with custom MTU
@@ -152,7 +163,7 @@ class TestJumboFrameBridge:
         assert_ping_successful(
             src_vm=bridge_attached_vma,
             dst_ip=get_vmi_ip_v4_by_name(
-                vm=bridge_attached_vmb, name=br1test_bridge_nad.name
+                vm=running_bridge_attached_vmb, name=br1test_bridge_nad.name
             ),
             packet_size=br1test_bridge_nad.mtu - ip_header - icmp_header,
         )
@@ -164,6 +175,8 @@ class TestJumboFrameBridge:
         br1test_bridge_nad,
         bridge_attached_vma,
         bridge_attached_vmb,
+        running_bridge_attached_vma,
+        running_bridge_attached_vmb,
     ):
         """
         Check connectivity failed when packet size is higher than custom MTU
@@ -171,7 +184,7 @@ class TestJumboFrameBridge:
         assert_no_ping(
             src_vm=bridge_attached_vma,
             dst_ip=get_vmi_ip_v4_by_name(
-                vm=bridge_attached_vmb, name=br1test_bridge_nad.name
+                vm=running_bridge_attached_vmb, name=br1test_bridge_nad.name
             ),
             packet_size=br1test_bridge_nad.mtu + 100,
         )

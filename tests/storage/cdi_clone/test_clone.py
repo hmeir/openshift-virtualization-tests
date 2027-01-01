@@ -1,40 +1,52 @@
+# -*- coding: utf-8 -*-
+
 """
 Clone tests
 """
 
 import pytest
 from ocp_resources.datavolume import DataVolume
+from ocp_resources.utils import TimeoutSampler
+from ocp_resources.volume_snapshot import VolumeSnapshot
 from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 
 from tests.storage.utils import (
-    assert_pvc_snapshot_clone_annotation,
-    assert_use_populator,
+    assert_pvc_snapshot_annotation,
+    check_disk_count_in_vm,
     create_vm_and_verify_image_permission,
     create_vm_from_dv,
     create_windows_vm_validate_guest_agent_info,
 )
 from utilities.constants import (
-    OS_FLAVOR_FEDORA,
+    OS_FLAVOR_CIRROS,
     OS_FLAVOR_WINDOWS,
-    TIMEOUT_1MIN,
+    TIMEOUT_5MIN,
     TIMEOUT_10MIN,
     TIMEOUT_40MIN,
     Images,
 )
-from utilities.storage import (
-    check_disk_count_in_vm,
-    create_dv,
-    data_volume_template_dict,
-    overhead_size_for_dv,
-)
+from utilities.storage import create_dv, data_volume_template_dict, overhead_size_for_dv
 from utilities.virt import (
     VirtualMachineForTests,
     restart_vm_wait_for_running_vm,
     running_vm,
 )
 
+
 WINDOWS_CLONE_TIMEOUT = TIMEOUT_40MIN
+
+
+def verify_source_pvc_of_volume_snapshot(source_pvc_name, snapshot):
+    for sample in TimeoutSampler(
+        wait_timeout=20,
+        sleep=1,
+        func=lambda: snapshot.exists
+        and snapshot.instance["spec"]["source"]["persistentVolumeClaimName"]
+        == source_pvc_name,
+    ):
+        if sample:
+            break
 
 
 def create_vm_from_clone_dv_template(
@@ -50,9 +62,9 @@ def create_vm_from_clone_dv_template(
     with cluster_resource(VirtualMachineForTests)(
         name=vm_name,
         namespace=namespace_name,
-        os_flavor=OS_FLAVOR_FEDORA,
+        os_flavor=OS_FLAVOR_CIRROS,
         client=client,
-        memory_requests=Images.Fedora.DEFAULT_MEMORY_SIZE,
+        memory_requests=Images.Cirros.DEFAULT_MEMORY_SIZE,
         data_volume_template=data_volume_template_dict(
             target_dv_name=dv_name,
             target_dv_namespace=namespace_name,
@@ -62,7 +74,7 @@ def create_vm_from_clone_dv_template(
             storage_class=storage_class,
         ),
     ) as vm:
-        running_vm(vm=vm)
+        running_vm(vm=vm, wait_for_interfaces=False)
         check_disk_count_in_vm(vm=vm)
 
 
@@ -87,25 +99,17 @@ def test_successful_clone_of_large_image(
     namespace,
     data_volume_multi_storage_scope_function,
 ):
-    conditions = [
-        DataVolume.Condition.Type.BOUND,
-        DataVolume.Condition.Type.READY,
-    ]
+    storage_class = data_volume_multi_storage_scope_function.storage_class
+
     with create_dv(
         source="pvc",
-        dv_name="dv-target",
+        dv_name=f"dv-target-{storage_class}",
         namespace=namespace.name,
         size=data_volume_multi_storage_scope_function.size,
         source_pvc=data_volume_multi_storage_scope_function.name,
-        storage_class=data_volume_multi_storage_scope_function.storage_class,
+        storage_class=storage_class,
     ) as cdv:
         cdv.wait_for_dv_success(timeout=WINDOWS_CLONE_TIMEOUT)
-        for condition in conditions:
-            cdv.wait_for_condition(
-                condition=condition,
-                status=DataVolume.Condition.Status.TRUE,
-                timeout=TIMEOUT_1MIN,
-            )
 
 
 @pytest.mark.parametrize(
@@ -213,12 +217,10 @@ def test_successful_vm_from_cloned_dv_windows(
 )
 def test_disk_image_after_clone(
     skip_block_volumemode_scope_function,
-    unprivileged_client,
     namespace,
     data_volume_multi_storage_scope_function,
-    cluster_csi_drivers_names,
+    unprivileged_client,
 ):
-    storage_class = data_volume_multi_storage_scope_function.storage_class
     with create_dv(
         source="pvc",
         dv_name="dv-cnv-4035",
@@ -226,15 +228,10 @@ def test_disk_image_after_clone(
         size=data_volume_multi_storage_scope_function.size,
         source_pvc=data_volume_multi_storage_scope_function.name,
         client=unprivileged_client,
-        storage_class=storage_class,
+        storage_class=data_volume_multi_storage_scope_function.storage_class,
     ) as cdv:
         cdv.wait_for_dv_success()
         create_vm_and_verify_image_permission(dv=cdv)
-        assert_use_populator(
-            pvc=cdv.pvc,
-            storage_class=storage_class,
-            cluster_csi_drivers_names=cluster_csi_drivers_names,
-        )
 
 
 @pytest.mark.parametrize(
@@ -261,19 +258,28 @@ def test_disk_image_after_clone(
 )
 def test_successful_snapshot_clone(
     skip_upstream,
+    namespace,
     data_volume_snapshot_capable_storage_scope_function,
-    cluster_csi_drivers_names,
 ):
-    namespace = data_volume_snapshot_capable_storage_scope_function.namespace
-    storage_class = data_volume_snapshot_capable_storage_scope_function.storage_class
     with create_dv(
         source="pvc",
         dv_name="dv-target",
-        namespace=namespace,
+        namespace=namespace.name,
         size=data_volume_snapshot_capable_storage_scope_function.size,
         source_pvc=data_volume_snapshot_capable_storage_scope_function.name,
-        storage_class=storage_class,
+        storage_class=data_volume_snapshot_capable_storage_scope_function.storage_class,
     ) as cdv:
+        cdv.wait_for_status(
+            status=DataVolume.Status.SNAPSHOT_FOR_SMART_CLONE_IN_PROGRESS,
+            timeout=TIMEOUT_5MIN,
+        )
+        snapshot = cluster_resource(VolumeSnapshot)(
+            name=cdv.name, namespace=namespace.name
+        )
+        verify_source_pvc_of_volume_snapshot(
+            source_pvc_name=data_volume_snapshot_capable_storage_scope_function.pvc.name,
+            snapshot=snapshot,
+        )
         cdv.wait_for_dv_success()
         if (
             OS_FLAVOR_WINDOWS
@@ -283,13 +289,8 @@ def test_successful_snapshot_clone(
         ):
             with create_vm_from_dv(dv=cdv) as vm_dv:
                 check_disk_count_in_vm(vm=vm_dv)
-        pvc = cdv.pvc
-        assert_use_populator(
-            pvc=pvc,
-            storage_class=storage_class,
-            cluster_csi_drivers_names=cluster_csi_drivers_names,
-        )
-        assert_pvc_snapshot_clone_annotation(pvc=pvc, storage_class=storage_class)
+        assert_pvc_snapshot_annotation(pvc=cdv.pvc)
+        snapshot.wait_deleted()
 
 
 @pytest.mark.gating
@@ -299,14 +300,14 @@ def test_clone_from_fs_to_block_using_dv_template(
     skip_test_if_no_block_sc,
     unprivileged_client,
     namespace,
-    fedora_dv_with_filesystem_volume_mode,
+    cirros_dv_with_filesystem_volume_mode,
     storage_class_with_block_volume_mode,
 ):
     create_vm_from_clone_dv_template(
         vm_name="vm-5607",
         dv_name="dv-5607",
         namespace_name=namespace.name,
-        source_dv=fedora_dv_with_filesystem_volume_mode,
+        source_dv=cirros_dv_with_filesystem_volume_mode,
         client=unprivileged_client,
         volume_mode=DataVolume.VolumeMode.BLOCK,
         storage_class=storage_class_with_block_volume_mode,
@@ -320,7 +321,7 @@ def test_clone_from_block_to_fs_using_dv_template(
     skip_test_if_no_block_sc,
     unprivileged_client,
     namespace,
-    fedora_dv_with_block_volume_mode,
+    cirros_dv_with_block_volume_mode,
     storage_class_with_filesystem_volume_mode,
     default_fs_overhead,
 ):
@@ -328,12 +329,12 @@ def test_clone_from_block_to_fs_using_dv_template(
         vm_name="vm-5608",
         dv_name="dv-5608",
         namespace_name=namespace.name,
-        source_dv=fedora_dv_with_block_volume_mode,
+        source_dv=cirros_dv_with_block_volume_mode,
         client=unprivileged_client,
         volume_mode=DataVolume.VolumeMode.FILE,
         # add fs overhead and round up the result
         size=overhead_size_for_dv(
-            image_size=int(fedora_dv_with_block_volume_mode.size[:-2]),
+            image_size=int(cirros_dv_with_block_volume_mode.size[:-2]),
             overhead_value=default_fs_overhead,
         ),
         storage_class=storage_class_with_filesystem_volume_mode,

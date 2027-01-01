@@ -3,6 +3,7 @@ import logging
 import re
 
 import pytest
+from kubernetes.dynamic.exceptions import UnprocessibleEntityError
 from ocp_resources.data_import_cron import DataImportCron
 from ocp_resources.data_source import DataSource
 from ocp_resources.datavolume import DataVolume
@@ -35,6 +36,7 @@ from utilities.storage import (
     data_volume_template_with_source_ref_dict,
 )
 from utilities.virt import DV_DISK, VirtualMachineForTests, running_vm
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -212,7 +214,7 @@ def created_persistent_volume_claim(unprivileged_client, data_import_cron_namesp
                 created_dv = DataVolume(name=sample.name, namespace=sample.namespace)
                 created_dv.wait_for_dv_success()
                 yield sample
-                created_dv.clean_up()
+                sample.clean_up()
                 break
     except TimeoutExpiredError:
         LOGGER.error(f"No PVCs were created in {data_import_cron_namespace.name}")
@@ -239,9 +241,9 @@ def created_data_import_cron(
     data_import_cron_for_test_res = copy.deepcopy(
         golden_images_data_import_cron_job_dict
     )
-    data_import_cron_for_test_res["metadata"]["namespace"] = (
-        data_import_cron_namespace.name
-    )
+    data_import_cron_for_test_res["metadata"][
+        "namespace"
+    ] = data_import_cron_namespace.name
     data_import_cron_for_test_res["metadata"]["name"] = cron_job_name
     del data_import_cron_for_test_res["metadata"]["resourceVersion"]
     del data_import_cron_for_test_res["status"]
@@ -311,13 +313,13 @@ def test_opt_out_custom_data_import_cron_via_hco_not_deleted(
     golden_images_namespace,
 ):
     LOGGER.info("Test Custom DataImportCron is not deleted after opt-out")
-    assert (
-        DataImportCron(
-            client=admin_client,
-            name=CUSTOM_DATA_IMPORT_CRON_NAME,
-            namespace=golden_images_namespace.name,
-        ).exists
-    ), f"Custom DataImportCron {CUSTOM_DATA_IMPORT_CRON_NAME} not found after opt out"
+    assert DataImportCron(
+        client=admin_client,
+        name=CUSTOM_DATA_IMPORT_CRON_NAME,
+        namespace=golden_images_namespace.name,
+    ).exists, (
+        f"Custom DataImportCron {CUSTOM_DATA_IMPORT_CRON_NAME} not found after opt out"
+    )
 
 
 class TestDataImportCronDefaultStorageClass:
@@ -406,7 +408,7 @@ def test_data_import_cron_blocked_update(
         f"Verify dataImportCron {updated_data_import_cron.name} cannot be updated."
     )
     with pytest.raises(
-        TimeoutExpiredError, match=r".*Cannot update DataImportCron Spec.*"
+        UnprocessibleEntityError, match=r".*Cannot update DataImportCron Spec.*"
     ):
         with ResourceEditorValidateHCOReconcile(
             patches={
@@ -529,7 +531,6 @@ def test_data_source_instancetype_preference_label(
             LOGGER.error(
                 f"VM with data source: {data_source_name} creation failed from unexpected reason: {exp}"
             )
-    assert not failed_data_source_list, (
-        "Could not create VMs with the following data"
-        f" sources: {failed_data_source_list}"
-    )
+    assert (
+        not failed_data_source_list
+    ), f"Could not create VMs with the following data sources: {failed_data_source_list}"

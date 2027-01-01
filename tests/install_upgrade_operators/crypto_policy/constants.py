@@ -8,6 +8,7 @@ from ocp_resources.ssp import SSP
 from tests.install_upgrade_operators.constants import KEY_PATH_SEPARATOR
 from utilities.constants import TLS_CUSTOM_POLICY, TLS_OLD_POLICY
 
+
 MANAGED_CRS_LIST = [KubeVirt, CDI, NetworkAddonsConfig, SSP]
 
 TLS_MODERN_POLICY = "modern"

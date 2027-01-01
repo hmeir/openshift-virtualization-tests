@@ -1,7 +1,6 @@
 import importlib
 import logging
 import pkgutil
-import re
 
 import pytest
 from ocp_resources.cdi import CDI
@@ -19,48 +18,19 @@ from tests.install_upgrade_operators.constants import (
     RESOURCE_TYPE_STR,
 )
 from tests.install_upgrade_operators.utils import (
-    get_machine_config_pools_conditions,
     get_network_addon_config,
     get_resource_by_name,
     get_resource_from_module_name,
 )
 from utilities.constants import HPP_POOL
 from utilities.hco import ResourceEditorValidateHCOReconcile, get_hco_version
-from utilities.infra import (
-    exit_pytest_execution,
-    get_deployment_by_name,
-    wait_for_version_explorer_response,
-)
-from utilities.operator import (
-    disable_default_sources_in_operatorhub,
-)
+from utilities.infra import get_deployment_by_name
+from utilities.operator import disable_default_sources_in_operatorhub
 from utilities.storage import get_hyperconverged_cdi
 from utilities.virt import get_hyperconverged_kubevirt
 
+
 LOGGER = logging.getLogger(__name__)
-
-
-@pytest.fixture(scope="session")
-def iib_build_info(cnv_source, cnv_image_url):
-    """Queries Version Explorer for IIB build info.
-
-    Returns:
-        Build info dict for osbs/fbc sources, empty dict for other sources.
-    """
-    if cnv_source in ("osbs", "fbc"):
-        iib_format_match = re.search(r"/iib:(\d+)$", cnv_image_url)
-        assert iib_format_match, f"Cannot extract IIB number from: {cnv_image_url} (expected format: .../iib:<number>)"
-        iib_number = iib_format_match.group(1)
-
-        if build_info := wait_for_version_explorer_response(
-            api_end_point="GetBuildByIIB",
-            query_string=f"iib_number={iib_number}",
-        ):
-            return build_info
-        exit_pytest_execution(
-            message=f"Version Explorer returned empty response for IIB {iib_number}.",
-        )
-    return {}
 
 
 @pytest.fixture()
@@ -169,6 +139,14 @@ def hco_spec_scope_module(hyperconverged_resource_scope_module):
     return hyperconverged_resource_scope_module.instance.to_dict()["spec"]
 
 
+@pytest.fixture(scope="module")
+def hco_status_related_objects(hyperconverged_resource_scope_module):
+    """
+    Gets HCO.status.relatedObjects list
+    """
+    return hyperconverged_resource_scope_module.instance.status.relatedObjects
+
+
 @pytest.fixture(scope="class")
 def hco_version_scope_class(admin_client, hco_namespace):
     return get_hco_version(client=admin_client, hco_ns_name=hco_namespace.name)
@@ -188,11 +166,9 @@ def cnv_image_url(pytestconfig):
     return pytestconfig.option.cnv_image
 
 
-@pytest.fixture(scope="module")
-def machine_config_pools_conditions_scope_module(machine_config_pools):
-    return get_machine_config_pools_conditions(
-        machine_config_pools=machine_config_pools
-    )
+@pytest.fixture()
+def machine_config_pools_conditions(machine_config_pools):
+    return {mcp.name: mcp.instance.status.conditions for mcp in machine_config_pools}
 
 
 @pytest.fixture()

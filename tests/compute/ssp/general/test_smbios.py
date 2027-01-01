@@ -10,6 +10,7 @@ from ocp_utilities.infra import cluster_resource
 from tests.compute.ssp import utils as ssp_utils
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
+
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.gating]
 
 

@@ -8,10 +8,12 @@ from tests.install_upgrade_operators.product_upgrade.utils import (
 )
 from tests.upgrade_params import IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID
 
+
 pytestmark = pytest.mark.usefixtures(
     "nodes_taints_before_upgrade",
     "nodes_labels_before_upgrade",
 )
+
 LOGGER = logging.getLogger(__name__)
 
 
@@ -29,7 +31,7 @@ class TestUpgrade:
         machine_config_pools_conditions,
         extracted_ocp_version_from_image_url,
         updated_ocp_upgrade_channel,
-        fired_alerts_before_upgrade,
+        fired_alerts_before_ocp_upgrade,
         triggered_ocp_upgrade,
     ):
         verify_upgrade_ocp(
@@ -49,7 +51,7 @@ class TestUpgrade:
         hco_namespace,
         cnv_target_version,
         cnv_upgrade_stream,
-        fired_alerts_before_upgrade,
+        fired_alerts_before_cnv_upgrade,
         disabled_default_sources_in_operatorhub,
         updated_image_content_source_policy,
         updated_custom_hco_catalog_source_image,
@@ -89,7 +91,7 @@ class TestUpgrade:
         hco_namespace,
         cnv_target_version,
         cnv_upgrade_stream,
-        fired_alerts_before_upgrade,
+        fired_alerts_before_cnv_upgrade,
         updated_cnv_subscription_source,
         approved_cnv_upgrade_install_plan,
         started_cnv_upgrade,

@@ -4,36 +4,30 @@ import logging
 import re
 
 from benedict import benedict
-from ocp_resources.image_digest_mirror_set import ImageDigestMirrorSet
 from ocp_resources.installplan import InstallPlan
 from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.operator_condition import OperatorCondition
-from ocp_resources.resource import Resource, ResourceEditor
+from ocp_resources.resource import Resource
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_utilities.infra import cluster_resource
 from ocp_wrapper_data_collector.data_collector import collect_resources_yaml_instance
 from openshift.dynamic.exceptions import ConflictError, ResourceNotFoundError
 from pytest_testconfig import py_config
 
-from tests.install_upgrade_operators.constants import (
-    BREW_MIRROR_BASE_URL,
-    KEY_PATH_SEPARATOR,
-    KONFLUX_IDMS_NAME,
-    KONFLUX_MIRROR_BASE_URL,
-    KONFLUX_PIPELINE,
-    RH_IDMS_SOURCE,
-)
+from tests.install_upgrade_operators.constants import KEY_PATH_SEPARATOR
 from utilities.constants import (
     HCO_SUBSCRIPTION,
     PRODUCTION_CATALOG_SOURCE,
-    TIMEOUT_10SEC,
+    TIMEOUT_10MIN,
     TIMEOUT_30MIN,
     TIMEOUT_40MIN,
 )
 from utilities.data_collector import get_data_collector_dict
 from utilities.infra import get_subscription
-from utilities.operator import wait_for_mcp_update_completion
+from utilities.virt import VirtualMachineForTests, fedora_vm_body
 
+
+NUM_TEST_VMS = 3
 LOGGER = logging.getLogger(__name__)
 
 
@@ -77,18 +71,18 @@ def wait_for_operator_condition(dyn_client, hco_namespace, name, upgradable):
 
 
 def wait_for_install_plan(
-    dyn_client, hco_namespace, hco_target_csv_name, is_production_source
+    dyn_client, hco_namespace, hco_target_version, is_production_source
 ):
     install_plan_sampler = TimeoutSampler(
         wait_timeout=TIMEOUT_40MIN,
-        sleep=TIMEOUT_10SEC,
+        sleep=1,
         func=cluster_resource(InstallPlan).get,
         exceptions_dict={
-            ConflictError: [],
-            ResourceNotFoundError: [],
+            ConflictError: []
         },  # Ignore ConflictError during install plan reconciliation
         dyn_client=dyn_client,
-        namespace=hco_namespace,
+        hco_namespace=hco_namespace,
+        hco_target_version=hco_target_version,
     )
     subscription = get_subscription(
         admin_client=dyn_client,
@@ -109,32 +103,30 @@ def wait_for_install_plan(
                 # upgrade cnv using custom catalogsource, to a specified version. Approving install plan associated
                 # with the production catalogsource would also lead to failure as production catalogsource has been
                 # disabled at this point.
-                if ip.exists:
-                    ip_instance = ip.instance
-                    if not is_production_source:
-                        if (
-                            not ip_instance.spec.approved
-                            and ip_instance.status
-                            and ip_instance.status.bundleLookups[0]
-                            .get("catalogSourceRef")
-                            .get("name")
-                            == PRODUCTION_CATALOG_SOURCE
-                        ):
-                            ip.clean_up()
-                            continue
+                ip_instance = ip.instance
+                if not is_production_source:
                     if (
-                        hco_target_csv_name
-                        == ip_instance.spec.clusterServiceVersionNames[0]
-                        and ip.name == install_plan_name_in_subscription
+                        not ip_instance.spec.approved
+                        and ip_instance.status
+                        and ip_instance.status.bundleLookups[0]
+                        .get("catalogSourceRef")
+                        .get("name")
+                        == PRODUCTION_CATALOG_SOURCE
                     ):
-                        return ip
-                    LOGGER.info(
-                        f"Subscription: {subscription.name}, is associated with install plan:"
-                        f" {install_plan_name_in_subscription}"
-                    )
+                        ip.delete(wait=True)
+                        continue
+                if (
+                    hco_target_version == ip_instance.spec.clusterServiceVersionNames[0]
+                    and ip.name == install_plan_name_in_subscription
+                ):
+                    return ip
+                LOGGER.info(
+                    f"Subscription: {subscription.name}, is associated with install plan:"
+                    f" {install_plan_name_in_subscription}"
+                )
     except TimeoutExpiredError:
         LOGGER.error(
-            f"timeout waiting for target install plan: version={hco_target_csv_name}, "
+            f"timeout waiting for target install plan: version={hco_target_version}, "
             f"subscription install plan: {install_plan_name_in_subscription}"
         )
         if py_config.get("data_collector"):
@@ -220,6 +212,38 @@ def get_function_name(function_name):
     return inspect.getsource(function_name).split("(")[0].split(" ")[-1]
 
 
+def create_vms(
+    name_prefix, namespace_name, vm_count=NUM_TEST_VMS, client=None, ssh=True
+):
+    """
+    Create n number of fedora vms.
+
+    Args:
+        name_prefix (str): prefix to be used to name virtualmachines
+        namespace_name (str): Namespace to be used for vm creation
+        vm_count (int): Number of vms to be created
+        client (DynamicClient): DynamicClient object
+        ssh (bool): enable SSH on the VM
+
+    Returns:
+        list: List of VirtualMachineForTests
+    """
+    vms_list = []
+    for idx in range(vm_count):
+        vm_name = f"{name_prefix}-{idx}"
+        with cluster_resource(VirtualMachineForTests)(
+            name=vm_name,
+            namespace=namespace_name,
+            body=fedora_vm_body(name=vm_name),
+            teardown=False,
+            running=True,
+            ssh=ssh,
+            client=client,
+        ) as vm:
+            vms_list.append(vm)
+    return vms_list
+
+
 def get_resource_container_env_image_mismatch(container):
     return [
         env_dict
@@ -231,6 +255,42 @@ def get_resource_container_env_image_mismatch(container):
             env_dict.get("value"),
         )
     ]
+
+
+def wait_for_cr_labels_change(expected_value, component):
+    """
+    Waits for CR metadata.labels to reach expected values
+
+    Args:
+        expected_value (dict): expected value for metadata.labels
+        component (Resource): Resource object
+
+    Returns:
+        bool: Indicates a match is found
+
+    Raises:
+        TimeoutExpiredError: If the CR's metadata.labels does not match with expected value.
+    """
+    samplers = TimeoutSampler(
+        wait_timeout=TIMEOUT_10MIN,
+        sleep=5,
+        func=lambda: component.instance.metadata.labels,
+    )
+    label = None
+    try:
+        for label in samplers:
+            if label == expected_value:
+                LOGGER.info(
+                    f"For {component.name}: Found expected spec values: '{expected_value}'"
+                )
+                return True
+
+    except TimeoutExpiredError:
+        LOGGER.error(
+            f"{component.name}: Timed out waiting for CR labels to reach expected value: '{expected_value}'"
+            f" current value:'{label}'"
+        )
+        raise
 
 
 def get_ocp_resource_module_name(related_object_kind, list_submodules):
@@ -307,10 +367,6 @@ def get_resource_from_module_name(
     )
 
 
-def get_machine_config_pools_conditions(machine_config_pools):
-    return {mcp.name: mcp.instance.status.conditions for mcp in machine_config_pools}
-
-
 def get_resource_by_name(resource_kind, name, namespace=None):
     kwargs = {"name": name}
     if namespace:
@@ -326,125 +382,3 @@ def get_resource_key_value(resource, key_name):
         resource.instance.to_dict()["spec"],
         keypath_separator=KEY_PATH_SEPARATOR,
     ).get(key_name)
-
-
-def is_konflux_pipeline(build_info):
-    """Check if the build was produced by the Konflux pipeline.
-
-    Args:
-        build_info: Build info dict from Version Explorer.
-
-    Returns:
-        bool: True if the build was produced by Konflux, False otherwise.
-    """
-    pipeline = build_info.get("pipeline")
-    if pipeline != KONFLUX_PIPELINE:
-        LOGGER.warning(f"Pipeline is '{pipeline}', not Konflux. Skipping IDMS.")
-        return False
-    return True
-
-
-def konflux_mirror_url(version):
-    """Build the Konflux mirror URL for a given CNV version.
-
-    Args:
-        version: A packaging.version.Version object.
-
-    Returns:
-        str: The Konflux mirror URL.
-    """
-    return f"{KONFLUX_MIRROR_BASE_URL}/v{version.major}-{version.minor}"
-
-
-def _get_entries_with_missing_mirrors(idms, required_mirrors):
-    """Returns updated IDMS entries with missing Konflux mirrors added, or empty list if all present.
-
-    Each required mirror is a base URL (e.g. quay.io/.../konflux-builds/v4-22).
-    For each CNV entry, checks if a mirror starting with that base URL exists,
-    and appends the per-image mirror (e.g. quay.io/.../v4-22/aaq-controller-rhel9) if missing.
-
-    Args:
-        idms: The ImageDigestMirrorSet resource.
-        required_mirrors: List of Konflux mirror base URLs.
-
-    Returns:
-        list: Updated mirror entries if changes needed, empty list otherwise.
-    """
-    mirror_entries = idms.instance.to_dict()["spec"]["imageDigestMirrors"]
-    has_changes = False
-    for entry in mirror_entries:
-        source = entry["source"]
-        if source == RH_IDMS_SOURCE:
-            suffix = ""
-        elif source.startswith(f"{RH_IDMS_SOURCE}/"):
-            suffix = source.removeprefix(RH_IDMS_SOURCE)
-        else:
-            continue
-        mirrors = entry.get("mirrors", [])
-        missing = [
-            f"{url}{suffix}"
-            for url in required_mirrors
-            if f"{url}{suffix}" not in mirrors
-        ]
-        if missing:
-            entry["mirrors"] = mirrors + missing
-            has_changes = True
-    return mirror_entries if has_changes else []
-
-
-def apply_konflux_idms(
-    admin_client,
-    required_mirrors,
-    machine_config_pools,
-    mcp_conditions,
-    nodes,
-):
-    """Creates or patches the Konflux IDMS with the required mirror entries.
-
-    For an existing IDMS with per-image entries, adds missing version mirrors
-    to each entry while preserving the existing structure.
-    For a new IDMS, creates it with the provided mirrors plus the brew fallback.
-
-    Args:
-        admin_client: Kubernetes client for IDMS operations.
-        required_mirrors: Konflux mirror base URLs (e.g. quay.io/.../v4-22).
-        machine_config_pools: Active machine config pools to pause/wait.
-        mcp_conditions: Initial MCP conditions for tracking update progress.
-        nodes: Cluster nodes to verify readiness after MCP update.
-    """
-    idms = ImageDigestMirrorSet(name=KONFLUX_IDMS_NAME, client=admin_client)
-    if not idms.exists:
-        all_mirrors = required_mirrors + [BREW_MIRROR_BASE_URL]
-        image_digest_mirrors = [{"source": RH_IDMS_SOURCE, "mirrors": all_mirrors}]
-        LOGGER.info(f"Creating IDMS {idms.name} with mirrors: {all_mirrors}")
-        with ResourceEditor(
-            patches={mcp: {"spec": {"paused": True}} for mcp in machine_config_pools}
-        ):
-            ImageDigestMirrorSet(
-                name=KONFLUX_IDMS_NAME,
-                client=admin_client,
-                image_digest_mirrors=image_digest_mirrors,
-                teardown=False,
-            ).deploy(wait=True)
-    else:
-        updated_entries = _get_entries_with_missing_mirrors(
-            idms=idms, required_mirrors=required_mirrors
-        )
-        if not updated_entries:
-            LOGGER.warning(f"IDMS {idms.name} already contains all required mirrors.")
-            return
-        LOGGER.info(
-            f"Patching IDMS {idms.name} with missing mirrors for: {required_mirrors}"
-        )
-        with ResourceEditor(
-            patches={mcp: {"spec": {"paused": True}} for mcp in machine_config_pools}
-        ):
-            ResourceEditor(
-                patches={idms: {"spec": {"imageDigestMirrors": updated_entries}}}
-            ).update()
-    LOGGER.info("Wait for MCP update after IDMS modification.")
-    wait_for_mcp_update_completion(
-        machine_config_pools_list=machine_config_pools,
-        initial_mcp_conditions=mcp_conditions,
-        nodes=nodes,
-    )

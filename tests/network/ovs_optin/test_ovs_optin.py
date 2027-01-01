@@ -12,6 +12,7 @@ from utilities.network import (
     wait_for_ovs_status,
 )
 
+
 LOGGER = logging.getLogger()
 
 

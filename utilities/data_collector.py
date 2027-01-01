@@ -9,10 +9,6 @@ from ocp_resources.machine_config_pool import MachineConfigPool
 from ocp_resources.node import Node
 from ocp_resources.pod import Pod
 from ocp_resources.resource import get_client
-from ocp_resources.virtual_machine_instance import VirtualMachineInstance
-from ocp_resources.virtual_machine_instance_migration import (
-    VirtualMachineInstanceMigration,
-)
 from ocp_utilities.infra import cluster_resource
 from ocp_utilities.monitoring import Prometheus
 from ocp_wrapper_data_collector.data_collector import (
@@ -25,12 +21,8 @@ from ocp_wrapper_data_collector.data_collector import (
 from pytest_testconfig import config as py_config
 
 import utilities.infra
-from utilities.constants import (
-    MACHINE_CONFIG_PODS_TO_COLLECT,
-    VIRT_CONTROLLER,
-    VIRT_HANDLER,
-    VIRT_LAUNCHER,
-)
+from utilities.constants import MACHINE_CONFIG_PODS_TO_COLLECT, VIRT_LAUNCHER
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -96,6 +88,21 @@ def collect_cnv_information(get_crds=True):
     collect_pods_data(pods_list=pods_to_collect, base_directory=base_directory)
 
 
+def collect_virt_launcher_pod_data():
+    base_directory = get_data_collector_base_dir(
+        data_collector_dict=get_data_collector_dict()
+    )
+    LOGGER.warning("Collecting virt-launcher pods for all namespace.")
+    pods_to_collect = list(
+        Pod.get(
+            dyn_client=get_client(),
+            label_selector=f"{Pod.ApiGroup.KUBEVIRT_IO}={VIRT_LAUNCHER}",
+        )
+    )
+
+    collect_pods_data(pods_list=pods_to_collect, base_directory=base_directory)
+
+
 def get_data_collector_dict():
     collector_dict = py_config.get("data_collector")
     if collector_dict:
@@ -125,33 +132,3 @@ def set_collector_directory(item, subdirectory_name):
     data_collector_dict["collector_directory"] = prepare_pytest_item_data_dir(
         item=item, base_directory=base_directory, subdirectory_name=subdirectory_name
     )
-
-
-def collect_failed_migration_data(namespaces):
-    data_collector_dict = get_data_collector_dict()
-    base_directory = os.path.join(
-        data_collector_dict["collector_directory"],
-        "failed_migration",
-    )
-    pods_to_collect = []
-    namespaces.append(py_config["hco_namespace"])
-    for namespace in namespaces:
-        collect_resources_yaml_instance(
-            resources_to_collect=[
-                VirtualMachineInstance,
-                VirtualMachineInstanceMigration,
-                Node,
-            ],
-            base_directory=base_directory,
-            namespace_name=namespace,
-        )
-        for pod_prefix in [VIRT_LAUNCHER, VIRT_CONTROLLER, VIRT_HANDLER]:
-            pods_to_collect.extend(
-                utilities.infra.get_pod_by_name_prefix(
-                    dyn_client=get_client(),
-                    pod_prefix=pod_prefix,
-                    namespace=namespace,
-                    get_all=True,
-                )
-            )
-    collect_pods_data(pods_list=pods_to_collect, base_directory=base_directory)

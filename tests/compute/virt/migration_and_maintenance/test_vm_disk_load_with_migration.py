@@ -13,6 +13,7 @@ from tests.os_params import FEDORA_LATEST, FEDORA_LATEST_LABELS, FEDORA_LATEST_O
 from utilities.constants import TIMEOUT_1MIN
 from utilities.virt import migrate_vm_and_verify, running_vm, vm_instance_from_template
 
+
 LOGGER = logging.getLogger(__name__)
 
 
@@ -42,6 +43,10 @@ def running_fio_in_vm(vm_with_fio):
         "sudo nohup /usr/bin/fio --loops=400 --runtime=600 --randrepeat=1 --ioengine=libaio --direct=1 "
         "--gtod_reduce=1 --name=test --filename=/home/fedora/random_read_write.fio --bs=4k --iodepth=64 "
         "--size=1G --readwrite=randrw --rwmixread=75 --numjobs=8 >& /dev/null &"
+    )
+    run_ssh_commands(
+        host=vm_with_fio.ssh_exec,
+        commands=shlex.split("sudo dnf install -y iotop fio"),
     )
     run_ssh_commands(host=vm_with_fio.ssh_exec, commands=fio_cmd)
 
@@ -102,7 +107,6 @@ def get_disk_usage(ssh_exec):
 def test_fedora_vm_load_migration(
     skip_upstream,
     skip_when_one_node,
-    skip_if_no_common_cpu,
     skip_rwo_default_access_mode,
     vm_with_fio,
     running_fio_in_vm,

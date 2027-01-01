@@ -1,7 +1,6 @@
 """
 vGPU with Windows VM
 """
-
 import logging
 import os
 
@@ -22,6 +21,7 @@ from utilities.virt import (
     get_windows_os_dict,
     running_vm,
 )
+
 
 pytestmark = [
     pytest.mark.post_upgrade,

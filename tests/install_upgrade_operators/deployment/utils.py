@@ -112,9 +112,9 @@ def assert_cnv_deployment_container_env_image_not_in_upstream(cnv_deployment):
             container=container
         )
         if resource_env_image_mismatch:
-            cnv_deployments_env_with_upstream_image_reference[container["name"]] = (
-                resource_env_image_mismatch
-            )
+            cnv_deployments_env_with_upstream_image_reference[
+                container["name"]
+            ] = resource_env_image_mismatch
 
     if cnv_deployments_env_with_upstream_image_reference:
         raise ResourceMismatch(

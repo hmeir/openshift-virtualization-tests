@@ -1,5 +1,6 @@
 from ocp_resources.resource import Resource
 
+
 SMMR_NAME = "default"
 SERVER_DEMO_HOST = "server-demo.example.com"
 SERVER_DEMO_NAME = "server-demo"

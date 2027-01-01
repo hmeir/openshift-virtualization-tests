@@ -14,6 +14,7 @@ from ocp_resources.utils import TimeoutSampler
 from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import py_config
 
+from tests.storage.utils import check_disk_count_in_vm
 from utilities.constants import (
     HOSTPATH_PROVISIONER_CSI,
     HOSTPATH_PROVISIONER_OPERATOR,
@@ -23,13 +24,9 @@ from utilities.constants import (
     TIMEOUT_5MIN,
     Images,
 )
-from utilities.infra import (
-    ExecCommandOnPod,
-    get_http_image_url,
-    get_pod_by_name_prefix,
-    get_resources_by_name_prefix,
-)
-from utilities.storage import check_disk_count_in_vm, create_dv
+from utilities.infra import ExecCommandOnPod, get_http_image_url, get_pod_by_name_prefix
+from utilities.storage import create_dv
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -205,12 +202,29 @@ def wait_for_hpp_pool_pods_to_be_running(client, schedulable_nodes):
             break
 
 
-def verify_hpp_pool_pvcs_are_bound(schedulable_nodes, hco_namespace):
+def get_pvc_by_name_prefix(dyn_client, pvc_prefix, namespace):
+    """
+    Args:
+        dyn_client (DynamicClient): OCP Client to use.
+        pvc_prefix (str): str
+        namespace (str): Namespace name.
+
+    Returns:
+         A list of all matching PVCs (empty list if no PVCs found)
+    """
+    return [
+        pvc
+        for pvc in cluster_resource(PersistentVolumeClaim).get(
+            dyn_client=dyn_client, namespace=namespace
+        )
+        if pvc.name.startswith(pvc_prefix)
+    ]
+
+
+def verify_hpp_pool_pvcs_are_bound(client, schedulable_nodes, hco_namespace):
     LOGGER.info(f"Wait for {HPP_POOL} PVCs to be Bound")
-    pvcs = get_resources_by_name_prefix(
-        prefix=HPP_POOL,
-        namespace=hco_namespace.name,
-        api_resource_name=PersistentVolumeClaim,
+    pvcs = get_pvc_by_name_prefix(
+        dyn_client=client, pvc_prefix=HPP_POOL, namespace=hco_namespace.name
     )
     num_of_pvcs = len(pvcs)
     num_of_schedulable_nodes = len(schedulable_nodes)
@@ -222,12 +236,10 @@ def verify_hpp_pool_pvcs_are_bound(schedulable_nodes, hco_namespace):
         pvc.wait_for_status(status=pvc.Status.BOUND, timeout=TIMEOUT_5MIN)
 
 
-def delete_hpp_pool_pvcs(hco_namespace):
+def delete_hpp_pool_pvcs(client, hco_namespace):
     LOGGER.info(f"Wait for {HPP_POOL} PVCs to be Deleted")
-    pvcs = get_resources_by_name_prefix(
-        prefix=HPP_POOL,
-        namespace=hco_namespace.name,
-        api_resource_name=PersistentVolumeClaim,
+    pvcs = get_pvc_by_name_prefix(
+        dyn_client=client, pvc_prefix=HPP_POOL, namespace=hco_namespace.name
     )
     [pvc.delete() for pvc in pvcs]
     [pvc.wait_deleted() for pvc in pvcs]
@@ -317,6 +329,7 @@ def verify_hpp_cr_installed_successfully(
         )
         # Check there are as many 'hpp-pool-' PVCs as schedulable_nodes, and they are Bound
         verify_hpp_pool_pvcs_are_bound(
+            client=client,
             schedulable_nodes=schedulable_nodes,
             hco_namespace=hco_namespace,
         )
@@ -333,11 +346,12 @@ def verify_hpp_cr_deleted_successfully(
         wait_for_hpp_operator_running(client=client)
         # Check PVCs are still there and Bound
         verify_hpp_pool_pvcs_are_bound(
+            client=client,
             schedulable_nodes=schedulable_nodes,
             hco_namespace=hco_namespace,
         )
         # Delete PVCs to cleanup the cluster
-        delete_hpp_pool_pvcs(hco_namespace=hco_namespace)
+        delete_hpp_pool_pvcs(client=client, hco_namespace=hco_namespace)
         # Delete the Released PVs to cleanup the cluster
         delete_hpp_pool_pvs()
 

@@ -3,22 +3,12 @@ import re
 import shlex
 from contextlib import contextmanager
 
-from ocp_resources.resource import Resource
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from pyhelper_utils.shell import run_ssh_commands
 
-from tests.compute.utils import kill_processes_by_name_linux, verify_wsl2_guest_works
-from utilities.constants import (
-    DEFAULT_HCO_CONDITIONS,
-    TCP_TIMEOUT_30SEC,
-    TIMEOUT_3MIN,
-    TIMEOUT_5SEC,
-)
-from utilities.hco import (
-    is_hco_tainted,
-    update_hco_annotations,
-    wait_for_hco_conditions,
-)
+from tests.compute.utils import kill_processes_by_name_linux
+from utilities.constants import TCP_TIMEOUT_30SEC, TIMEOUT_1MIN, TIMEOUT_5SEC
+from utilities.hco import update_hco_annotations
 from utilities.virt import (
     fetch_pid_from_linux_vm,
     migrate_vm_and_verify,
@@ -27,6 +17,7 @@ from utilities.virt import (
     wait_for_migration_finished,
     wait_for_updated_kv_value,
 )
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -70,16 +61,7 @@ def append_feature_gate_to_hco(feature_gate, resource, client, namespace):
             ],
             value=feature_gate,
         )
-        wait_for_hco_conditions(
-            admin_client=client,
-            hco_namespace=namespace,
-            expected_conditions={
-                **DEFAULT_HCO_CONDITIONS,
-                **{"TaintedConfiguration": Resource.Condition.Status.TRUE},
-            },
-        )
         yield
-    assert not is_hco_tainted(admin_client=client, hco_namespace=namespace.name)
 
 
 def migrate_and_verify_multi_vms(vm_list):
@@ -139,7 +121,7 @@ def verify_stress_ng_pid_not_changed(vm, initial_pid, windows=False):
     ), f"stress-ng pid changed. Before: {initial_pid}. Current: {current_stress_ng_pid}"
 
 
-def verify_wsl2_guest_running(vm, timeout=TIMEOUT_3MIN):
+def verify_wsl2_guest_running(vm, timeout=TIMEOUT_1MIN):
     def _get_wsl2_running_status():
         guests_status = run_ssh_commands(
             host=vm.ssh_exec,
@@ -165,11 +147,13 @@ def verify_wsl2_guest_running(vm, timeout=TIMEOUT_3MIN):
 def start_stress_on_vm(vm, stress_command):
     LOGGER.info(f"Running memory load in VM {vm.name}")
     if "windows" in vm.name:
-        verify_wsl2_guest_running(vm=vm)
-        verify_wsl2_guest_works(vm=vm)
         command = f"wsl nohup sh -c '{stress_command}'"
     else:
         command = stress_command
+        run_ssh_commands(
+            host=vm.ssh_exec,
+            commands=shlex.split("sudo dnf install -y stress-ng"),
+        )
     run_ssh_commands(
         host=vm.ssh_exec,
         commands=shlex.split(command),

@@ -19,6 +19,7 @@ from tests.compute.utils import (
 from utilities import console
 from utilities.virt import migrate_vm_and_verify, running_vm, wait_for_console
 
+
 LOGGER = logging.getLogger(__name__)
 TESTS_CLASS_NAME = "TestCommonTemplatesCentos"
 
@@ -242,7 +243,6 @@ class TestCommonTemplatesCentos:
         centos_os_matrix__class__,
         skip_upstream,
         skip_access_mode_rwo_scope_class,
-        skip_if_no_common_cpu,
         namespace,
         golden_image_data_volume_multi_centos_multi_storage_scope_class,
         golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class,

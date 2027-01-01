@@ -6,6 +6,7 @@ import requests
 
 from utilities.infra import get_artifactory_header
 
+
 LOGGER = logging.getLogger(__name__)
 
 

@@ -46,6 +46,7 @@ from utilities.virt import (
     wait_for_console,
 )
 
+
 LOGGER = logging.getLogger(__name__)
 SAP_HANA_VM_TEST_NAME = "TestSAPHANAVirtualMachine::test_sap_hana_running_vm"
 SAP_HANA_VM_NAME = "sap-hana-vm"
@@ -203,8 +204,8 @@ def verify_libvirt_huge_pages_configuration(template, vmi_xml_dict):
     libvirt_hugepages_size = bitmath.parse_string(
         f"{libvirt_huge_pages['@size']}{libvirt_huge_pages['@unit']}"
     ).to_GiB()
-    assert (
-        libvirt_hugepages_size == bitmath.parse_string_unsafe(expected_huge_pages)
+    assert libvirt_hugepages_size == bitmath.parse_string_unsafe(
+        expected_huge_pages
     ), f"Wrong huge pages configuration. Expected: {expected_huge_pages}, actual: {libvirt_hugepages_size}"
 
 
@@ -213,8 +214,8 @@ def verify_libvirt_memory_configuration(expected_memory, vmi_xml_dict):
     calculated_libvirt_memory = bitmath.parse_string(
         f"{libvirt_expected_memory['#text']}{libvirt_expected_memory['@unit']}"
     ).to_GiB()
-    assert (
-        calculated_libvirt_memory == bitmath.parse_string_unsafe(expected_memory)
+    assert calculated_libvirt_memory == bitmath.parse_string_unsafe(
+        expected_memory
     ), f"Wrong memory configuration. Expected: {expected_memory}, actual: {libvirt_expected_memory}"
 
 
@@ -349,11 +350,13 @@ def sap_hana_data_volume_templates(sap_hana_template):
     data_volume_templates["spec"]["storage"]["storageClassName"] = StorageClassNames.NFS
 
     src_containerdisk_str = "SRC_CONTAINERDISK"
-    data_volume_templates["spec"]["source"]["registry"]["url"] = (
-        get_parameters_from_template(
-            template=sap_hana_template, parameter_subset=src_containerdisk_str
-        )[src_containerdisk_str]
-    )
+    data_volume_templates["spec"]["source"]["registry"][
+        "url"
+    ] = get_parameters_from_template(
+        template=sap_hana_template, parameter_subset=src_containerdisk_str
+    )[
+        src_containerdisk_str
+    ]
 
     return data_volume_templates
 
@@ -812,10 +815,9 @@ class TestSAPHANAVirtualMachine:
         vm_isolated_emulator_thread = (
             sap_hana_vm.instance.spec.template.spec.domain.cpu.isolateEmulatorThread
         )
-        assert vm_isolated_emulator_thread, (
-            "VM isolateEmulatorThread is not enabled, "
-            f"value: {vm_isolated_emulator_thread}"
-        )
+        assert (
+            vm_isolated_emulator_thread
+        ), f"VM isolateEmulatorThread is not enabled, value: {vm_isolated_emulator_thread}"
         validate_iothreads_emulatorthread_on_same_pcpu(vm=sap_hana_vm)
 
     @pytest.mark.dependency(depends=[SAP_HANA_VM_TEST_NAME])
@@ -824,7 +826,9 @@ class TestSAPHANAVirtualMachine:
         vm_dedicate_cpu_placement = (
             sap_hana_vm.instance.spec.template.spec.domain.cpu.dedicatedCpuPlacement
         )
-        assert vm_dedicate_cpu_placement, f"VM isolateEmulatorThread is not enabled, value: {vm_dedicate_cpu_placement}"
+        assert (
+            vm_dedicate_cpu_placement
+        ), f"VM isolateEmulatorThread is not enabled, value: {vm_dedicate_cpu_placement}"
         validate_dedicated_emulatorthread(vm=sap_hana_vm)
 
     @pytest.mark.dependency(depends=[SAP_HANA_VM_TEST_NAME])

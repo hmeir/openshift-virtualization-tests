@@ -2,17 +2,17 @@ import logging
 
 import pytest
 from ocp_resources.datavolume import DataVolume
+from ocp_resources.resource import Resource
 from ocp_resources.virtual_machine_instance import VirtualMachineInstance
 
 from tests.compute.upgrade.utils import (
     mismatching_src_pvc_names,
-    verify_run_strategy_vmi_status,
     verify_vms_ssh_connectivity,
 )
 from tests.upgrade_params import (
     COMPUTE_NODE_ID_PREFIX,
     IMAGE_UPDATE_AFTER_UPGRADE_NODE_ID,
-    IUO_CNV_ALERT_ORDERING_NODE_ID,
+    IUO_CNV_POD_ORDERING_NODE_ID,
     IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID,
     IUO_UPGRADE_TEST_ORDERING_NODE_ID,
 )
@@ -21,13 +21,14 @@ from utilities.constants import DATA_SOURCE_NAME, DEPENDENCY_SCOPE_SESSION
 from utilities.exceptions import ResourceValueError
 from utilities.virt import migrate_vm_and_verify, vm_console_run_commands
 
-LOGGER = logging.getLogger(__name__)
-COMPUTE_VMS_RUNNING_AFTER_UPGRADE_TEST_NODE_ID = (
-    f"{COMPUTE_NODE_ID_PREFIX}::test_is_vm_running_after_upgrade"
-)
 
+LOGGER = logging.getLogger(__name__)
+NONROOT_ANNOTATION = f"{Resource.ApiGroup.KUBEVIRT_IO}/nonroot"
 VM_RUN_STRATEGY_BEFORE_UPGRADE_NODE_ID = (
     f"{COMPUTE_NODE_ID_PREFIX}::test_vm_run_strategy_before_upgrade"
+)
+COMPUTE_VMS_RUNNING_AFTER_UPGRADE_TEST_NODE_ID = (
+    f"{COMPUTE_NODE_ID_PREFIX}::test_is_vm_running_after_upgrade"
 )
 VMS_RUNNING_BEFORE_UPGRADE_TEST_NODE_ID = (
     f"{COMPUTE_NODE_ID_PREFIX}::test_is_vm_running_before_upgrade"
@@ -35,6 +36,7 @@ VMS_RUNNING_BEFORE_UPGRADE_TEST_NODE_ID = (
 MIGRATION_BEFORE_UPGRADE_TEST_NODE_ID = (
     f"{COMPUTE_NODE_ID_PREFIX}::test_migration_before_upgrade"
 )
+
 MIGRATION_AFTER_UPGRADE_TEST_NODE_ID = (
     f"{COMPUTE_NODE_ID_PREFIX}::test_migration_after_upgrade"
 )
@@ -57,6 +59,7 @@ MIGRATION_BEFORE_UPGRADE_TEST_ORDERING = [
 @pytest.mark.upgrade
 @pytest.mark.usefixtures("base_templates")
 class TestUpgradeCompute:
+
     """Pre-upgrade tests"""
 
     @pytest.mark.polarion("CNV-2974")
@@ -94,9 +97,7 @@ class TestUpgradeCompute:
         depends=[VMS_RUNNING_BEFORE_UPGRADE_TEST_NODE_ID],
         scope=DEPENDENCY_SCOPE_SESSION,
     )
-    def test_migration_before_upgrade(
-        self, skip_if_sno_cluster, skip_if_no_common_cpu, vms_for_upgrade
-    ):
+    def test_migration_before_upgrade(self, skip_if_sno_cluster, vms_for_upgrade):
         for vm in vms_for_upgrade:
             if DataVolume.AccessMode.RWO in vm.access_modes:
                 LOGGER.info(f"Cannot migrate a VM {vm.name} with RWO PVC.")
@@ -134,7 +135,7 @@ class TestUpgradeCompute:
     """ Post-upgrade tests """
 
     @pytest.mark.polarion("CNV-5932")
-    @pytest.mark.order(after=IUO_CNV_ALERT_ORDERING_NODE_ID)
+    @pytest.mark.order(after=IUO_CNV_POD_ORDERING_NODE_ID)
     @pytest.mark.dependency(
         name=IMAGE_UPDATE_AFTER_UPGRADE_NODE_ID,
         depends=[
@@ -157,7 +158,7 @@ class TestUpgradeCompute:
 
     @pytest.mark.polarion("CNV-2978")
     @pytest.mark.order(
-        after=[IMAGE_UPDATE_AFTER_UPGRADE_NODE_ID, IUO_CNV_ALERT_ORDERING_NODE_ID]
+        after=[IMAGE_UPDATE_AFTER_UPGRADE_NODE_ID, IUO_CNV_POD_ORDERING_NODE_ID]
     )
     @pytest.mark.dependency(
         name=COMPUTE_VMS_RUNNING_AFTER_UPGRADE_TEST_NODE_ID,
@@ -173,7 +174,7 @@ class TestUpgradeCompute:
 
     @pytest.mark.polarion("CNV-2980")
     @pytest.mark.order(
-        after=[IMAGE_UPDATE_AFTER_UPGRADE_NODE_ID, IUO_CNV_ALERT_ORDERING_NODE_ID]
+        after=[IMAGE_UPDATE_AFTER_UPGRADE_NODE_ID, IUO_CNV_POD_ORDERING_NODE_ID]
     )
     @pytest.mark.dependency(
         depends=[
@@ -189,7 +190,7 @@ class TestUpgradeCompute:
 
     @pytest.mark.polarion("CNV-4209")
     @pytest.mark.order(
-        after=[IMAGE_UPDATE_AFTER_UPGRADE_NODE_ID, IUO_CNV_ALERT_ORDERING_NODE_ID]
+        after=[IMAGE_UPDATE_AFTER_UPGRADE_NODE_ID, IUO_CNV_POD_ORDERING_NODE_ID]
     )
     @pytest.mark.dependency(
         depends=[
@@ -204,7 +205,7 @@ class TestUpgradeCompute:
 
     @pytest.mark.polarion("CNV-7000")
     @pytest.mark.order(
-        after=[IMAGE_UPDATE_AFTER_UPGRADE_NODE_ID, IUO_CNV_ALERT_ORDERING_NODE_ID]
+        after=[IMAGE_UPDATE_AFTER_UPGRADE_NODE_ID, IUO_CNV_POD_ORDERING_NODE_ID]
     )
     @pytest.mark.dependency(
         depends=[
@@ -216,16 +217,15 @@ class TestUpgradeCompute:
     def test_vm_run_strategy_after_upgrade(
         self, manual_run_strategy_vm, always_run_strategy_vm
     ):
-        run_strategy_vmi_list = verify_run_strategy_vmi_status(
-            run_strategy_vmi_list=[manual_run_strategy_vm, always_run_strategy_vm]
+        verify_vms_ssh_connectivity(
+            vms_list=[manual_run_strategy_vm, always_run_strategy_vm]
         )
-        verify_vms_ssh_connectivity(vms_list=run_strategy_vmi_list)
 
     @pytest.mark.polarion("CNV-7244")
     @pytest.mark.order(
         after=[
             IMAGE_UPDATE_AFTER_UPGRADE_NODE_ID,
-            IUO_CNV_ALERT_ORDERING_NODE_ID,
+            IUO_CNV_POD_ORDERING_NODE_ID,
             COMPUTE_VMS_RUNNING_AFTER_UPGRADE_TEST_NODE_ID,
         ]
     )
@@ -242,11 +242,61 @@ class TestUpgradeCompute:
     ):
         verify_vms_ssh_connectivity(vms_list=[windows_vm])
 
+    @pytest.mark.polarion("CNV-8507")
+    @pytest.mark.order(before=MIGRATION_AFTER_UPGRADE_TEST_NODE_ID)
+    @pytest.mark.dependency(
+        depends=[
+            COMPUTE_VMS_RUNNING_AFTER_UPGRADE_TEST_NODE_ID,
+            IMAGE_UPDATE_AFTER_UPGRADE_NODE_ID,
+        ],
+        scope=DEPENDENCY_SCOPE_SESSION,
+    )
+    def test_virt_launcher_pods_are_nonroot_after_upgrade(
+        self,
+        skip_on_ocp_upgrade,
+        migratable_vms,
+    ):
+        """
+        Check that the virt-launcher pods are nonroot after the upgrade
+        """
+        root_virt_launcher_pod_vms = [
+            vm.name for vm in migratable_vms if vm.vmi.is_virt_launcher_pod_root
+        ]
+        assert (
+            not root_virt_launcher_pod_vms
+        ), f"Post CNV upgrade, virt-launcher pod user must not be root: {root_virt_launcher_pod_vms}"
+
+    @pytest.mark.polarion("CNV-8659")
+    @pytest.mark.order(before=MIGRATION_AFTER_UPGRADE_TEST_NODE_ID)
+    @pytest.mark.dependency(
+        depends=[
+            COMPUTE_VMS_RUNNING_AFTER_UPGRADE_TEST_NODE_ID,
+            IMAGE_UPDATE_AFTER_UPGRADE_NODE_ID,
+        ],
+        scope=DEPENDENCY_SCOPE_SESSION,
+    )
+    def test_vmi_have_nonroot_annotation_after_upgrade(
+        self,
+        skip_on_ocp_upgrade,
+        migratable_vms,
+    ):
+        """
+        Check vmis have nonroot annotation after upgrade
+        """
+        missing_nonroot_annotation_vms = [
+            vm.name
+            for vm in migratable_vms
+            if NONROOT_ANNOTATION not in vm.vmi.instance.metadata.annotations.keys()
+        ]
+        assert (
+            not missing_nonroot_annotation_vms
+        ), f"Post CNV upgrade, vmi: {missing_nonroot_annotation_vms} should have {NONROOT_ANNOTATION} annotations."
+
     @pytest.mark.polarion("CNV-2979")
     @pytest.mark.order(
         after=[
             IMAGE_UPDATE_AFTER_UPGRADE_NODE_ID,
-            IUO_CNV_ALERT_ORDERING_NODE_ID,
+            IUO_CNV_POD_ORDERING_NODE_ID,
             COMPUTE_VMS_RUNNING_AFTER_UPGRADE_TEST_NODE_ID,
         ]
     )
@@ -271,7 +321,7 @@ class TestUpgradeCompute:
     @pytest.mark.order(
         after=[
             IMAGE_UPDATE_AFTER_UPGRADE_NODE_ID,
-            IUO_CNV_ALERT_ORDERING_NODE_ID,
+            IUO_CNV_POD_ORDERING_NODE_ID,
             COMPUTE_VMS_RUNNING_AFTER_UPGRADE_TEST_NODE_ID,
         ]
     )
@@ -294,7 +344,7 @@ class TestUpgradeCompute:
     @pytest.mark.order(
         after=[
             IMAGE_UPDATE_AFTER_UPGRADE_NODE_ID,
-            IUO_CNV_ALERT_ORDERING_NODE_ID,
+            IUO_CNV_POD_ORDERING_NODE_ID,
             COMPUTE_VMS_RUNNING_AFTER_UPGRADE_TEST_NODE_ID,
         ]
     )

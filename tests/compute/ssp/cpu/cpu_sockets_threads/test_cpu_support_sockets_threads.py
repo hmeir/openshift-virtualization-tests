@@ -8,6 +8,7 @@ from openshift.dynamic.exceptions import UnprocessibleEntityError
 
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
+
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 
 
@@ -106,7 +107,7 @@ def no_cpu_settings_vm(namespace, unprivileged_client):
 def test_vm_with_no_cpu_settings(no_cpu_settings_vm):
     """
     Test VM without cpu setting, check XML:
-    <topology sockets='1' cores='1' threads='1'/>
+        <topology sockets='1' cores='1' threads='1'/>
     """
     check_vm_dumpxml(vm=no_cpu_settings_vm, sockets="1", cores="1", threads="1")
 

@@ -6,6 +6,7 @@ from packaging.version import Version
 
 from utilities.infra import get_node_audit_log_line_dict
 
+
 LOGGER = logging.getLogger(__name__)
 
 DEPRECATED_API_MAX_VERSION = "1.25"

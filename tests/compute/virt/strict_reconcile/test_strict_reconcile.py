@@ -1,7 +1,6 @@
 """
 Strict Reconciliation Tests
 """
-
 import logging
 
 import pytest
@@ -16,6 +15,7 @@ from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from pytest_testconfig import config as py_config
 
 from utilities.virt import wait_for_kubevirt_conditions
+
 
 LOGGER = logging.getLogger(__name__)
 MANAGED_RESOURCE_NAME1 = "kubevirt-apiserver"

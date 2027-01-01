@@ -22,12 +22,10 @@ from utilities.constants import (
     StorageClassNames,
 )
 
-pytestmark = [
-    pytest.mark.chaos,
-    pytest.mark.usefixtures(
-        "skip_when_one_node", "chaos_namespace", "cluster_monitoring_process"
-    ),
-]
+
+pytestmark = pytest.mark.usefixtures(
+    "skip_if_sno_cluster", "chaos_namespace", "cluster_monitoring_process"
+)
 
 
 @pytest.mark.parametrize(
@@ -60,6 +58,7 @@ pytestmark = [
     ],
     indirect=True,
 )
+@pytest.mark.chaos
 def test_pod_delete_migration(
     chaos_vm_rhel9,
     pod_deleting_process,
@@ -102,6 +101,7 @@ def test_pod_delete_migration(
     ],
     indirect=True,
 )
+@pytest.mark.chaos
 def test_stress_migration_target_node(
     workers,
     workers_utility_pods,
@@ -131,7 +131,7 @@ def test_stress_migration_target_node(
     "chaos_dv_rhel9, pod_deleting_process",
     [
         pytest.param(
-            {"storage_class": StorageClassNames.CEPH_RBD_VIRTUALIZATION},
+            {"storage_class": StorageClassNames.CEPH_RBD},
             {
                 "pod_prefix": "rook-ceph-operator",
                 "resource": Deployment,
@@ -144,7 +144,7 @@ def test_stress_migration_target_node(
             id="rook-ceph-operator",
         ),
         pytest.param(
-            {"storage_class": StorageClassNames.CEPH_RBD_VIRTUALIZATION},
+            {"storage_class": StorageClassNames.CEPH_RBD},
             {
                 "pod_prefix": "ocs-operator",
                 "resource": Deployment,
@@ -157,7 +157,7 @@ def test_stress_migration_target_node(
             id="ocs-operator",
         ),
         pytest.param(
-            {"storage_class": StorageClassNames.CEPH_RBD_VIRTUALIZATION},
+            {"storage_class": StorageClassNames.CEPH_RBD},
             {
                 "pod_prefix": "rook-ceph-osd",
                 "resource": Deployment,
@@ -188,6 +188,7 @@ def test_pod_delete_storage_migration(
     ), "The VMI has not been migrated to a different node."
 
 
+@pytest.mark.chaos
 @pytest.mark.parametrize(
     "chaos_worker_background_process",
     [
@@ -236,6 +237,7 @@ def test_stress_migration_source_node(
     )
 
 
+@pytest.mark.chaos
 @pytest.mark.polarion("CNV-6120")
 def test_migration_reboot_source_node(
     chaos_migration_policy,
@@ -256,6 +258,7 @@ def test_migration_reboot_source_node(
     ), "The VMI has not been migrated to a different node."
 
 
+@pytest.mark.chaos
 @pytest.mark.polarion("CNV-5456")
 def test_migration_reboot_target_node(
     chaos_migration_policy,

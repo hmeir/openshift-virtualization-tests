@@ -13,12 +13,13 @@ from tests.os_params import (
 from utilities.constants import ROOTDISK, StorageClassNames
 from utilities.virt import get_guest_os_info, vm_instance_from_template
 
+
 pytestmark = pytest.mark.usefixtures("skip_test_if_no_ocs_sc")
 
 
 LOGGER = logging.getLogger(__name__)
 # Use OCS SC for Block disk IO logic
-STORAGE_CLASS = StorageClassNames.CEPH_RBD_VIRTUALIZATION
+STORAGE_CLASS = StorageClassNames.CEPH_RBD
 
 
 def _vm_test_params(

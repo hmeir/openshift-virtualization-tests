@@ -9,6 +9,7 @@ from tests.install_upgrade_operators.product_uninstall.constants import (
 )
 from utilities.constants import DEPENDENCY_SCOPE_SESSION, TIMEOUT_10MIN
 
+
 LOGGER = logging.getLogger(__name__)
 
 DELETION_ERROR_MESSAGE = (

@@ -14,6 +14,7 @@ from utilities.infra import ExecCommandOnPod, cluster_resource
 from utilities.network import BondNodeNetworkConfigurationPolicy, assert_ping_successful
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
+
 LOGGER = logging.getLogger(__name__)
 SLEEP = 5
 

@@ -1,12 +1,12 @@
 """
 Test node feature discovery.
 """
-
 import pytest
 
 from tests.compute.virt.node_labeller.constants import CPU_MODEL_LABEL_PREFIX
 from utilities.hco import update_hco_annotations
 from utilities.virt import wait_for_kv_stabilize, wait_for_updated_kv_value
+
 
 OBSOLETE_CPU = "obsoleteCPUModels"
 
@@ -48,19 +48,19 @@ def nodes_labels_dict(nodes):
 @pytest.fixture()
 def updated_kubevirt_cpus(
     hyperconverged_resource_scope_function,
-    cluster_common_node_cpu,
+    nodes_common_cpu_model,
     admin_client,
     hco_namespace,
 ):
     with update_hco_annotations(
         resource=hyperconverged_resource_scope_function,
         path=OBSOLETE_CPU,
-        value={cluster_common_node_cpu: True},
+        value={nodes_common_cpu_model: True},
     ):
         wait_for_updated_kv_value(
             admin_client=admin_client,
             hco_namespace=hco_namespace,
-            path=[OBSOLETE_CPU, cluster_common_node_cpu],
+            path=[OBSOLETE_CPU, nodes_common_cpu_model],
             value=True,
         )
         wait_for_kv_stabilize(admin_client=admin_client, hco_namespace=hco_namespace)

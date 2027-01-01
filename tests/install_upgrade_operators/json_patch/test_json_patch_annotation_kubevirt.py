@@ -52,6 +52,7 @@ class TestKubevirtJsonPatch:
         hco_namespace,
         kubevirt_resource,
     ):
+
         wait_for_hco_conditions(
             admin_client=admin_client,
             hco_namespace=hco_namespace,

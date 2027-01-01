@@ -7,6 +7,7 @@ from tests.install_upgrade_operators.json_patch.constants import DISABLE_TLS, PA
 from utilities.constants import TIMEOUT_5MIN, TIMEOUT_30SEC
 from utilities.hco import HCO_JSONPATCH_ANNOTATION_COMPONENT_DICT
 
+
 LOGGER = logging.getLogger(__name__)
 
 

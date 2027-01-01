@@ -29,6 +29,7 @@ from utilities.infra import (
 )
 from utilities.ssp import wait_for_condition_message_value
 
+
 LOGGER = logging.getLogger(__name__)
 
 TESTS_AUTO_UPDATE_BOOT_SOURCE_NAME = [*py_config["auto_update_data_source_matrix"][0]][

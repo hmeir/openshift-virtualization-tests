@@ -16,6 +16,7 @@ from utilities.hco import (
 )
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
+
 BLOCK_STRATEGY = "BlockUninstallIfWorkloadsExist"
 REMOVE_STRATEGY = "RemoveWorkloads"
 LOGGER = logging.getLogger(__name__)

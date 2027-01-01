@@ -20,6 +20,7 @@ from utilities.virt import (
     running_vm,
 )
 
+
 WINDOWS_19 = get_windows_os_dict(windows_version="win-2019")
 
 FIRMWARE_UUID = "A6074E4A-13ED-5222-9CC5-4DC445BE1EC5"
@@ -36,7 +37,6 @@ class CustomWindowsVM(VirtualMachineForTestsFromTemplate):
         os_dict,
         nad,
         drive_d_pvc,
-        cpu_model,
     ):
         super().__init__(
             name=name,
@@ -46,7 +46,7 @@ class CustomWindowsVM(VirtualMachineForTestsFromTemplate):
             labels=Template.generate_template_labels(**os_dict["template_labels"]),
             cpu_cores=1,
             cpu_sockets=2,
-            cpu_model=cpu_model,
+            cpu_model="host-model",
         )
 
         self.nad = nad
@@ -75,8 +75,10 @@ class CustomWindowsVM(VirtualMachineForTestsFromTemplate):
 
         domain["firmware"] = {"uuid": FIRMWARE_UUID}
 
-        domain.setdefault("resources", {})["requests"] = {"cpu": "1500m"}
-        domain["memory"]["guest"] = "11Gi"
+        domain["resources"]["requests"] = {
+            "memory": "11Gi",
+            "cpu": "1500m",
+        }
 
         spec["networks"].append(
             {"multus": {"networkName": self.nad.name}, "name": "vnic0"}
@@ -166,7 +168,6 @@ def custom_windows_vm(
     windows_custom_drive_d,
     golden_image_data_source_scope_class,
     unprivileged_client,
-    modern_cpu_for_migration,
 ):
     with cluster_resource(CustomWindowsVM)(
         name="custom-windows-vm",
@@ -176,7 +177,6 @@ def custom_windows_vm(
         os_dict=request.param,
         nad=windows_custom_bridge_nad,
         drive_d_pvc=windows_custom_drive_d,
-        cpu_model=modern_cpu_for_migration,
     ) as vm:
         yield vm
 
@@ -228,12 +228,7 @@ class TestCustomWindowsOptions:
     @pytest.mark.dependency(
         name=f"{TESTS_CLASS_NAME}::migration", depends=[f"{TESTS_CLASS_NAME}::boot"]
     )
-    def test_windows_custom_options_migration(
-        self,
-        skip_if_no_common_modern_cpu,
-        skip_access_mode_rwo_scope_class,
-        custom_windows_vm,
-    ):
+    def test_windows_custom_options_migration(self, custom_windows_vm):
         with VirtualMachineInstanceMigration(
             name="custom-windows-vm-migration",
             namespace=custom_windows_vm.namespace,

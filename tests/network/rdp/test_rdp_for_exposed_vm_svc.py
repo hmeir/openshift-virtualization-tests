@@ -11,6 +11,7 @@ from pytest_testconfig import config as py_config
 from utilities.constants import TIMEOUT_5MIN, TIMEOUT_35MIN
 from utilities.virt import get_windows_os_dict, vm_instance_from_template
 
+
 LOGGER = logging.getLogger(__name__)
 # TODO : Use once Win19 RDP issue resolved - WIN_LATEST_VERSION = py_config["latest_windows_os_dict"]["os_version"]
 WIN_VERSION_16_CONFIG = get_windows_os_dict(windows_version="win-2016")
@@ -51,7 +52,9 @@ def rdp_pod(workers_utility_pods, rdp_vm):
     for pod in workers_utility_pods:
         if pod.node.name != rdp_vm.vmi.node.name:
             return pod
-    assert False, f"No Pod found on a different node than the one that runs the VirtualMachine {rdp_vm.name}."
+    assert (
+        False
+    ), f"No Pod found on a different node than the one that runs the VirtualMachine {rdp_vm.name}."
 
 
 @pytest.mark.parametrize(

@@ -18,6 +18,7 @@ from tests.os_params import WINDOWS_LATEST, WINDOWS_LATEST_LABELS, WINDOWS_LATES
 from utilities.constants import TCP_TIMEOUT_30SEC
 from utilities.virt import get_windows_os_dict
 
+
 pytestmark = [
     pytest.mark.skipif(
         condition=py_config["distribution"] == "upstream",
@@ -87,6 +88,7 @@ class TestWindowsTabletDevice:
         golden_image_data_volume_multi_storage_scope_class,
         golden_image_vm_instance_from_template_multi_storage_dv_scope_class_vm_scope_function,
     ):
+
         LOGGER.info("Test tablet device - USB bus.")
 
         check_windows_vm_tablet_device(

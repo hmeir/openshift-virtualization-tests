@@ -17,6 +17,7 @@ from utilities.network import (
     LinuxBridgeNodeNetworkConfigurationPolicy,
 )
 
+
 LOGGER = logging.getLogger(__name__)
 
 NODE_LABEL = {"capture": "allow"}

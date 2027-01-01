@@ -6,10 +6,8 @@ from tests.install_upgrade_operators.deployment.utils import (
     validate_liveness_probe_fields,
     validate_request_fields,
 )
-from utilities.constants import (
-    HCO_OPERATOR,
-    HCO_WEBHOOK,
-)
+from utilities.constants import HCO_OPERATOR, HCO_WEBHOOK
+
 
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 

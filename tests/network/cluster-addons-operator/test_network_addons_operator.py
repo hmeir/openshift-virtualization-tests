@@ -21,6 +21,7 @@ from tests.network.constants import EXPECTED_CNAO_COMP_NAMES
 from utilities.constants import CLUSTER_NETWORK_ADDONS_OPERATOR, LINUX_BRIDGE
 from utilities.virt import VirtualMachineForTests, fedora_vm_body
 
+
 pytestmark = pytest.mark.sno
 
 RESOURCE_TYPES = [

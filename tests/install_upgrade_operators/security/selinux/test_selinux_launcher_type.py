@@ -4,7 +4,9 @@
 Test to check, SELinuxLauncher Type in kubevirt config map
 """
 
+
 import pytest
+
 
 pytestmark = pytest.mark.post_upgrade
 

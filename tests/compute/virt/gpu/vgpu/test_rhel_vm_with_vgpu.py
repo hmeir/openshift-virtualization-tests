@@ -1,7 +1,6 @@
 """
 vGPU with RHEL VM
 """
-
 import logging
 
 import pytest
@@ -29,6 +28,7 @@ from utilities.virt import (
     running_vm,
     vm_instance_from_template,
 )
+
 
 pytestmark = [
     pytest.mark.post_upgrade,

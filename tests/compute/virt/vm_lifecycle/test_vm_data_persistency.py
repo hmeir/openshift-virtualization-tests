@@ -30,6 +30,7 @@ from utilities.virt import (
     wait_for_vm_interfaces,
 )
 
+
 LOGGER = logging.getLogger(__name__)
 
 RHEL = OS_FLAVOR_RHEL

@@ -19,6 +19,7 @@ from tests.os_params import RHEL_LATEST, RHEL_LATEST_OS
 from utilities.constants import TIMEOUT_10MIN
 from utilities.virt import migrate_vm_and_verify, running_vm
 
+
 pytestmark = pytest.mark.post_upgrade
 
 
@@ -67,21 +68,21 @@ RUN_STRATEGY_DICT = {
         },
         "stop": {
             "status": None,
-            "run_strategy": RERUNONFAILURE,
+            "run_strategy": HALTED,
             "expected_exception": "VM is not running",
         },
     },
 }
 
-# expected statuses for vmi and virt-launcher pod after shutdown from inside vm
+# expected statuses for vm and vmi crs after shutdown from inside vm
 RUN_STRATEGY_SHUTDOWN_STATUS = {
     MANUAL: {
         "vmi": "Succeeded",
         "launcher_pod": "Succeeded",
     },
     RERUNONFAILURE: {
-        "vmi": None,
-        "launcher_pod": None,
+        "vmi": "Succeeded",
+        "launcher_pod": "Succeeded",
     },
     ALWAYS: {"vmi": "Running", "launcher_pod": "Running"},
 }
@@ -269,21 +270,18 @@ class TestRunStrategyAdvancedActions:
         vmi = lifecycle_vm.vmi
         launcher_pod = vmi.virt_launcher_pod
         run_strategy = matrix_updated_vm_run_strategy
-        status_dict = RUN_STRATEGY_SHUTDOWN_STATUS[run_strategy]
+        status = RUN_STRATEGY_SHUTDOWN_STATUS[run_strategy]
 
         shutdown_vm_guest_os(vm=lifecycle_vm)
 
-        # runStrategy "Always" and "RerunOnFailure" first terminates the pod, then re-raises it
-        if run_strategy in (ALWAYS, RERUNONFAILURE):
+        # runStrategy "Always" first terminates the pod, then re-raises it
+        # The other two runStrategies go directly to completed
+        if run_strategy == ALWAYS:
             launcher_pod.wait_deleted()
 
-        if run_strategy == RERUNONFAILURE:
-            # RerunOnFailure deletes VMI
-            vmi.wait_deleted()
-        else:
-            # wait for vmi and launcher pod status by matrix
-            vmi.wait_for_status(status=status_dict["vmi"])
-            vmi.virt_launcher_pod.wait_for_status(status=status_dict["launcher_pod"])
+        # wait for vmi and launcher pod status by matrix
+        vmi.wait_for_status(status=status["vmi"])
+        vmi.virt_launcher_pod.wait_for_status(status=status["launcher_pod"])
 
     @pytest.mark.parametrize(
         "request_updated_vm_run_strategy",
@@ -328,8 +326,6 @@ class TestRunStrategyAdvancedActions:
     def test_run_strategy_migrate_vm(
         self,
         skip_upstream,
-        skip_when_one_node,
-        skip_if_no_common_cpu,
         skip_rwo_default_access_mode,
         lifecycle_vm,
         request_updated_vm_run_strategy,

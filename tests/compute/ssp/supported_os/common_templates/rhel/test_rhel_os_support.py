@@ -23,6 +23,7 @@ from tests.compute.utils import (
 from utilities import console
 from utilities.virt import migrate_vm_and_verify, running_vm, wait_for_console
 
+
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.gating]
 
 
@@ -148,7 +149,9 @@ class TestCommonTemplatesRhel:
 
         label = golden_image_vm_object_from_template_multi_rhel_os_multi_storage_scope_class.instance.spec.template.metadata[  # noqa: E501
             "labels"
-        ]["kubevirt.io/domain"]
+        ][
+            "kubevirt.io/domain"
+        ]
         assert (
             label
             == golden_image_vm_object_from_template_multi_rhel_os_multi_storage_scope_class.name
@@ -307,7 +310,6 @@ class TestCommonTemplatesRhel:
     def test_migrate_vm(
         self,
         skip_upstream,
-        skip_if_no_common_cpu,
         skip_access_mode_rwo_scope_class,
         unprivileged_client,
         namespace,

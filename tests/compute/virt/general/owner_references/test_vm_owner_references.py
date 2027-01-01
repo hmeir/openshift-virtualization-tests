@@ -8,6 +8,7 @@ from ocp_utilities.infra import cluster_resource
 
 from utilities.virt import VirtualMachineForTests, fedora_vm_body
 
+
 pytestmark = pytest.mark.post_upgrade
 
 

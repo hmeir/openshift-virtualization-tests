@@ -6,6 +6,7 @@ import pytest
 from tests.network.nmstate.constants import PUBLIC_DNS_SERVER_IP
 from utilities.network import assert_ping_successful
 
+
 LOGGER = logging.getLogger(__name__)
 
 pytestmark = pytest.mark.skip("Test should be refactor, this test break the node")

@@ -10,6 +10,7 @@ from tests.infrastructure.descheduler.utils import (
     verify_at_least_one_vm_migrated,
 )
 
+
 LOGGER = logging.getLogger(__name__)
 
 pytestmark = [

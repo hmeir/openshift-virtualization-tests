@@ -4,6 +4,7 @@ from tests.install_upgrade_operators.csv.utils import (
     get_kubevirt_package_manifest_images,
 )
 
+
 pytestmark = pytest.mark.sno
 
 

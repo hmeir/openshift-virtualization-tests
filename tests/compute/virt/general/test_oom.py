@@ -21,6 +21,7 @@ from tests.os_params import WINDOWS_10_TEMPLATE_LABELS
 from utilities.constants import TCP_TIMEOUT_30SEC, TIMEOUT_15MIN, Images
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
+
 pytestmark = pytest.mark.tier3
 
 LOGGER = logging.getLogger(__name__)
@@ -131,7 +132,7 @@ def test_vm_fedora_oom(fedora_oom_vm, fedora_oom_stress_started):
             {
                 "vm_name": "windows-vm-with-memory-load",
                 "template_labels": WINDOWS_10_TEMPLATE_LABELS,
-                "memory_guest": Images.Windows.DEFAULT_MEMORY_SIZE_WSL,
+                "memory_requests": Images.Windows.DEFAULT_MEMORY_SIZE_WSL,
                 "cpu_cores": 16,
                 "cpu_threads": 1,
             },

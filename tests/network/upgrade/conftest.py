@@ -1,15 +1,23 @@
+import shlex
+
 import pytest
 from ocp_utilities.infra import cluster_resource
 
 from utilities.constants import (
-    ES_NONE,
     KMP_DISABLED_LABEL,
     KMP_VM_ASSIGNMENT_LABEL,
     LINUX_BRIDGE,
+    UpgradeStreams,
 )
-from utilities.infra import create_ns
+from utilities.infra import create_ns, run_virtctl_command
 from utilities.network import cloud_init, network_nad
-from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
+from utilities.virt import (
+    VirtualMachineForTests,
+    fedora_vm_body,
+    migrate_vm_and_verify,
+    running_vm,
+)
+
 
 NAD_MAC_SPOOF_NAME = "brspoofupgrade"
 
@@ -49,7 +57,6 @@ def vma_upgrade_mac_spoof(
         body=fedora_vm_body(name=name),
         node_selector=worker_node1.hostname,
         running=True,
-        eviction_strategy=ES_NONE,
     ) as vm:
         yield vm
 
@@ -69,7 +76,6 @@ def vmb_upgrade_mac_spoof(
         body=fedora_vm_body(name=name),
         node_selector=worker_node1.hostname,
         running=True,
-        eviction_strategy=ES_NONE,
     ) as vm:
         yield vm
 
@@ -106,7 +112,35 @@ def running_vm_with_bridge(
         interfaces=[upgrade_br1test_nad.name],
         client=unprivileged_client,
         body=fedora_vm_body(name=name),
-        eviction_strategy=ES_NONE,
     ) as vm:
         running_vm(vm=vm, wait_for_cloud_init=True)
         yield vm
+
+
+@pytest.fixture(scope="class")
+def hot_unplugged_interface_name(
+    upgrade_br1test_nad,
+    running_vm_with_bridge,
+    upgrade_namespace_scope_session,
+):
+    res, _, _ = run_virtctl_command(
+        command=shlex.split(
+            f"removeinterface {running_vm_with_bridge.name} --name {upgrade_br1test_nad.name}"
+        ),
+        namespace=upgrade_namespace_scope_session.name,
+    )
+    assert res
+    migrate_vm_and_verify(vm=running_vm_with_bridge)
+    return upgrade_br1test_nad.name
+
+
+@pytest.fixture()
+def restarted_vm_for_post_upgrade_hot_unplug(running_vm_with_bridge):
+    running_vm_with_bridge.restart(wait=True)
+    return running_vm(vm=running_vm_with_bridge, wait_for_cloud_init=True)
+
+
+@pytest.fixture(scope="session")
+def skip_on_z_stream_upgrade(cnv_upgrade_stream):
+    if cnv_upgrade_stream == UpgradeStreams.Z_STREAM:
+        pytest.skip("This test should not run as part of Z-stream upgrade.")

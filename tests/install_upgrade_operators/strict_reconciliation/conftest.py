@@ -16,6 +16,7 @@ from tests.install_upgrade_operators.strict_reconciliation.utils import (
 )
 from utilities.hco import ResourceEditorValidateHCOReconcile
 
+
 LOGGER = logging.getLogger(__name__)
 DISABLED_KUBEVIRT_FEATUREGATES_IN_SNO = ["LiveMigration", "SRIOVLiveMigration"]
 

@@ -18,6 +18,7 @@ from tests.os_params import (
 from utilities.constants import TIMEOUT_2MIN
 from utilities.virt import restart_vm_wait_for_running_vm, vm_instance_from_template
 
+
 RHEL_TESTS_CLASS_NAME = "TestLatestRHEL"
 WINDOWS_TESTS_CLASS_NAME = "TestLatestWindows"
 
