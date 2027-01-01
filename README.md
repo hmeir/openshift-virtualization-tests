@@ -1,9 +1,9 @@
-> **About this branch (cnv-4.17)**: migrated from `cnv-tests` `cnv-tests/main` @ `e11f33b26` (2027-01-01).
-> Test code, `utilities/`, conftests, `pytest.ini` markers and lint config are cnv-tests 4.17's; repo machinery
+> **About this branch (cnv-4.16)**: migrated from `cnv-tests` `cnv-tests/cnv-4.16` @ `9074ba4b3` (2027-01-01).
+> Test code, `utilities/`, conftests, `pytest.ini` markers and lint config are cnv-tests 4.16's; repo machinery
 > (image, CI prompts, GitHub automation) is OVT's. Python 3.12 + uv (`uv sync`, `uv run pytest ...`); dependency
-> versions are pinned to what cnv-tests 4.17 locked ([tool.uv] constraint-dependencies in pyproject.toml).
-> **Backporting:** `git cherry-pick -x -X find-renames=40% <sha>` from the next branch up (cnv-4.18); rename detection maps moved paths.
-> Lint on this branch is the cnv-tests 4.17 config: run `pre-commit run -a` after a cherry-pick.
+> versions are pinned to what cnv-tests 4.16 locked ([tool.uv] constraint-dependencies in pyproject.toml).
+> **Backporting:** `git cherry-pick -x -X find-renames=40% <sha>` from the next branch up (cnv-4.17); rename detection maps moved paths. Layout differs from 4.17+: tests live under `tests/compute/virt` and `tests/compute/ssp` (4.17+: `tests/virt`); map paths when a cherry-pick conflicts on a missing file.
+> Lint on this branch is the cnv-tests 4.16 config: run `pre-commit run -a` after a cherry-pick.
 
 # openshift-virtualization-tests
 
