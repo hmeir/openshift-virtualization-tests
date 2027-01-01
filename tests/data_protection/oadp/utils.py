@@ -177,7 +177,7 @@ def create_rhel_vm(
 
 
 def check_file_in_vm(vm):
-    with console.Console(vm=vm) as vm_console:
+    with console.RHEL(vm=vm) as vm_console:
         vm_console.sendline(LS_COMMAND)
         vm_console.expect(FILE_NAME_FOR_BACKUP, timeout=TIMEOUT_20SEC)
         vm_console.sendline(f"cat {FILE_NAME_FOR_BACKUP}")

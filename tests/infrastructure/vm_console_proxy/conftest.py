@@ -9,10 +9,10 @@ from ocp_resources.role import Role
 from ocp_resources.role_binding import RoleBinding
 from ocp_resources.service_account import ServiceAccount
 from ocp_resources.ssp import SSP
-from ocp_resources.virtual_machine_cluster_instancetype import (
+from ocp_resources.virtual_machine_cluster_instance_types import (
     VirtualMachineClusterInstancetype,
 )
-from ocp_resources.virtual_machine_cluster_preference import (
+from ocp_resources.virtual_machine_cluster_preferences import (
     VirtualMachineClusterPreference,
 )
 from pyhelper_utils.shell import run_command

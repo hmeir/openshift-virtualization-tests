@@ -17,7 +17,6 @@ from tests.network.host_network.vlan.utils import (
 )
 from tests.network.utils import DHCP_SERVICE_RESTART
 from utilities.constants import LINUX_BRIDGE, NODE_TYPE_WORKER_LABEL
-from utilities.infra import get_node_selector_dict, get_node_selector_name
 from utilities.network import (
     BondNodeNetworkConfigurationPolicy,
     VLANInterfaceNodeNetworkConfigurationPolicy,
@@ -50,7 +49,7 @@ def vlan_iface_dhcp_client_1(
         iface_state=NodeNetworkConfigurationPolicy.Interface.State.UP,
         base_iface=vlan_base_iface,
         tag=vlan_index_number_for_all_nodes,
-        node_selector=get_node_selector_dict(node_selector=dhcp_client_1.hostname),
+        node_selector=dhcp_client_1.hostname,
         ipv4_enable=True,
         ipv4_dhcp=True,
         ipv6_enable=False,
@@ -75,7 +74,7 @@ def vlan_iface_dhcp_client_2(
         iface_state=NodeNetworkConfigurationPolicy.Interface.State.UP,
         base_iface=vlan_base_iface,
         tag=vlan_index_number_for_all_nodes,
-        node_selector=get_node_selector_dict(node_selector=dhcp_client_2.hostname),
+        node_selector=dhcp_client_2.hostname,
         ipv4_enable=True,
         ipv4_dhcp=True,
         ipv6_enable=False,
@@ -102,7 +101,7 @@ def vlan_iface_on_dhcp_client_2_with_different_tag(
         tag=next(vlan_index_number),
         ipv4_enable=True,
         ipv4_dhcp=True,
-        node_selector=get_node_selector_dict(node_selector=dhcp_client_2.hostname),
+        node_selector=dhcp_client_2.hostname,
     ) as vlan_iface:
         yield vlan_iface
 
@@ -157,7 +156,7 @@ def dhcp_server_vm(skip_insufficient_nodes, namespace, worker_node1, dhcp_br_nad
         interfaces=vm_interfaces,
         cloud_init_data=cloud_init_data,
         client=unprivileged_client,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
     ) as vm:
         yield vm
 
@@ -175,7 +174,7 @@ def dhcp_server_bridge(dhcp_server_vlan_iface, worker_node1):
         nncp_name=f"{bridge_name}-nncp",
         interface_name=bridge_name,
         ports=[dhcp_server_vlan_iface.iface_name],
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
     ) as br:
         yield br
 
@@ -208,7 +207,7 @@ def dhcp_server_vlan_iface(
         iface_state=NodeNetworkConfigurationPolicy.Interface.State.UP,
         base_iface=vlan_base_iface,
         tag=vlan_index_number_for_all_nodes,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
     ) as vlan_iface:
         yield vlan_iface
 
@@ -217,14 +216,13 @@ def dhcp_server_vlan_iface(
 @pytest.fixture(scope="module")
 def dhcp_client_nodes(dhcp_server_vm, workers_utility_pods):
     dhcp_client_nodes = []
-    node_selector_name = get_node_selector_name(node_selector=dhcp_server_vm.node_selector)
     for pod in workers_utility_pods:
         """
         Allow all nodes to be DHCP clients, except for the one hosting the DHCP server. The reason for this
         exception is a known limitation, where a VLAN DHCP client interface can't be served by a DHCP
         server, if they both run on the same node.
         """
-        if pod.node.name != node_selector_name:
+        if pod.node.name != dhcp_server_vm.node_selector:
             dhcp_client_nodes.append(pod.node)
     return dhcp_client_nodes
 
@@ -266,14 +264,14 @@ def vlan_iface_bond_dhcp_client_1(
         name=f"vlan-bond{next(index_number)}-nncp",
         bond_name="bond4vlan",
         bond_ports=hosts_common_available_ports[-2:],
-        node_selector=get_node_selector_dict(node_selector=dhcp_client_1.hostname),
+        node_selector=dhcp_client_1.hostname,
     ) as bond_iface:
         with VLANInterfaceNodeNetworkConfigurationPolicy(
             name="dhcp-vlan-bond1",
             iface_state=NodeNetworkConfigurationPolicy.Interface.State.UP,
             base_iface=bond_iface.bond_name,
             tag=vlan_index_number_for_all_nodes,
-            node_selector=get_node_selector_dict(node_selector=dhcp_client_1.hostname),
+            node_selector=dhcp_client_1.hostname,
             ipv4_enable=True,
             ipv4_dhcp=True,
             ipv6_enable=False,
@@ -294,14 +292,14 @@ def vlan_iface_bond_dhcp_client_2(
         name=f"vlan-bond{next(index_number)}-nncp",
         bond_name=vlan_iface_bond_dhcp_client_1.base_iface,
         bond_ports=hosts_common_available_ports[-2:],
-        node_selector=get_node_selector_dict(node_selector=dhcp_client_2.hostname),
+        node_selector=dhcp_client_2.hostname,
     ) as bond_iface:
         with VLANInterfaceNodeNetworkConfigurationPolicy(
             name="dhcp-vlan-bond2",
             iface_state=NodeNetworkConfigurationPolicy.Interface.State.UP,
             base_iface=bond_iface.bond_name,
             tag=vlan_index_number_for_all_nodes,
-            node_selector=get_node_selector_dict(node_selector=dhcp_client_2.hostname),
+            node_selector=dhcp_client_2.hostname,
             ipv4_enable=True,
             ipv4_dhcp=True,
             ipv6_enable=False,

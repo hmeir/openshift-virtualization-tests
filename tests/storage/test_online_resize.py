@@ -10,6 +10,7 @@ from contextlib import contextmanager
 
 import bitmath
 import pytest
+from kubernetes.client import ApiException
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.virtual_machine_restore import VirtualMachineRestore
 from ocp_resources.virtual_machine_snapshot import VirtualMachineSnapshot
@@ -17,8 +18,9 @@ from pyhelper_utils.shell import run_ssh_commands
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from tests.storage.utils import create_cirros_dv
-from utilities.constants import OS_FLAVOR_CIRROS, TIMEOUT_1MIN, TIMEOUT_2MIN, TIMEOUT_4MIN, TIMEOUT_5SEC, Images
+from utilities.constants import OS_FLAVOR_CIRROS, TIMEOUT_2MIN, TIMEOUT_4MIN, TIMEOUT_5SEC, Images
 from utilities.storage import (
+    ErrorMsg,
     add_dv_to_vm,
     create_dv,
     is_snapshot_supported_by_sc,
@@ -30,9 +32,8 @@ SMALLEST_POSSIBLE_EXPAND = "1Gi"
 STORED_FILENAME = "random_data_file"
 
 
-@contextmanager
 def clone_dv(dv, size):
-    with create_dv(
+    return create_dv(
         source="pvc",
         dv_name=f"{dv.name}-target",
         namespace=dv.namespace,
@@ -40,8 +41,7 @@ def clone_dv(dv, size):
         storage_class=dv.storage_class,
         volume_mode=dv.volume_mode,
         source_pvc=dv.name,
-    ) as dv:
-        yield dv
+    )
 
 
 def cksum_file(vm, filename, create=False):
@@ -305,21 +305,15 @@ def test_disk_expand_then_clone_fail(
     cirros_vm_after_expand,
 ):
     LOGGER.info("Trying to clone DV with original size - should fail at webhook")
-    with clone_dv(
-        dv=cirros_dv_for_online_resize,
-        size=Images.Cirros.DEFAULT_DV_SIZE,
-    ) as dv:
-        for sample in TimeoutSampler(
-            wait_timeout=TIMEOUT_1MIN,
-            sleep=TIMEOUT_5SEC,
-            func=lambda: dv.instance.status.conditions,
+    with pytest.raises(
+        ApiException,
+        match=ErrorMsg.LARGER_PVC_REQUIRED_CLONE,
+    ):
+        with clone_dv(
+            dv=cirros_dv_for_online_resize,
+            size=Images.Cirros.DEFAULT_DV_SIZE,
         ):
-            if any(
-                "The clone doesn't meet the validation requirements:"
-                " target resources requests storage size is smaller than the source" in condition["message"]
-                for condition in sample
-            ):
-                return
+            return
 
 
 @pytest.mark.gating

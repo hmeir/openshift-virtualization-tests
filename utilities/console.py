@@ -5,6 +5,11 @@ import pexpect
 from timeout_sampler import TimeoutSampler
 
 from utilities.constants import (
+    OS_FLAVOR_CENTOS,
+    OS_FLAVOR_CIRROS,
+    OS_FLAVOR_FEDORA,
+    OS_FLAVOR_RHEL,
+    OS_LOGIN_PARAMS,
     TIMEOUT_5MIN,
     VIRTCTL,
 )
@@ -14,6 +19,8 @@ LOGGER = logging.getLogger(__name__)
 
 
 class Console(object):
+    USERNAME = PASSWORD = None
+
     def __init__(self, vm, username=None, password=None, timeout=30, prompt=None):
         """
         Connect to VM console
@@ -25,13 +32,13 @@ class Console(object):
 
         Examples:
             from utilities import console
-            with console.Console(vm=vm) as vmc:
+            with console.Fedora(vm=vm) as vmc:
                 vmc.sendline('some command)
                 vmc.expect('some output')
         """
         self.vm = vm
-        self.username = username or self.vm.login_params["username"]
-        self.password = password or self.vm.login_params["password"]
+        self.username = username or self.USERNAME
+        self.password = password or self.PASSWORD
         self.timeout = timeout
         self.child = None
         self.login_prompt = "login:"
@@ -115,3 +122,35 @@ class Console(object):
         Logout from shell
         """
         self.disconnect()
+
+
+class Fedora(Console):
+    params = OS_LOGIN_PARAMS[OS_FLAVOR_FEDORA]
+    USERNAME = params["username"]
+    PASSWORD = params["password"]
+
+
+class Cirros(Console):
+    params = OS_LOGIN_PARAMS[OS_FLAVOR_CIRROS]
+    USERNAME = params["username"]
+    PASSWORD = params["password"]
+
+
+class RHEL(Console):
+    params = OS_LOGIN_PARAMS[OS_FLAVOR_RHEL]
+    USERNAME = params["username"]
+    PASSWORD = params["password"]
+
+
+class Centos(Console):
+    params = OS_LOGIN_PARAMS[OS_FLAVOR_CENTOS]
+    USERNAME = params["username"]
+    PASSWORD = params["password"]
+
+
+CONSOLE_IMPL = {
+    OS_FLAVOR_RHEL: RHEL,
+    OS_FLAVOR_FEDORA: Fedora,
+    OS_FLAVOR_CENTOS: Centos,
+    OS_FLAVOR_CIRROS: Cirros,
+}

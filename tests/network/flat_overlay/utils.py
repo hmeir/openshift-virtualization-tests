@@ -9,9 +9,10 @@ from tests.network.constants import IPV4_ADDRESS_SUBNET_PREFIX
 from tests.network.flat_overlay.constants import (
     HTTP_SUCCESS_RESPONSE_STR,
 )
+from utilities import console
 from utilities.constants import TIMEOUT_3MIN, TIMEOUT_5SEC
 from utilities.exceptions import ResourceValueError
-from utilities.infra import ExecCommandOnPod, get_node_selector_dict
+from utilities.infra import ExecCommandOnPod
 from utilities.network import compose_cloud_init_data_dict
 from utilities.virt import (
     VirtualMachineForTests,
@@ -47,7 +48,7 @@ def create_flat_overlay_vm(
         client=unprivileged_client,
         body=fedora_vm_body(name=vm_name),
         cloud_init_data=cloud_init_data,
-        node_selector=get_node_selector_dict(node_selector=worker_node_hostname),
+        node_selector=worker_node_hostname,
     ) as vm:
         running_vm(vm=vm, wait_for_cloud_init=True)
         yield vm
@@ -104,6 +105,7 @@ def get_vm_connection_reply(
 
 def start_nc_response_on_vm(flat_l2_port, vm, num_connections):
     vm_console_run_commands(
+        console_impl=console.Fedora,
         vm=vm,
         commands=[
             f'for i in {{1..{num_connections}}}; do echo -e "{HTTP_SUCCESS_RESPONSE_STR}-$i\n\n" | nc '

@@ -3,7 +3,6 @@ import shlex
 from collections import OrderedDict
 
 import pexpect
-from kubernetes.dynamic.exceptions import ResourceNotFoundError
 from ocp_resources.deployment import Deployment
 from ocp_resources.node_network_state import NodeNetworkState
 from ocp_resources.service import Service
@@ -17,7 +16,6 @@ from utilities.constants import (
     IPV4_STR,
     ISTIO_SYSTEM_DEFAULT_NS,
     OS_FLAVOR_FEDORA,
-    SSH_PORT_22,
     TIMEOUT_1MIN,
     TIMEOUT_2MIN,
     TIMEOUT_10SEC,
@@ -133,17 +131,7 @@ class ServiceMeshDeployments(Deployment):
         http_readiness_probe=False,
     ):
         self.name = f"{name}-{version}-dp"
-
-        template = {}
-        template.setdefault("metadata", {})
-        selector = {
-            "matchLabels": {
-                "app": name,
-                "version": version,
-            },
-        }
-
-        super().__init__(name=self.name, namespace=namespace, template=template, selector=selector)
+        super().__init__(name=self.name, namespace=namespace)
         self.version = version
         self.replicas = replicas
         self.image = image
@@ -161,9 +149,14 @@ class ServiceMeshDeployments(Deployment):
         super().to_dict()
         self.res.setdefault("spec", {})
         self.res["spec"]["replicas"] = self.replicas
-        self.res["spec"]["selector"] = self.selector
+        self.res["spec"]["selector"] = {
+            "matchLabels": {
+                "app": self.app_name,
+                "version": self.version,
+            },
+        }
         self.res["spec"].setdefault("template", {})
-        self.res["spec"]["template"] = self.template
+        self.res["spec"]["template"].setdefault("metadata", {})
         self.res["spec"]["template"]["metadata"]["annotations"] = {SERVICE_MESH_INJECT_ANNOTATION: "true"}
         self.res["spec"]["template"]["metadata"]["labels"] = {
             "app": self.app_name,
@@ -343,11 +336,12 @@ def verify_console_command_output(
     command,
     expected_output,
     timeout=TIMEOUT_1MIN,
+    console_impl=console.Fedora,
 ):
     """
     Run a list of commands inside a VM and check for expected output.
     """
-    with console.Console(vm=vm) as vmc:
+    with console_impl(vm=vm) as vmc:
         LOGGER.info(f"Execute {command} on {vm.name}")
         try:
             vmc.sendline(command)
@@ -400,26 +394,3 @@ def get_destination_ip_address(destination_vm):
     assert dst_ip, f"Cannot get valid IP address from {destination_vm.name}."
 
     return dst_ip
-
-
-def basic_expose_command(
-    resource_name,
-    svc_name,
-    resource="vm",
-    port="27017",
-    target_port=SSH_PORT_22,
-    service_type="NodePort",
-    protocol="TCP",
-):
-    return (
-        f"expose {resource} {resource_name} --port={port} --target-port="
-        f"{target_port} --type={service_type} --name={svc_name} --protocol={protocol}"
-    )
-
-
-def get_service(name, namespace):
-    service = Service(name=name, namespace=namespace)
-    if service.exists:
-        return service
-
-    raise ResourceNotFoundError(f"Service {name}.")

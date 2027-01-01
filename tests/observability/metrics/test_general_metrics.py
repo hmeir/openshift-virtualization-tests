@@ -69,6 +69,7 @@ class TestVmiNodeCpuAffinity:
         validate_vmi_node_cpu_affinity_with_prometheus(
             vm=vm_from_template_scope_class,
             prometheus=prometheus,
+            nodes=schedulable_nodes,
         )
 
 

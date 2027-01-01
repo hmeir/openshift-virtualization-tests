@@ -18,7 +18,6 @@ DATA_IMPORT_SCHEDULE_RANDOM_MINUTES_REGEX = (
     rf"(?P<{RE_NAMED_GROUP_MINUTES}>\d+)\s+" rf"(?P<{RE_NAMED_GROUP_HOURS}>\d+)\/12\s+\*\s+\*\s+\*\s*$"
 )
 COMMON_TEMPLATE = "commonTemplate"
-CUSTOM_TEMPLATE = "customTemplate"
 CUSTOM_CRON_TEMPLATE = {
     "metadata": {
         "annotations": {
@@ -86,7 +85,7 @@ def get_templates_by_type_from_hco_status(hco_status_templates, template_type=CO
         template
         for template in hco_status_templates
         if (template_type == COMMON_TEMPLATE and template["status"].get(template_type))
-        or (template_type == CUSTOM_TEMPLATE and not template["status"].get(COMMON_TEMPLATE))
+        or (template_type == "customTemplate" and not template["status"].get(COMMON_TEMPLATE))
     ]
 
 

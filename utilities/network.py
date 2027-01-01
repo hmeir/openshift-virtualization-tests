@@ -7,13 +7,13 @@ import re
 import shlex
 
 import netaddr
+from ocp_resources.network import Network
 from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.network_attachment_definition import (
     LinuxBridgeNetworkAttachmentDefinition,
     OVNOverlayNetworkAttachmentDefinition,
     OvsBridgeNetworkAttachmentDefinition,
 )
-from ocp_resources.network_config_openshift_io import Network
 from ocp_resources.node import Node
 from ocp_resources.node_network_configuration_policy import (
     NNCPConfigurationFailed,
@@ -153,11 +153,7 @@ class BridgeNodeNetworkConfigurationPolicy(NodeNetworkConfigurationPolicy):
         for port in bridge_ports:
             # OVS MTU handled in OvsBridgeNodeNetworkConfigurationPolicy
             if self.mtu and self.bridge_type != self.ovs_bridge_type:
-                nns = NodeNetworkState(
-                    name=utilities.infra.get_node_selector_name(node_selector=self.node_selector)
-                    if self.node_selector
-                    else self.nodes[0].name
-                )
+                nns = NodeNetworkState(name=self.node_selector or self.nodes[0].name)
                 port_name = port["name"]
                 if self._does_port_match_type(nns=nns, port_name=port_name, port_type=BOND):
                     continue
@@ -260,12 +256,7 @@ class OvsBridgeNodeNetworkConfigurationPolicy(BridgeNodeNetworkConfigurationPoli
     @property
     def _nns_node(self):
         if self.node_selector:
-            return list(
-                Node.get(
-                    dyn_client=self.client,
-                    name=utilities.infra.get_node_selector_name(node_selector=self.node_selector),
-                )
-            )[0]
+            return list(Node.get(dyn_client=self.client, name=self.node_selector))[0]
         else:
             return list(Node.get(dyn_client=self.client))[0]
 
@@ -310,9 +301,7 @@ class OvsBridgeNodeNetworkConfigurationPolicy(BridgeNodeNetworkConfigurationPoli
                             if not self.node_selector:
                                 raise ValueError("node_selector is required for set_port_mac")
 
-                            nns = NodeNetworkState(
-                                name=utilities.infra.get_node_selector_name(node_selector=self.node_selector)
-                            )
+                            nns = NodeNetworkState(name=self.node_selector)
                             port_mac = [iface["mac-address"] for iface in nns.interfaces if iface["name"] == port_name]
                             ovs_iface["mac-address"] = port_mac[0]
 
@@ -1114,7 +1103,7 @@ def wait_for_node_marked_by_bridge(bridge_nad, node):
     bridge_annotation = bridge_nad.resource_name
     sampler = TimeoutSampler(
         wait_timeout=TIMEOUT_3MIN,
-        sleep=5,
+        sleep=TIMEOUT_5SEC,
         func=lambda: bridge_annotation in node.instance.status.capacity.keys()
         and bridge_annotation in node.instance.status.allocatable.keys(),
     )

@@ -10,13 +10,14 @@ from tests.data_protection.oadp.utils import (
     create_rhel_vm,
     is_storage_class_support_volume_mode,
 )
+from utilities import console
 from utilities.constants import OS_FLAVOR_RHEL, TIMEOUT_8MIN, Images
 from utilities.infra import create_ns
 from utilities.storage import (
     check_upload_virtctl_result,
     create_dv,
     create_vm_from_dv,
-    get_downloaded_artifact,
+    downloaded_image,
     virtctl_upload_dv,
     write_file,
 )
@@ -119,6 +120,7 @@ def rhel_vm_with_data_volume_template(
             vm=vm,
             filename=FILE_NAME_FOR_BACKUP,
             content=TEXT_TO_TEST,
+            console_impl=console.RHEL,
             stop_vm=False,
         )
         yield vm
@@ -166,6 +168,7 @@ def rhel_vm_from_existing_dv(imported_dv_second_namespace):
             vm=vm,
             filename=FILE_NAME_FOR_BACKUP,
             content=TEXT_TO_TEST,
+            console_impl=console.RHEL,
             stop_vm=False,
         )
         yield vm
@@ -178,7 +181,7 @@ def oadp_tmp_directory(tmpdir_factory):
 
 @pytest.fixture(scope="module")
 def downloaded_rhel_image(oadp_tmp_directory):
-    get_downloaded_artifact(
+    downloaded_image(
         remote_name=f"{Images.Rhel.DIR}/{Images.Rhel.RHEL9_3_IMG}",
         local_name=oadp_tmp_directory,
     )

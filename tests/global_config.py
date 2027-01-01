@@ -6,8 +6,6 @@ from ocp_resources.template import Template
 from ocp_resources.virtual_machine import VirtualMachine
 
 from utilities.constants import (
-    AAQ_VIRTUAL_RESOURCES,
-    AAQ_VMI_POD_USAGE,
     ALL_CNV_CRDS,
     ALL_CNV_DAEMONSETS,
     ALL_CNV_DEPLOYMENTS,
@@ -24,8 +22,6 @@ from utilities.constants import (
     LINUX_BRIDGE,
     OVS_BRIDGE,
     PRODUCTION_CATALOG_SOURCE,
-    TEKTON_AVAILABLE_PIPELINEREF,
-    TEKTON_AVAILABLE_TASKS,
     TIMEOUT_5MIN,
     TIMEOUT_5SEC,
     TLS_CUSTOM_POLICY,
@@ -57,6 +53,7 @@ def _get_default_storage_class(sc_list):
 
 
 no_unprivileged_client = False
+distribution = "downstream"
 hco_cr_name = "kubevirt-hyperconverged"
 hco_namespace = "openshift-cnv"
 openshift_apiserver_namespace = "openshift-apiserver"
@@ -68,6 +65,9 @@ hco_subscription = ""  # TODO: remove constants/HCO_SUBSCRIPTION and use this in
 disconnected_cluster = False
 linux_bridge_cni = "cnv-bridge"
 bridge_tuning = "cnv-tuning"
+
+windows_username = "Administrator"
+windows_password = "Heslo123"
 
 server_url = ""  # Send --tc=server_url:<url> to override servers URL
 servers = {
@@ -154,8 +154,6 @@ run_strategy_matrix = [
     VirtualMachine.RunStrategy.HALTED,
     VirtualMachine.RunStrategy.RERUNONFAILURE,
 ]
-
-aaq_allocation_methods_matrix = [AAQ_VIRTUAL_RESOURCES, AAQ_VMI_POD_USAGE]
 
 sysprep_source_matrix = ["ConfigMap", "Secret"]
 
@@ -326,19 +324,6 @@ windows_os_matrix = [
             },
         }
     },
-    {
-        "win-2025": {
-            OS_VERSION_STR: "2025",
-            IMAGE_NAME_STR: Images.Windows.WIN2k25_IMG,
-            IMAGE_PATH_STR: os.path.join(Images.Windows.UEFI_WIN_DIR, Images.Windows.WIN2k25_IMG),
-            DV_SIZE_STR: Images.Windows.DEFAULT_DV_SIZE,
-            TEMPLATE_LABELS_STR: {
-                OS_STR: "win2k25",
-                WORKLOAD_STR: Template.Workload.SERVER,
-                FLAVOR_STR: Template.Flavor.MEDIUM,
-            },
-        }
-    },
 ]
 
 fedora_os_matrix = [
@@ -409,10 +394,6 @@ cnv_rhel_container_disk_images_matrix = [
     {"rhel9": {"RHEL_CONTAINER_DISK_IMAGE": Images.Rhel.RHEL9_REGISTRY_GUEST_IMG}},
 ]
 
-# Tekton resource matrix
-cnv_tekton_pipelines_resource_matrix = TEKTON_AVAILABLE_PIPELINEREF
-cnv_tekton_tasks_resource_matrix = TEKTON_AVAILABLE_TASKS
-
 # Pod matrix for chaos
 cnv_pod_deletion_test_matrix = [
     {
@@ -436,7 +417,7 @@ cnv_pod_deletion_test_matrix = [
         }
     },
 ]
-os_login_param = {}
+
 # Network configuration
 vlans = [f"{_id}" for _id in range(1000, 1020)]
 

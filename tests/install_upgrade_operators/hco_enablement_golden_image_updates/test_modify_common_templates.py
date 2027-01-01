@@ -65,7 +65,7 @@ def common_templates_enabled(common_templates_scope_session):
         template
         for template in common_templates_scope_session
         if template["metadata"]["annotations"].get(
-            f"{DataImportCron.ApiGroup.DATA_IMPORT_CRON_TEMPLATE_KUBEVIRT_IO}/enable"
+            f"{DataImportCron.ApiGroup.DATA_IMPORT_CRON_TEMPLATE_KUBEVIRT_IO}/enable",
         )
         != "false"
     ]

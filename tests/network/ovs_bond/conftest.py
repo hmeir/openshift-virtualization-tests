@@ -3,7 +3,7 @@ import logging
 import pytest
 from ocp_utilities.exceptions import CommandExecFailed
 
-from utilities.infra import ExecCommandOnPod, get_node_selector_dict
+from utilities.infra import ExecCommandOnPod
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 LOGGER = logging.getLogger(__name__)
@@ -15,7 +15,7 @@ def ovs_bond_vma(schedulable_nodes, namespace, unprivileged_client, node_with_bo
     with VirtualMachineForTests(
         namespace=namespace.name,
         name=name,
-        node_selector=get_node_selector_dict(node_selector=node_with_bond),
+        node_selector=node_with_bond,
         client=unprivileged_client,
         body=fedora_vm_body(name=name),
     ) as vm:
@@ -29,9 +29,7 @@ def ovs_bond_vmb(schedulable_nodes, namespace, unprivileged_client, node_with_bo
     with VirtualMachineForTests(
         namespace=namespace.name,
         name=name,
-        node_selector=get_node_selector_dict(
-            node_selector=next(filter(lambda node: node.name != node_with_bond, schedulable_nodes)).hostname
-        ),
+        node_selector=next(filter(lambda node: node.name != node_with_bond, schedulable_nodes)).hostname,
         client=unprivileged_client,
         body=fedora_vm_body(name=name),
     ) as vm:

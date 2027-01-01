@@ -3,12 +3,12 @@ import logging
 import pytest
 from ocp_resources.cluster_role import ClusterRole
 from ocp_resources.cluster_role_binding import ClusterRoleBinding
-from ocp_resources.config_map import ConfigMap
+from ocp_resources.configmap import ConfigMap
 from ocp_resources.custom_resource_definition import CustomResourceDefinition
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.deployment import Deployment
 from ocp_resources.pod import Pod
-from ocp_resources.replica_set import ReplicaSet
+from ocp_resources.replicaset import ReplicaSet
 from ocp_resources.resource import Resource
 from ocp_resources.role import Role
 from ocp_resources.role_binding import RoleBinding
@@ -32,7 +32,7 @@ from utilities.constants import (
 from utilities.storage import (
     create_dv,
     data_volume,
-    get_test_artifact_server_url,
+    get_images_server_url,
     wait_for_cdi_worker_pod,
 )
 
@@ -169,11 +169,11 @@ def test_verify_pod_cdi_label(cdi_resources_scope_module):
 
 @pytest.mark.sno
 @pytest.mark.polarion("CNV-3475")
-def test_importer_pod_cdi_label(namespace, https_server_certificate):
+def test_importer_pod_cdi_label(skip_upstream, namespace, https_server_certificate):
     # verify "cdi.kubevirt.io" label is included in importer pod
     with import_image_to_dv(
         dv_name="cnv-3475",
-        images_https_server_name=get_test_artifact_server_url(schema="https"),
+        images_https_server_name=get_images_server_url(schema="https"),
         storage_ns_name=namespace.name,
         https_server_certificate=https_server_certificate,
     ):
@@ -217,6 +217,7 @@ def test_uploader_pod_cdi_label(unprivileged_client, namespace, storage_class_na
     indirect=True,
 )
 def test_cloner_pods_cdi_label(
+    skip_upstream,
     namespace,
     data_volume_without_snapshot_capability_scope_function,
 ):

@@ -11,7 +11,7 @@ from kubernetes.dynamic.exceptions import ResourceNotFoundError
 from ocp_resources.deployment import Deployment
 from ocp_resources.node import Node
 from ocp_resources.service import Service
-from ocp_resources.virtual_machine_cluster_instancetype import (
+from ocp_resources.virtual_machine_cluster_instance_types import (
     VirtualMachineClusterInstancetype,
 )
 from pytest_testconfig import py_config
@@ -386,9 +386,6 @@ def rebooting_node(node, utility_pods):
 
 
 def pod_deleting_process_recover(resource, namespace, pod_prefix):
-    """
-    This function will make sure that the pods for the affected deployment recover after the test.
-    """
     resource_objs = get_resources_by_name_prefix(
         prefix=pod_prefix,
         namespace=namespace,

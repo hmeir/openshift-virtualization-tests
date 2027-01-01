@@ -12,7 +12,6 @@ from pytest_testconfig import config as py_config
 from tests.os_params import RHEL_LATEST, RHEL_LATEST_LABELS, RHEL_LATEST_OS
 from utilities.constants import TIMEOUT_3MIN
 from utilities.hco import ResourceEditorValidateHCOReconcile
-from utilities.infra import get_node_selector_dict, get_node_selector_name
 from utilities.virt import (
     running_vm,
     vm_instance_from_template,
@@ -59,14 +58,14 @@ def vhostmd_vm1(
     unprivileged_client,
     namespace,
     golden_image_data_source_scope_function,
-    worker_node1,
+    schedulable_nodes,
 ):
     with vm_instance_from_template(
         request=request,
         unprivileged_client=unprivileged_client,
         namespace=namespace,
         data_source=golden_image_data_source_scope_function,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.name),
+        node_selector=schedulable_nodes[0].name,
     ) as vhostmd_vm1:
         vhostmd_vm1.start()
         yield vhostmd_vm1
@@ -78,14 +77,14 @@ def vhostmd_vm2(
     unprivileged_client,
     namespace,
     golden_image_data_source_scope_function,
-    worker_node1,
+    schedulable_nodes,
 ):
     with vm_instance_from_template(
         request=request,
         unprivileged_client=unprivileged_client,
         namespace=namespace,
         data_source=golden_image_data_source_scope_function,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.name),
+        node_selector=schedulable_nodes[0].name,
     ) as vhostmd_vm2:
         vhostmd_vm2.start()
         yield vhostmd_vm2
@@ -139,6 +138,7 @@ def run_vm_dump_metrics(vm):
 )
 @pytest.mark.polarion("CNV-6547")
 def test_vhostmd_disk(
+    skip_upstream,
     vhostmd_vm1,
     vhostmd_vm2,
     running_vhostmd_vm1,
@@ -153,7 +153,7 @@ def test_vhostmd_disk(
     expected_vendor_metric_value = Resource.ApiGroup.KUBEVIRT_IO
     expected_host_metric_name = "HostName"
     for vm in [vhostmd_vm1, vhostmd_vm2]:
-        expected_host_metric_value = get_node_selector_name(node_selector=vm.node_selector)
+        expected_host_metric_value = vm.node_selector
         all_metric_names = []
         for metric in xmltodict.parse(xml_input=run_vm_dump_metrics(vm=vm))["metrics"]["metric"]:
             # Gather all the metric names available from vm-dump-metrics.

@@ -13,7 +13,7 @@ from kubernetes.dynamic.client import ResourceField
 from ocp_resources.resource import Resource
 from ocp_resources.service import Service
 
-from tests.install_upgrade_operators.relationship_labels.constants import PART_OF_LABEL_KEY
+from tests.install_upgrade_operators.constants import PART_OF_LABEL_KEY
 from utilities.constants import HCO_PART_OF_LABEL_VALUE, NamespacesNames
 from utilities.data_collector import get_data_collector_base_directory
 from utilities.infra import ResourceMismatch
@@ -259,7 +259,6 @@ def compare_webhook_svc_contents(webhook_resources, cnv_must_gather, dyn_client,
             else:
                 LOGGER.warning(f"Non-CNV webhook '{webhook_resource.name}' has no webhooks configured.")
                 continue
-
         if webhook_resource.kind == "MutatingWebhookConfiguration":
             service_file = os.path.join(
                 cnv_must_gather,

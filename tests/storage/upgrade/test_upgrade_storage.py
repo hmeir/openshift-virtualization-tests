@@ -1,15 +1,12 @@
 import logging
+import os
 
 import pytest
 from ocp_resources.virtual_machine_restore import VirtualMachineRestore
 
 from tests.upgrade_params import (
-    HOTPLUG_VM_AFTER_UPGRADE_NODE_ID,
     IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID,
     IUO_UPGRADE_TEST_ORDERING_NODE_ID,
-    SNAPSHOT_RESTORE_CHECK_AFTER_UPGRADE_ID,
-    SNAPSHOT_RESTORE_CREATE_AFTER_UPGRADE,
-    STORAGE_NODE_ID_PREFIX,
 )
 from utilities.constants import DEPENDENCY_SCOPE_SESSION, LS_COMMAND
 from utilities.storage import (
@@ -21,6 +18,7 @@ from utilities.storage import (
 from utilities.virt import migrate_vm_and_verify
 
 LOGGER = logging.getLogger(__name__)
+DEPENDENCIES_NODE_ID_PREFIX = f"{os.path.abspath(__file__)}::TestUpgradeStorage"
 
 
 @pytest.mark.usefixtures("updated_default_storage_class_ocs_virt")
@@ -29,9 +27,28 @@ class TestUpgradeStorage:
     """Pre-upgrade tests"""
 
     @pytest.mark.sno
+    @pytest.mark.polarion("CNV-4880")
+    @pytest.mark.order(before=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
+    @pytest.mark.dependency(name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_cdiconfig_scratch_overriden_before_upgrade")
+    def test_cdiconfig_scratch_overriden_before_upgrade(
+        self,
+        cdi_config,
+        storage_class_for_updating_cdiconfig_scratch,
+        override_cdiconfig_scratch_spec,
+    ):
+        """
+        Check that the scratch StorageClass configuration should be changed before CNV upgrade
+        """
+        expected_sc = storage_class_for_updating_cdiconfig_scratch.instance.metadata.name
+        actual_sc = cdi_config.scratch_space_storage_class_from_status
+        assert (
+            actual_sc == expected_sc
+        ), "The scratchSpaceStorageClass on CDIConfig config should be changed before upgrade"
+
+    @pytest.mark.sno
     @pytest.mark.polarion("CNV-5993")
     @pytest.mark.order(before=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
-    @pytest.mark.dependency(name=f"{STORAGE_NODE_ID_PREFIX}::test_vm_snapshot_restore_before_upgrade")
+    @pytest.mark.dependency(name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_vm_snapshot_restore_before_upgrade")
     def test_vm_snapshot_restore_before_upgrade(
         self,
         skip_if_no_storage_class_for_snapshot,
@@ -55,7 +72,7 @@ class TestUpgradeStorage:
     @pytest.mark.sno
     @pytest.mark.polarion("CNV-5995")
     @pytest.mark.order(before=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
-    @pytest.mark.dependency(name=f"{STORAGE_NODE_ID_PREFIX}::test_vm_snapshot_created_before_upgrade")
+    @pytest.mark.dependency(name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_vm_snapshot_created_before_upgrade")
     def test_vm_snapshot_created_before_upgrade(
         self,
         skip_if_no_storage_class_for_snapshot,
@@ -65,7 +82,7 @@ class TestUpgradeStorage:
 
     @pytest.mark.polarion("CNV-7258")
     @pytest.mark.order(before=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
-    @pytest.mark.dependency(name=f"{STORAGE_NODE_ID_PREFIX}::test_vm_with_hotplug_before_upgrade")
+    @pytest.mark.dependency(name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_vm_with_hotplug_before_upgrade")
     def test_vm_with_hotplug_before_upgrade(
         self,
         skip_if_config_default_storage_class_access_mode_rwo,
@@ -81,13 +98,37 @@ class TestUpgradeStorage:
     """ Post-upgrade tests """
 
     @pytest.mark.sno
+    @pytest.mark.polarion("CNV-2952")
+    @pytest.mark.order(after=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
+    @pytest.mark.dependency(
+        depends=[
+            IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID,
+            f"{DEPENDENCIES_NODE_ID_PREFIX}::test_cdiconfig_scratch_overriden_before_upgrade",
+        ],
+        scope=DEPENDENCY_SCOPE_SESSION,
+    )
+    def test_cdiconfig_scratch_preserved_after_upgrade(
+        self,
+        skip_if_not_override_cdiconfig_scratch_space,
+        cdi_config,
+        storage_class_for_updating_cdiconfig_scratch,
+    ):
+        """
+        Check that the scratch StorageClass configuration should be preserved by the upgrade
+        """
+        expected_sc = storage_class_for_updating_cdiconfig_scratch.instance.metadata.name
+        actual_sc = cdi_config.scratch_space_storage_class_from_status
+        assert (
+            actual_sc == expected_sc
+        ), "The scratchSpaceStorageClass on CDIConfig config should not change after upgrade"
+
+    @pytest.mark.sno
     @pytest.mark.polarion("CNV-5994")
     @pytest.mark.order(after=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
     @pytest.mark.dependency(
-        name=SNAPSHOT_RESTORE_CHECK_AFTER_UPGRADE_ID,
         depends=[
             IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID,
-            f"{STORAGE_NODE_ID_PREFIX}::test_vm_snapshot_restore_before_upgrade",
+            f"{DEPENDENCIES_NODE_ID_PREFIX}::test_vm_snapshot_restore_before_upgrade",
         ],
         scope=DEPENDENCY_SCOPE_SESSION,
     )
@@ -105,10 +146,9 @@ class TestUpgradeStorage:
     @pytest.mark.polarion("CNV-5996")
     @pytest.mark.order(after=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
     @pytest.mark.dependency(
-        name=SNAPSHOT_RESTORE_CREATE_AFTER_UPGRADE,
         depends=[
             IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID,
-            f"{STORAGE_NODE_ID_PREFIX}::test_vm_snapshot_created_before_upgrade",
+            f"{DEPENDENCIES_NODE_ID_PREFIX}::test_vm_snapshot_created_before_upgrade",
         ],
         scope=DEPENDENCY_SCOPE_SESSION,
     )
@@ -130,10 +170,9 @@ class TestUpgradeStorage:
     @pytest.mark.polarion("CNV-5310")
     @pytest.mark.order(after=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
     @pytest.mark.dependency(
-        name=HOTPLUG_VM_AFTER_UPGRADE_NODE_ID,
         depends=[
             IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID,
-            f"{STORAGE_NODE_ID_PREFIX}::test_vm_with_hotplug_before_upgrade",
+            f"{DEPENDENCIES_NODE_ID_PREFIX}::test_vm_with_hotplug_before_upgrade",
         ],
         scope=DEPENDENCY_SCOPE_SESSION,
     )

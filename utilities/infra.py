@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import base64
 import io
 import json
@@ -31,7 +33,7 @@ from kubernetes.client import ApiException
 from kubernetes.dynamic.exceptions import NotFoundError, ResourceNotFoundError
 from ocp_resources.cluster_service_version import ClusterServiceVersion
 from ocp_resources.cluster_version import ClusterVersion
-from ocp_resources.config_map import ConfigMap
+from ocp_resources.configmap import ConfigMap
 from ocp_resources.console_cli_download import ConsoleCLIDownload
 from ocp_resources.daemonset import DaemonSet
 from ocp_resources.deployment import Deployment
@@ -41,7 +43,7 @@ from ocp_resources.namespace import Namespace
 from ocp_resources.package_manifest import PackageManifest
 from ocp_resources.pod import Pod
 from ocp_resources.pod_disruption_budget import PodDisruptionBudget
-from ocp_resources.project_project_openshift_io import Project, ProjectRequest
+from ocp_resources.project import Project, ProjectRequest
 from ocp_resources.resource import Resource, ResourceEditor, get_client
 from ocp_resources.secret import Secret
 from ocp_resources.subscription import Subscription
@@ -98,11 +100,8 @@ from utilities.exceptions import (
     UrlNotFoundError,
     UtilityPodNotFoundError,
 )
-from utilities.hco import wait_for_hco_conditions
-from utilities.ssp import guest_agent_version_parser
-from utilities.storage import get_test_artifact_server_url
+from utilities.storage import get_images_server_url
 
-KUBERNETES_ARCH_LABEL = f"{Resource.ApiGroup.KUBERNETES_IO}/arch"
 JIRA_STATUS_CLOSED = ("on_qa", "verified", "release pending", "closed")
 NON_EXIST_URL = "https://noneexist.test"  # Use 'test' domain rfc6761
 EXCLUDED_FROM_URL_VALIDATION = ("", NON_EXIST_URL)
@@ -280,15 +279,6 @@ def name_prefix(name):
 
 def authorized_key(private_key_path):
     return f"ssh-rsa {private_to_public_key(key=private_key_path)} root@exec1.rdocloud"
-
-
-def _missing_service_account_variables():
-    """Return the service-account variables that are not set.
-
-    Returns:
-        list: Names of the unset variables, empty when the triple is complete.
-    """
-    return [name for name in SERVICE_ACCOUNT_VARIABLES if not os.getenv(name)]
 
 
 def _token_failure_details(response):
@@ -664,23 +654,15 @@ def get_jira_status(jira):
     settings = _service_account_settings()
     if settings is not None:
         LOGGER.info("Reading the Jira status with the service account credential")
-        status = _service_account_status(settings=settings, jira=jira)
-    else:
-        jira_connection = _user_jira_connection()
-        if jira_connection is None:
-            # A partial service account is the confusing case: say which part is missing.
-            missing = _missing_service_account_variables()
-            partial_note = f" (not set: {', '.join(missing)})" if len(missing) < len(SERVICE_ACCOUNT_VARIABLES) else ""
-            raise MissingEnvironmentVariableError(
-                f"Please set {SERVICE_ACCOUNT_CLIENT_ID_ENV}, {SERVICE_ACCOUNT_CLIENT_SECRET_ENV} and "
-                f"{SERVICE_ACCOUNT_CLOUD_ID_ENV}{partial_note}, or PYTEST_JIRA_TOKEN, "
-                "PYTEST_JIRA_URL and PYTEST_JIRA_USERNAME environment variables"
-            )
-        status = _issue_status(jira_connection=jira_connection, jira=jira)
+        return _service_account_status(settings=settings, jira=jira)
 
-    LOGGER.info(f"Jira {jira}: status is {status}")
+    jira_connection = _user_jira_connection()
+    if jira_connection is None:
+        raise MissingEnvironmentVariableError(
+            "Please set PYTEST_JIRA_TOKEN, PYTEST_JIRA_URL and PYTEST_JIRA_USERNAME environment variables"
+        )
 
-    return status
+    return _issue_status(jira_connection=jira_connection, jira=jira)
 
 
 def get_pods(dyn_client, namespace, label=None):
@@ -1017,6 +999,7 @@ def cluster_sanity(
     skip_cluster_sanity_check = "--cluster-sanity-skip-check"
     skip_storage_classes_check = "--cluster-sanity-skip-storage-check"
     skip_nodes_check = "--cluster-sanity-skip-nodes-check"
+    skip_hco_status_condition_check = "--cluster-sanity-skip-hco-check"
     exceptions_filename = "cluster_sanity_failure.txt"
     try:
         if request.session.config.getoption(skip_cluster_sanity_check):
@@ -1060,11 +1043,16 @@ def cluster_sanity(
                 raise ClusterSanityError(
                     err_str=f"Timed out waiting for all pods in namespace {hco_namespace.name} to get to running state."
                 )
-        # Wait for hco to be healthy
-        wait_for_hco_conditions(
-            admin_client=admin_client,
-            hco_namespace=hco_namespace,
-        )
+
+        # Check hco.status.conditions only if --cluster-sanity-skip-hco-check not passed to pytest.
+        if request.session.config.getoption(skip_hco_status_condition_check):
+            LOGGER.warning(f"Skipping HCO status conditions check, got {skip_hco_status_condition_check}")
+        else:
+            # validate that hco.status.conditions indicates it is healthy
+            validate_hco_status_conditions(
+                hco_status_conditions=hco_status_conditions,
+                expected_hco_status=expected_hco_status,
+            )
     except (ClusterSanityError, NodeUnschedulableError, NodeNotReadyError, StorageSanityError) as ex:
         exit_pytest_execution(
             filename=exceptions_filename,
@@ -1091,14 +1079,13 @@ def exit_pytest_execution(message, return_code=SANITY_TESTS_FAILURE, filename=No
     """
     target_location = os.path.join(get_data_collector_dir(), "pytest_exit_errors")
     # collect must-gather for past 5 minutes:
-    if return_code == SANITY_TESTS_FAILURE:
-        try:
-            collect_default_cnv_must_gather_with_vm_gather(
-                since_time=TIMEOUT_5MIN,
-                target_dir=target_location,
-            )
-        except Exception as current_exception:
-            LOGGER.warning(f"Failed to collect logs cnv must-gather after cluster_sanity failure: {current_exception}")
+    try:
+        collect_default_cnv_must_gather_with_vm_gather(
+            since_time=TIMEOUT_5MIN,
+            target_dir=target_location,
+        )
+    except Exception as current_exception:
+        LOGGER.warning(f"Failed to collect logs cnv must-gather after cluster_sanity failure: {current_exception}")
 
     if filename:
         write_to_file(
@@ -1204,6 +1191,7 @@ def get_deployments(admin_client, namespace):
 
 
 def get_related_images_name_and_version(csv):
+    LOGGER.info(f"Get all related images names and versions from target CSV {csv.name}")
     related_images = {}
     for item in csv.instance.spec.relatedImages:
         # Example: 'registry.redhat.io/container-native-virtualization/node-maintenance-operator:v2.6.3-1'
@@ -1240,6 +1228,20 @@ def run_virtctl_command(command, virtctl_binary=VIRTCTL, namespace=None, check=F
     res, out, err = run_command(command=virtctl_cmd, check=check)
 
     return res, out, err
+
+
+def validate_hco_status_conditions(hco_status_conditions, expected_hco_status):
+    mismatch_statuses = get_hco_mismatch_statuses(
+        hco_status_conditions=hco_status_conditions,
+        expected_hco_status=expected_hco_status,
+    )
+
+    if mismatch_statuses:
+        mismatch_str = "\n".join(mismatch_statuses)
+        raise ClusterSanityError(
+            err_str=f"{mismatch_str} \nHCO is unhealthy. "
+            f"Expected {expected_hco_status}, Current: {hco_status_conditions}"
+        )
 
 
 def get_hco_mismatch_statuses(hco_status_conditions, expected_hco_status):
@@ -1416,8 +1418,12 @@ def get_nodes_with_label(nodes, label):
     return [node for node in nodes if label in node.labels.keys()]
 
 
-def get_daemonset_yaml_file_with_image_hash(generated_pulled_secret=None, service_account=None):
-    ds_yaml_file = os.path.abspath("utilities/manifests/utility-daemonset.yaml")
+def get_daemonset_yaml_file_with_image_hash(
+    is_upstream_distribution, generated_pulled_secret=None, service_account=None
+):
+    ds_yaml_file = os.path.abspath(
+        f"utilities/manifests/utility-daemonset" f"{'_upstream' if is_upstream_distribution else ''}.yaml"
+    )
 
     image_info = utilities.virt.get_oc_image_info(
         image=NET_UTIL_CONTAINER_IMAGE,
@@ -1443,7 +1449,7 @@ def unique_name(name, service_type=None):
 
 
 def get_http_image_url(image_directory, image_name):
-    return f"{get_test_artifact_server_url()}{image_directory}/{image_name}"
+    return f"{get_images_server_url()}{image_directory}/{image_name}"
 
 
 def get_openshift_pull_secret(client=None):
@@ -1495,6 +1501,7 @@ def wait_for_node_status(node, status=True, wait_timeout=TIMEOUT_1MIN):
 
 
 def utility_daemonset_for_custom_tests(
+    is_upstream_distribution,
     generated_pulled_secret,
     cnv_tests_utilities_service_account,
     label,
@@ -1505,6 +1512,7 @@ def utility_daemonset_for_custom_tests(
     Deploy modified utility daemonset into the kube-system namespace.
 
     Args:
+        is_upstream_distribution (bool): fixture that indicates whether the distribution is upstream or not.
         generated_pulled_secret (str): fixture that contains the generated pulled secret.
         cnv_tests_utilities_service_account (ServiceAccount): fixture that contains the service account
         for CNV tests utilities.
@@ -1518,6 +1526,7 @@ def utility_daemonset_for_custom_tests(
         DaemonSet: DaemonSet object.
     """
     ds_yaml_file = get_daemonset_yaml_file_with_image_hash(
+        is_upstream_distribution=is_upstream_distribution,
         generated_pulled_secret=generated_pulled_secret,
         service_account=cnv_tests_utilities_service_account,
     )
@@ -1695,7 +1704,7 @@ def get_cluster_platform():
     return get_infrastructure().instance.status.platform
 
 
-def query_version_explorer(api_end_point: str, query_string: str) -> Any:
+def query_version_explorer(api_end_point, query_string):
     try:
         response = requests.get(
             url=f"{CNV_VERSION_EXPLORER_URL}/{api_end_point}?{query_string}",
@@ -1705,11 +1714,11 @@ def query_version_explorer(api_end_point: str, query_string: str) -> Any:
         response.raise_for_status()
     except (HTTPError, ConnectionError, Timeout, TooManyRedirects) as ex:
         LOGGER.warning(f"Error occurred: {ex}")
-        return None
+        return
     return response.json()
 
 
-def wait_for_version_explorer_response(api_end_point: str, query_string: str) -> Any:
+def wait_for_version_explorer_response(api_end_point, query_string):
     version_explorer_sampler = TimeoutSampler(
         wait_timeout=TIMEOUT_2MIN,
         sleep=TIMEOUT_30SEC,
@@ -1731,7 +1740,6 @@ def get_latest_stable_released_z_stream_info(minor_version: str) -> dict[str, st
         api_end_point="GetReleasedBuilds",
         query_string=f"minor_version={minor_version}&stage=false",
     )["builds"]
-
     latest_z_stream = None
     for build in builds:
         if stable_channel_released_to_prod(channels=build["channels"]):
@@ -1832,14 +1840,6 @@ def add_scc_to_service_account(namespace, scc_name, sa_name):
         raise AssertionError(f"Unable to add {sa_name} to {scc_name} scc")
 
 
-def get_node_selector_name(node_selector):
-    return node_selector[f"{Resource.ApiGroup.KUBERNETES_IO}/hostname"]
-
-
-def get_node_selector_dict(node_selector):
-    return {f"{Resource.ApiGroup.KUBERNETES_IO}/hostname": node_selector}
-
-
 def get_nodes_cpu_model(nodes):
     """
     Checks the cpu model labels on each nodes passed and returns a dictionary of nodes and supported nodes
@@ -1902,60 +1902,7 @@ def get_common_cpu_from_nodes(cluster_cpus):
     return next(iter(cluster_cpus)) if cluster_cpus else None
 
 
-def delete_resources_from_namespace_by_type(resources_types, namespace, wait=False):
+def delete_resources_from_namespace_by_type(resources_types, namespace):
     for resource_type in resources_types:
         for resource in list(resource_type.get(namespace=namespace)):
-            resource.delete(wait=wait)
-
-
-def get_linux_guest_agent_version(ssh_exec):
-    ssh_exec.sudo = True
-    return guest_agent_version_parser(version_string=ssh_exec.package_manager.info("qemu-guest-agent"))
-
-
-def get_linux_os_info(ssh_exec):
-    # Use guest agent version without the build number
-    ga_ver = get_linux_guest_agent_version(ssh_exec=ssh_exec).split("-")[0]
-    hostname = ssh_exec.network.hostname
-    os_release = ssh_exec.os.release_info
-    kernel = ssh_exec.os.kernel_info
-    timezone = ssh_exec.os.timezone
-
-    return {
-        "guestAgentVersion": ga_ver,
-        "hostname": hostname,
-        "os": {
-            "name": os_release["NAME"],
-            "kernelRelease": kernel.release,
-            "version": os_release["VERSION"],
-            "prettyName": os_release["PRETTY_NAME"],
-            "versionId": os_release["VERSION_ID"],
-            "kernelVersion": kernel.version,
-            "machine": kernel.type,
-            "id": os_release["ID"],
-        },
-        "timezone": f"{timezone.name}, {int(timezone.offset) * 36}",
-    }
-
-
-def validate_os_info_vmi_vs_linux_os(vm):
-    vmi_info = utilities.virt.get_guest_os_info(vmi=vm.vmi)
-    linux_info = get_linux_os_info(ssh_exec=vm.ssh_exec)["os"]
-
-    assert vmi_info == linux_info, f"Data mismatch! VMI: {vmi_info}\nOS: {linux_info}"
-
-
-def get_nodes_cpu_architecture(nodes):
-    nodes_cpu_arch = {node.labels[KUBERNETES_ARCH_LABEL] for node in nodes}
-    assert len(nodes_cpu_arch) == 1, "Mixed CPU architectures in the cluster is not supported"
-    return next(iter(nodes_cpu_arch))
-
-
-def verify_image_info(image_url, generated_pulled_secret, nodes_cpu_architecture):
-    LOGGER.info(f"Checking image {image_url} information.")
-    run_command(
-        command=shlex.split(
-            f"oc image info {image_url} "
-            f"--registry-config={generated_pulled_secret} --filter-by-os={nodes_cpu_architecture}"
-        ),
-    )
+            resource.delete()

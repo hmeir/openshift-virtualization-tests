@@ -14,19 +14,13 @@ from tests.observability.metrics.constants import (
     KUBEVIRT_CONSOLE_ACTIVE_CONNECTIONS_BY_VMI,
     KUBEVIRT_VNC_ACTIVE_CONNECTIONS_BY_VMI,
 )
-from tests.observability.metrics.utils import (
-    compare_metric_file_system_values_with_vm_file_system_values,
-)
 from tests.observability.utils import validate_metrics_value
 from utilities.constants import (
-    CAPACITY,
     MIGRATION_POLICY_VM_LABEL,
     TIMEOUT_2MIN,
     TIMEOUT_3MIN,
     TIMEOUT_30SEC,
-    USED,
 )
-from utilities.infra import get_node_selector_dict
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 LOGGER = logging.getLogger(__name__)
@@ -80,7 +74,7 @@ def vm_in_error_state(namespace, masters):
         name=vm_name,
         namespace=namespace.name,
         body=fedora_vm_body(name=vm_name),
-        node_selector=get_node_selector_dict(node_selector="non-existent-node"),
+        node_selector="non-existent-node",
     ) as vm:
         vm.start()
         vm.wait_for_specific_status(status=VirtualMachine.Status.ERROR_UNSCHEDULABLE)
@@ -114,7 +108,7 @@ def vm_in_starting_state(namespace, pvc_for_vm_in_starting_state):
 
 
 @pytest.fixture(scope="class")
-def vm_metric_1(namespace, unprivileged_client, cluster_common_node_cpu):
+def vm_metric_1(namespace, unprivileged_client):
     vm_name = "vm-metrics-1"
     with VirtualMachineForTests(
         name=vm_name,
@@ -122,7 +116,6 @@ def vm_metric_1(namespace, unprivileged_client, cluster_common_node_cpu):
         body=fedora_vm_body(name=vm_name),
         client=unprivileged_client,
         additional_labels=MIGRATION_POLICY_VM_LABEL,
-        cpu_model=cluster_common_node_cpu,
     ) as vm:
         running_vm(vm=vm, wait_for_interfaces=False, check_ssh_connectivity=False)
         yield vm
@@ -133,7 +126,7 @@ def vm_metric_1_vmim(vm_metric_1):
     with VirtualMachineInstanceMigration(
         name="vm-metric-1-vmim",
         namespace=vm_metric_1.namespace,
-        vmi_name=vm_metric_1.vmi.name,
+        vmi=vm_metric_1.vmi,
     ) as vmim:
         vmim.wait_for_status(status=vmim.Status.RUNNING, timeout=TIMEOUT_3MIN)
         yield
@@ -220,7 +213,7 @@ class TestVMStatusLastTransitionMetrics:
 
     @pytest.mark.polarion("CNV-9665")
     def test_vm_migrating_status_metrics(
-        self, skip_if_no_common_cpu, prometheus, vm_metric_1, migration_policy_with_bandwidth, vm_metric_1_vmim
+        self, prometheus, vm_metric_1, migration_policy_with_bandwidth, vm_metric_1_vmim
     ):
         check_vm_last_transition_metric_value(
             prometheus=prometheus,
@@ -266,35 +259,4 @@ class TestVmConsolesMetrics:
             prometheus=prometheus,
             metric_name=KUBEVIRT_VNC_ACTIVE_CONNECTIONS_BY_VMI.format(vm_name=vm_for_test.name),
             expected_value="1",
-        )
-
-
-@pytest.mark.parametrize("vm_for_test", [pytest.param("file-system-metrics")], indirect=True)
-class TestVmiFileSystemMetrics:
-    @pytest.mark.parametrize(
-        "file_system_metric_mountpoints_existence, capacity_or_used",
-        [
-            pytest.param(
-                CAPACITY,
-                CAPACITY,
-                marks=pytest.mark.polarion("CNV-11406"),
-                id="test_metric_kubevirt_vmi_filesystem_capacity_bytes",
-            ),
-            pytest.param(
-                USED,
-                USED,
-                marks=pytest.mark.polarion("CNV-11407"),
-                id="test_metric_kubevirt_vmi_filesystem_used_bytes",
-            ),
-        ],
-        indirect=["file_system_metric_mountpoints_existence"],
-    )
-    def test_metric_kubevirt_vmi_filesystem_capacity_used_bytes(
-        self, prometheus, vm_for_test, file_system_metric_mountpoints_existence, dfs_info, capacity_or_used
-    ):
-        compare_metric_file_system_values_with_vm_file_system_values(
-            prometheus=prometheus,
-            vm_for_test=vm_for_test,
-            mount_point=list(dfs_info.keys())[0],
-            capacity_or_used=capacity_or_used,
         )

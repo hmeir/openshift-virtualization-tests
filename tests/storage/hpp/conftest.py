@@ -17,7 +17,6 @@ from tests.storage.utils import create_cirros_vm
 from utilities.constants import TIMEOUT_5MIN
 from utilities.hco import add_labels_to_nodes
 from utilities.infra import (
-    get_node_selector_dict,
     get_utility_pods_from_nodes,
     utility_daemonset_for_custom_tests,
 )
@@ -25,6 +24,7 @@ from utilities.infra import (
 
 @pytest.fixture
 def utility_daemonset_for_hpp_test(
+    is_upstream_distribution,
     generated_pulled_secret,
     cnv_tests_utilities_service_account,
 ):
@@ -35,6 +35,7 @@ def utility_daemonset_for_hpp_test(
     utility_pods_for_hpp_test = "utility-pods-for-hpp-test"
 
     yield from utility_daemonset_for_custom_tests(
+        is_upstream_distribution=is_upstream_distribution,
         generated_pulled_secret=generated_pulled_secret,
         cnv_tests_utilities_service_account=cnv_tests_utilities_service_account,
         label=utility_pods_for_hpp_test,
@@ -69,7 +70,7 @@ def cirros_vm_for_node_placement_tests(
         client=unprivileged_client,
         dv_name=request.param.get(DV_NAME),
         vm_name=request.param.get(VM_NAME),
-        node=get_node_selector_dict(node_selector=request.param.get("node", worker_node2.hostname)),
+        node=request.param.get("node", worker_node2.name),
         wait_running=request.param.get("wait_running", True),
     ) as vm:
         yield vm

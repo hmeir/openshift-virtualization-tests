@@ -40,9 +40,10 @@ from utilities.constants import (
 from utilities.ssp import validate_os_info_vmi_vs_windows_os
 from utilities.storage import (
     ErrorMsg,
+    PodWithPVC,
     create_dummy_first_consumer_pod,
     create_dv,
-    get_test_artifact_server_url,
+    get_images_server_url,
     sc_volume_binding_mode_is_wffc,
 )
 from utilities.virt import running_vm
@@ -79,11 +80,11 @@ def wait_dv_and_get_importer(dv, admin_client):
 
 
 @pytest.fixture()
-def dv_with_annotation(admin_client, namespace, linux_nad):
+def dv_with_annotation(skip_upstream, admin_client, namespace, linux_nad):
     with create_dv(
         dv_name="dv-annotation",
         namespace=namespace.name,
-        url=f"{get_test_artifact_server_url()}{FEDORA_LATEST['image_path']}",
+        url=f"{get_images_server_url()}{FEDORA_LATEST['image_path']}",
         storage_class=py_config["default_storage_class"],
         multus_annotation=linux_nad.name,
     ) as dv:
@@ -256,6 +257,14 @@ def test_successful_import_basic_auth(
         storage_class=storage_class_name_scope_module,
     ) as dv:
         dv.wait_for_dv_success()
+        pvc = dv.pvc
+        with PodWithPVC(
+            namespace=pvc.namespace,
+            name=f"{pvc.name}-pod",
+            pvc_name=pvc.name,
+            volume_mode=storage_class_matrix__module__[storage_class_name_scope_module]["volume_mode"],
+        ) as pod:
+            pod.wait_for_status(status=pod.Status.RUNNING)
 
 
 @pytest.mark.sno
@@ -457,6 +466,8 @@ def test_vm_from_dv_on_different_node(
                 "vm_name": f"vm-win-{py_config['latest_windows_os_dict']['os_version']}",
                 "template_labels": py_config["latest_windows_os_dict"]["template_labels"],
                 "ssh": True,
+                "username": py_config["windows_username"],
+                "password": py_config["windows_password"],
             },
             {"os_version": py_config["latest_windows_os_dict"]["os_version"]},
             marks=pytest.mark.polarion("CNV-3637"),
@@ -465,6 +476,7 @@ def test_vm_from_dv_on_different_node(
     indirect=True,
 )
 def test_successful_vm_from_imported_dv_windows(
+    skip_upstream,
     unprivileged_client,
     namespace,
     data_volume_multi_storage_scope_function,

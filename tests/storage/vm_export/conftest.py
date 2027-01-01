@@ -5,13 +5,13 @@ Pytest conftest file for CNV VMExport tests
 import base64
 
 import pytest
-from ocp_resources.config_map import ConfigMap
+from ocp_resources.configmap import ConfigMap
 from ocp_resources.secret import Secret
 from ocp_resources.virtual_machine import VirtualMachine
-from ocp_resources.virtual_machine_cluster_instancetype import (
+from ocp_resources.virtual_machine_cluster_instance_types import (
     VirtualMachineClusterInstancetype,
 )
-from ocp_resources.virtual_machine_cluster_preference import (
+from ocp_resources.virtual_machine_cluster_preferences import (
     VirtualMachineClusterPreference,
 )
 from ocp_resources.virtual_machine_export import VirtualMachineExport
@@ -151,6 +151,14 @@ def rhel_vm_for_snapshot_with_content(
     rhel10_data_source_scope_session,
     snapshot_storage_class_name_scope_module,
 ):
+    dv_template = data_volume_template_with_source_ref_dict(
+        data_source=rhel10_data_source_scope_session,
+        storage_class=snapshot_storage_class_name_scope_module,
+    )
+
+    # Increase the size due to issue CNV-61057, since the fix will not be backported to 4.16 and earlier
+    dv_template["spec"]["storage"]["resources"]["requests"]["storage"] = "34359738368"
+
     with VirtualMachineForTests(
         name="rhel-vm-for-snapshot",
         namespace=namespace.name,
@@ -158,10 +166,7 @@ def rhel_vm_for_snapshot_with_content(
         os_flavor=OS_FLAVOR_RHEL,
         vm_instance_type=VirtualMachineClusterInstancetype(name=U1_SMALL),
         vm_preference=VirtualMachineClusterPreference(name=RHEL10_PREFERENCE),
-        data_volume_template=data_volume_template_with_source_ref_dict(
-            data_source=rhel10_data_source_scope_session,
-            storage_class=snapshot_storage_class_name_scope_module,
-        ),
+        data_volume_template=dv_template,
     ) as vm:
         running_vm(vm=vm)
         write_file_via_ssh(vm=vm, filename=VM_EXPORT_TEST_FILE_NAME, content=VM_EXPORT_TEST_FILE_CONTENT)

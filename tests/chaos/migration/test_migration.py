@@ -7,6 +7,7 @@ from ocp_resources.virtual_machine_instance import VirtualMachineInstance
 from tests.chaos.constants import STRESS_NG
 from tests.chaos.migration.utils import (
     assert_migration_result_and_cleanup,
+    verify_vmi_was_migrated,
 )
 from tests.chaos.utils import verify_vm_service_reachable
 from utilities.constants import (
@@ -20,7 +21,6 @@ from utilities.constants import (
     NamespacesNames,
     StorageClassNames,
 )
-from utilities.virt import wait_for_vmi_relocation_and_running
 
 pytestmark = [
     pytest.mark.chaos,
@@ -70,7 +70,7 @@ def test_pod_delete_migration(
     is running on a different node at the end of the test
     """
 
-    wait_for_vmi_relocation_and_running(vm=chaos_vm_rhel9, initial_node=tainted_node_for_vm_chaos_rhel9_migration)
+    verify_vmi_was_migrated(vm=chaos_vm_rhel9, initial_node=tainted_node_for_vm_chaos_rhel9_migration)
 
 
 @pytest.mark.parametrize(
@@ -178,7 +178,7 @@ def test_pod_delete_storage_migration(
     This scenario verifies that the migration of a vm with a dv
     is completed while we disrupt different storage resources
     """
-    assert wait_for_vmi_relocation_and_running(
+    assert verify_vmi_was_migrated(
         vm=chaos_vm_rhel9_with_dv_started,
         initial_node=tainted_node_for_vm_chaos_rhel9_with_dv_migration,
     ), "The VMI has not been migrated to a different node."
@@ -245,7 +245,7 @@ def test_migration_reboot_source_node(
     The expected result is for the VM to eventually be successfully migrated.
     """
 
-    assert wait_for_vmi_relocation_and_running(
+    assert verify_vmi_was_migrated(
         vm=vm_with_nginx_service,
         initial_node=tainted_node_for_vm_nginx_migration,
         timeout=TIMEOUT_15MIN,
@@ -267,7 +267,7 @@ def test_migration_reboot_target_node(
     The expected result is for the VM to eventually be successfully migrated.
     """
 
-    assert wait_for_vmi_relocation_and_running(
+    assert verify_vmi_was_migrated(
         vm=vm_with_nginx_service_and_node_selector,
         initial_node=labeled_source_node,
         timeout=TIMEOUT_15MIN,

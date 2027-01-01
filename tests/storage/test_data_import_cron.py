@@ -15,7 +15,6 @@ from ocp_resources.storage_profile import StorageProfile
 from ocp_resources.volume_snapshot import VolumeSnapshot
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
-from tests.storage.utils import get_image_from_image_stream
 from utilities.constants import (
     OUTDATED,
     TIMEOUT_1MIN,
@@ -96,8 +95,7 @@ def rhel8_latest_image_truncated_sha_from_image_stream(namespace, rhel8_image_st
     samples = TimeoutSampler(
         wait_timeout=TIMEOUT_1MIN,
         sleep=TIMEOUT_5SEC,
-        func=get_image_from_image_stream,
-        image_stream=rhel8_image_stream,
+        func=lambda: rhel8_image_stream.instance.status.tags[0]["items"][0]["image"],
     )
     for sample in samples:
         if sample:

@@ -4,8 +4,9 @@ from contextlib import contextmanager
 from typing import Generator
 
 import requests
+from ocp_resources.cdi import CDI
 from ocp_resources.cluster_role import ClusterRole
-from ocp_resources.config_map import ConfigMap
+from ocp_resources.configmap import ConfigMap
 from ocp_resources.daemonset import DaemonSet
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.hostpath_provisioner import HostPathProvisioner
@@ -29,6 +30,7 @@ from utilities.constants import (
     TIMEOUT_30MIN,
     Images,
 )
+from utilities.hco import ResourceEditorValidateHCOReconcile
 from utilities.infra import (
     cleanup_artifactory_secret_and_config_map,
     get_artifactory_config_map,
@@ -41,7 +43,6 @@ from utilities.storage import (
     PodWithPVC,
     create_dv,
     create_vm_from_dv,
-    get_containers_for_pods_with_pvc,
 )
 from utilities.virt import (
     VirtualMachineForTests,
@@ -256,6 +257,15 @@ def verify_vm_disk_image_permission(vm: VirtualMachine) -> None:
     assert "qemu qemu" in output
 
 
+def storage_params(storage_class_matrix):
+    storage_class = [*storage_class_matrix][0]
+    return {
+        "storage_class": storage_class,
+        "volume_mode": storage_class_matrix[storage_class]["volume_mode"],
+        "access_modes": storage_class_matrix[storage_class]["access_mode"],
+    }
+
+
 def get_importer_pod(
     dyn_client,
     namespace,
@@ -370,6 +380,27 @@ def create_windows19_vm(dv_name, namespace, client, vm_name, cpu_model, storage_
     )
 
 
+@contextmanager
+def update_scratch_space_sc(cdi_config, new_sc, hco):
+    def _wait_for_sc_update():
+        samples = TimeoutSampler(
+            wait_timeout=30,
+            sleep=1,
+            func=lambda: cdi_config.scratch_space_storage_class_from_status == new_sc,
+        )
+        for sample in samples:
+            if sample:
+                return
+
+    with ResourceEditorValidateHCOReconcile(
+        patches={hco: {"spec": {"scratchSpaceStorageClass": new_sc}}},
+        list_resource_reconcile=[CDI],
+    ) as edited_cdi_config:
+        _wait_for_sc_update()
+
+        yield edited_cdi_config
+
+
 def create_cirros_dv(
     namespace,
     name,
@@ -457,7 +488,7 @@ def create_pod_for_pvc(pvc, volume_mode):
         namespace=pvc.namespace,
         name=f"{pvc.name}-pod",
         pvc_name=pvc.name,
-        containers=get_containers_for_pods_with_pvc(volume_mode=volume_mode, pvc_name=pvc.name),
+        volume_mode=volume_mode,
     ) as pod:
         pod.wait_for_status(status=pod.Status.RUNNING)
         yield pod
@@ -507,10 +538,3 @@ def clean_up_multiprocess(processes, object_list):
             print(f"Error killing process {process}, associated with {object_name}: {e}")
         finally:
             process.close()
-
-
-def get_image_from_image_stream(image_stream):
-    if tags := image_stream.instance.get("status", {}).get("tags", []):
-        if items := tags[0].get("items", []):
-            return items[0].get("image")
-    return None

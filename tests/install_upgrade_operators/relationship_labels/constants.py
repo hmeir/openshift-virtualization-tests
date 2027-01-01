@@ -1,5 +1,8 @@
-from ocp_resources.resource import Resource
-
+from tests.install_upgrade_operators.constants import (
+    COMPONENT_LABEL_KEY,
+    MANAGED_BY_LABEL_KEY,
+    PART_OF_LABEL_KEY,
+)
 from utilities.constants import (
     AAQ_OPERATOR,
     BRIDGE_MARKER,
@@ -35,6 +38,7 @@ from utilities.constants import (
     KUBEVIRT_KUBEVIRT_HYPERCONVERGED,
     KUBEVIRT_PLUGIN,
     MANAGED_BY_LABEL_VALUE_OLM,
+    MTQ_OPERATOR,
     NGINX_CONF,
     RHEL8_GUEST,
     RHEL9_GUEST,
@@ -65,10 +69,6 @@ IMPORT_STR = "import"
 STORAGE_STR = "storage"
 NETWORK_STR = "network"
 
-# labels keys
-MANAGED_BY_LABEL_KEY = f"{Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by"
-COMPONENT_LABEL_KEY = f"{Resource.ApiGroup.APP_KUBERNETES_IO}/component"
-PART_OF_LABEL_KEY = f"{Resource.ApiGroup.APP_KUBERNETES_IO}/part-of"
 # Daemonset expected labels
 EXPECTED_VIRT_DAEMONSETS_LABELS_DICT_MAP = {
     BRIDGE_MARKER: {
@@ -215,6 +215,12 @@ EXPECTED_VIRT_DEPLOYMENTS_LABELS_DICT_MAP = {
     KUBEVIRT_APISERVER_PROXY: {
         MANAGED_BY_LABEL_KEY: HCO_OPERATOR,
         COMPONENT_LABEL_KEY: KUBEVIRT_APISERVER_PROXY,
+        VERSION_LABEL_KEY: None,
+        PART_OF_LABEL_KEY: HCO_PART_OF_LABEL_VALUE,
+    },
+    MTQ_OPERATOR: {
+        MANAGED_BY_LABEL_KEY: MANAGED_BY_LABEL_VALUE_OLM,
+        COMPONENT_LABEL_KEY: "multi-tenant",
         VERSION_LABEL_KEY: None,
         PART_OF_LABEL_KEY: HCO_PART_OF_LABEL_VALUE,
     },

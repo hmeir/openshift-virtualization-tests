@@ -7,7 +7,6 @@ from collections import OrderedDict
 import pytest
 
 import utilities.network
-from utilities.infra import get_node_selector_dict
 from utilities.network import (
     BondNodeNetworkConfigurationPolicy,
     assert_ping_successful,
@@ -49,7 +48,7 @@ def ovs_linux_bond1_worker_1(
         name=f"bond{bond_idx}nncp-worker-1",
         bond_name=f"bond{bond_idx}",
         bond_ports=nodes_available_nics[worker_node1.name][-2:],
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
     ) as bond:
         yield bond
 
@@ -69,7 +68,7 @@ def ovs_linux_bond1_worker_2(
         name=f"bond{bond_idx}nncp-worker-2",
         bond_name=ovs_linux_bond1_worker_1.bond_name,  # Use the same BOND name for each test.
         bond_ports=nodes_available_nics[worker_node2.name][-2:],
-        node_selector=get_node_selector_dict(node_selector=worker_node2.hostname),
+        node_selector=worker_node2.hostname,
     ) as bond:
         yield bond
 
@@ -88,7 +87,7 @@ def ovs_linux_bridge_on_bond_worker_1(
         interface_type=bridge_device_matrix__class__,
         nncp_name="bridge-on-bond-worker-1",
         interface_name=ovs_linux_br1bond_nad.bridge_name,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         ports=[ovs_linux_bond1_worker_1.bond_name],
     ) as br:
         yield br
@@ -108,7 +107,7 @@ def ovs_linux_bridge_on_bond_worker_2(
         interface_type=bridge_device_matrix__class__,
         nncp_name="bridge-on-bond-worker-2",
         interface_name=ovs_linux_br1bond_nad.bridge_name,
-        node_selector=get_node_selector_dict(node_selector=worker_node2.hostname),
+        node_selector=worker_node2.hostname,
         ports=[ovs_linux_bond1_worker_2.bond_name],
     ) as br:
         yield br
@@ -134,7 +133,7 @@ def ovs_linux_bond_bridge_attached_vma(
         body=fedora_vm_body(name=name),
         networks=networks,
         interfaces=networks.keys(),
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         cloud_init_data=cloud_init_data,
         client=unprivileged_client,
     ) as vm:
@@ -162,7 +161,7 @@ def ovs_linux_bond_bridge_attached_vmb(
         body=fedora_vm_body(name=name),
         networks=networks,
         interfaces=networks.keys(),
-        node_selector=get_node_selector_dict(node_selector=worker_node2.hostname),
+        node_selector=worker_node2.hostname,
         cloud_init_data=cloud_init_data,
         client=unprivileged_client,
     ) as vm:
@@ -181,7 +180,6 @@ def ovs_linux_bond_bridge_attached_running_vmb(ovs_linux_bond_bridge_attached_vm
 
 
 class TestBondConnectivity:
-    @pytest.mark.ipv4
     @pytest.mark.gating
     @pytest.mark.polarion("CNV-3366")
     def test_bond(

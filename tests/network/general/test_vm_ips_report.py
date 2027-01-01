@@ -49,7 +49,7 @@ def test_report_masquerade_ip_after_migration(report_masquerade_ip_vmi):
     with VirtualMachineInstanceMigration(
         name="report-masquerade-ip-migration",
         namespace=report_masquerade_ip_vmi.namespace,
-        vmi_name=report_masquerade_ip_vmi.name,
+        vmi=report_masquerade_ip_vmi,
     ) as mig:
         mig.wait_for_status(status=mig.Status.SUCCEEDED, timeout=TIMEOUT_12MIN)
         assert report_masquerade_ip_vmi.instance.status.nodeName != src_node

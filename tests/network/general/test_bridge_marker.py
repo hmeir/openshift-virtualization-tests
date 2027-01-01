@@ -6,7 +6,6 @@ import pytest
 from timeout_sampler import TimeoutExpiredError
 
 from utilities.constants import LINUX_BRIDGE, TIMEOUT_2MIN, TIMEOUT_30SEC
-from utilities.infra import get_node_selector_dict
 from utilities.network import network_device, network_nad
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
@@ -117,13 +116,13 @@ def non_homogenous_bridges(skip_when_one_node, worker_node1, worker_node2):
         interface_type=LINUX_BRIDGE,
         nncp_name="bridge-marker2",
         interface_name=BRIDGEMARKER2,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
     ) as bridgemarker2_ncp:
         with network_device(
             interface_type=LINUX_BRIDGE,
             nncp_name="bridge-marker3",
             interface_name=BRIDGEMARKER3,
-            node_selector=get_node_selector_dict(node_selector=worker_node2.hostname),
+            node_selector=worker_node2.hostname,
         ) as bridgemarker3_ncp:
             yield bridgemarker2_ncp, bridgemarker3_ncp
 

@@ -11,8 +11,10 @@ import requests
 from kubernetes.dynamic.exceptions import NotFoundError
 from ocp_resources.cdi import CDI
 from ocp_resources.cdi_config import CDIConfig
+from ocp_resources.data_import_cron import DataImportCron
 from ocp_resources.data_source import DataSource
 from ocp_resources.datavolume import DataVolume
+from ocp_resources.deployment import Deployment
 from ocp_resources.hostpath_provisioner import HostPathProvisioner
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.pod import Pod
@@ -30,6 +32,7 @@ import utilities.virt as virt_util
 from utilities import console
 from utilities.constants import (
     CDI_LABEL,
+    CNV_TEST_SERVICE_ACCOUNT,
     HOSTPATH_PROVISIONER,
     HOTPLUG_DISK_SERIAL,
     HPP_POOL,
@@ -37,6 +40,7 @@ from utilities.constants import (
     OS_FLAVOR_CIRROS,
     OS_FLAVOR_WINDOWS,
     POD_CONTAINER_SPEC,
+    SECURITY_CONTEXT,
     TIMEOUT_1SEC,
     TIMEOUT_2MIN,
     TIMEOUT_3MIN,
@@ -96,7 +100,7 @@ def create_dummy_first_consumer_pod(volume_mode=DataVolume.VolumeMode.FILE, dv=N
         namespace=pvc.namespace,
         name=f"first-consumer-{pvc.name}",
         pvc_name=pvc.name,
-        containers=get_containers_for_pods_with_pvc(volume_mode=volume_mode, pvc_name=pvc.name),
+        volume_mode=volume_mode,
     ) as pod:
         LOGGER.info(
             f"Created dummy pod {pod.name} to be the first consumer of the PVC, "
@@ -230,7 +234,7 @@ def data_volume(
         dv_size = params_dict.get("dv_size")
 
     # Don't need URL for DVs that are not http
-    url = f"{get_test_artifact_server_url()}{image}" if source == "http" else None
+    url = f"{get_images_server_url()}{image}" if source == "http" else None
 
     is_golden_image = False
     # For golden images; images are created once per module in
@@ -297,12 +301,12 @@ def data_volume(
         yield dv
 
 
-def get_downloaded_artifact(remote_name, local_name):
+def downloaded_image(remote_name, local_name):
     """
-    Download image or artifact to local tmpdir path
+    Download image to local tmpdir path
     """
     artifactory_header = utilities.infra.get_artifactory_header()
-    url = f"{get_test_artifact_server_url()}{remote_name}"
+    url = f"{get_images_server_url()}{remote_name}"
     resp = requests.head(
         url,
         headers=artifactory_header,
@@ -368,13 +372,6 @@ def virtctl_volume(
         command.append("--persist")
 
     yield utilities.infra.run_virtctl_command(command=command, namespace=namespace)
-    # clean up:
-    command = [
-        "removevolume",
-        f"{vm_name}",
-        f"--volume-name={volume_name}",
-    ]
-    utilities.infra.run_virtctl_command(command=command, namespace=namespace)
 
 
 def virtctl_memory_dump(
@@ -488,6 +485,49 @@ def check_upload_virtctl_result(
         assert expected_output in err, err
 
 
+class HttpDeployment(Deployment):
+    def to_dict(self):
+        super().to_dict()
+        self.res.update({
+            "spec": {
+                "replicas": 1,
+                "selector": {"matchLabels": {"name": "internal-http"}},
+                "template": {
+                    "metadata": {
+                        "labels": {
+                            "name": "internal-http",
+                            "cdi.kubevirt.io/testing": "",
+                        }
+                    },
+                    "spec": {
+                        "terminationGracePeriodSeconds": 0,
+                        "containers": [
+                            {
+                                "name": "http",
+                                "image": "quay.io/openshift-cnv/qe-cnv-tests-internal-http:v1.2.0",
+                                "imagePullPolicy": "Always",
+                                "command": ["/usr/sbin/nginx"],
+                                "readinessProbe": {
+                                    "httpGet": {"path": "/", "port": 80},
+                                    "initialDelaySeconds": 20,
+                                    "periodSeconds": 20,
+                                },
+                                SECURITY_CONTEXT: {"privileged": True},
+                                "livenessProbe": {
+                                    "httpGet": {"path": "/", "port": 80},
+                                    "initialDelaySeconds": 20,
+                                    "periodSeconds": 20,
+                                },
+                            }
+                        ],
+                        "serviceAccount": CNV_TEST_SERVICE_ACCOUNT,
+                        "serviceAccountName": CNV_TEST_SERVICE_ACCOUNT,
+                    },
+                },
+            }
+        })
+
+
 class ErrorMsg:
     """
     error messages that might show in pod containers
@@ -516,24 +556,23 @@ class ErrorMsg:
     ASSUMING_PVC_SUCCESSFULLY_POPULATED = "PVC {pvc_name} already successfully {populated}"
 
 
-def get_containers_for_pods_with_pvc(volume_mode, pvc_name):
-    if volume_mode == DataVolume.VolumeMode.BLOCK:
-        volume_path = {"volumeDevices": [{"devicePath": "/pvc/disk.img", "name": pvc_name}]}
-    else:
-        volume_path = {"volumeMounts": [{"mountPath": "/pvc", "name": pvc_name}]}
-    return [{**POD_CONTAINER_SPEC, **volume_path}]
-
-
 class PodWithPVC(Pod):
-    def __init__(self, name, namespace, pvc_name, containers, teardown=True):
-        super().__init__(name=name, namespace=namespace, containers=containers, teardown=teardown)
+    def __init__(self, name, namespace, pvc_name, volume_mode, teardown=True):
+        super().__init__(name=name, namespace=namespace, teardown=teardown)
         self._pvc_name = pvc_name
+        self._volume_mode = volume_mode
 
     def to_dict(self):
         super().to_dict()
+
+        if self._volume_mode == DataVolume.VolumeMode.BLOCK:
+            volume_path = {"volumeDevices": [{"devicePath": "/pvc/disk.img", "name": self._pvc_name}]}
+        else:
+            volume_path = {"volumeMounts": [{"mountPath": "/pvc", "name": self._pvc_name}]}
+
         self.res.update({
             "spec": {
-                "containers": self.containers,
+                "containers": [{**POD_CONTAINER_SPEC, **volume_path}],
                 "volumes": [
                     {
                         "name": self._pvc_name,
@@ -600,7 +639,7 @@ def data_volume_template_with_source_ref_dict(data_source, storage_class=None):
     return data_volume_dict_modify_to_source_ref(dv=dv, data_source=data_source)
 
 
-def get_test_artifact_server_url(schema="https"):
+def get_images_server_url(schema="https"):
     """
     Fetch http/s server url from config and return if available.
 
@@ -659,11 +698,11 @@ def get_hyperconverged_cdi(admin_client):
         return cdi
 
 
-def write_file(vm, filename, content, stop_vm=True):
+def write_file(vm, filename, content, console_impl=console.Cirros, stop_vm=True):
     """Start VM if not running, write a file in the VM and stop the VM"""
     if not vm.instance.spec.running:
         vm.start(wait=True)
-    with console.Console(vm=vm) as vm_console:
+    with console_impl(vm=vm) as vm_console:
         vm_console.sendline(f"echo '{content}' >> {filename}")
     if stop_vm:
         vm.stop(wait=True)
@@ -683,7 +722,7 @@ def write_file_via_ssh(vm: "VirtualMachineForTests", filename: str, content: str
 
 
 def run_command_on_cirros_vm_and_check_output(vm, command, expected_result):
-    with console.Console(vm=vm) as vm_console:
+    with console.Cirros(vm=vm) as vm_console:
         vm_console.sendline(command)
         vm_console.expect(expected_result, timeout=20)
 
@@ -811,12 +850,14 @@ class HppCsiStorageClass(StorageClass):
             })
 
 
-def get_default_storage_class():
-    storage_classes = list(StorageClass.get())
-    for annotation in [StorageClass.Annotations.IS_DEFAULT_VIRT_CLASS, StorageClass.Annotations.IS_DEFAULT_CLASS]:
-        for sc in storage_classes:
-            if sc.instance.metadata.get("annotations", {}).get(annotation) == "true":
-                return sc
+def default_storage_class(client):
+    default_sc_list = [
+        sc
+        for sc in StorageClass.get(dyn_client=client)
+        if sc.instance.metadata.get("annotations", {}).get(StorageClass.Annotations.IS_DEFAULT_CLASS) == "true"
+    ]
+    if default_sc_list:
+        return default_sc_list[0]
     raise ValueError("No default storage class defined")
 
 
@@ -1015,7 +1056,6 @@ def create_vm_from_dv(
     node_selector=None,
     cpu_model=None,
     memory_requests=Images.Cirros.DEFAULT_MEMORY_SIZE,
-    wait_for_cloud_init=False,
 ):
     with virt_util.VirtualMachineForTests(
         name=vm_name,
@@ -1028,11 +1068,7 @@ def create_vm_from_dv(
         os_flavor=os_flavor,
     ) as vm:
         if start:
-            virt_util.running_vm(
-                vm=vm,
-                wait_for_interfaces=False,
-                wait_for_cloud_init=wait_for_cloud_init,
-            )
+            virt_util.running_vm(vm=vm, wait_for_interfaces=False)
         yield vm
 
 
@@ -1125,7 +1161,7 @@ def re_import_boot_sources(admin_client, namespace):
     """
     try:
         utilities.infra.delete_resources_from_namespace_by_type(
-            resources_types=[DataVolume, VolumeSnapshot],
+            resources_types=[DataVolume, VolumeSnapshot, DataImportCron],
             namespace=namespace,
         )
         for data_source in get_data_sources_managed_by_data_import_cron(namespace=namespace):

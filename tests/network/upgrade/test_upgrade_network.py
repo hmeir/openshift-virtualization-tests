@@ -69,7 +69,6 @@ class TestUpgradeNetwork:
         )
         assert_node_is_marked_by_bridge(bridge_nad=upgrade_bridge_marker_nad, vm=running_vm_upgrade_b)
 
-    @pytest.mark.ipv4
     @pytest.mark.polarion("CNV-2750")
     @pytest.mark.order(before=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
     @pytest.mark.dependency(name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_linux_bridge_before_upgrade")
@@ -133,7 +132,6 @@ class TestUpgradeNetwork:
         assert hyperconverged_ovs_annotations_fetched, "OVS hasn't been opt-in as needed."
 
     @pytest.mark.sno
-    @pytest.mark.ipv4
     @pytest.mark.polarion("CNV-7343")
     @pytest.mark.order(before=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
     @pytest.mark.dependency(name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_vm_connectivity_with_macspoofing_before_upgrade")
@@ -295,7 +293,6 @@ class TestUpgradeNetwork:
         )
 
     @pytest.mark.sno
-    @pytest.mark.ipv4
     @pytest.mark.polarion("CNV-7402")
     @pytest.mark.order(after=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
     @pytest.mark.dependency(

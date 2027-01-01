@@ -3,7 +3,6 @@ import logging
 import pytest
 
 from utilities.constants import OS_FLAVOR_CIRROS, Images
-from utilities.infra import get_node_selector_dict
 from utilities.virt import CIRROS_IMAGE, VirtualMachineForTests, running_vm
 
 DHCPV6_PORT = 547
@@ -24,7 +23,7 @@ def vm_cirros(
         os_flavor=OS_FLAVOR_CIRROS,
         memory_requests=Images.Cirros.DEFAULT_MEMORY_SIZE,
         image=CIRROS_IMAGE,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
     ) as vm:
         running_vm(vm=vm, wait_for_interfaces=False, check_ssh_connectivity=False)
         yield vm
@@ -72,7 +71,6 @@ def listening_dhcpv6_pid_in_virt_launcher_pod(worker_node1_pod_executor, virt_la
 
 
 @pytest.mark.polarion("CNV-7407")
-@pytest.mark.ipv4
 def test_dhcp6_disabled_on_ipv4_single_stack_cluster(
     skip_if_not_ipv4_single_stack_cluster,
     vm_cirros,

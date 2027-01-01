@@ -1,4 +1,16 @@
-from utilities.constants import ENABLE_COMMON_BOOT_IMAGE_IMPORT
+from ocp_resources.resource import Resource
+
+from utilities.constants import ENABLE_COMMON_BOOT_IMAGE_IMPORT, VERSION_LABEL_KEY
+
+MANAGED_BY_LABEL_KEY = f"{Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by"
+COMPONENT_LABEL_KEY = f"{Resource.ApiGroup.APP_KUBERNETES_IO}/component"
+PART_OF_LABEL_KEY = f"{Resource.ApiGroup.APP_KUBERNETES_IO}/part-of"
+ALL_LABEL_KEYS = [
+    MANAGED_BY_LABEL_KEY,
+    VERSION_LABEL_KEY,
+    COMPONENT_LABEL_KEY,
+    PART_OF_LABEL_KEY,
+]
 
 SECTION_TITLE = "section_title"
 FILE_SUFFIX = "file_suffix"
@@ -28,7 +40,10 @@ RESOURCE_NAME_STR = "resource_name"
 RESOURCE_NAMESPACE_STR = "resource_namespace"
 KEY_NAME_STR = "key_name"
 EXPECTED_KUBEVIRT_HARDCODED_FEATUREGATES = [
+    "DataVolumes",
+    "SRIOV",
     "CPUManager",
+    "CPUNodeDiscovery",
     "Snapshot",
     "HotplugVolumes",
     "HotplugNICs",
@@ -64,10 +79,9 @@ HCO_DEFAULT_FEATUREGATES = {
     "alignCPUs": FG_DISABLED,
     "enableApplicationAwareQuota": FG_DISABLED,
     "downwardMetrics": FG_DISABLED,
-    "deployKubevirtIpamController": FG_DISABLED,
-    "primaryUserDefinedNetworkBinding": FG_DISABLED,
 }
 CUSTOM_DATASOURCE_NAME = "custom-datasource"
+WORKLOAD_UPDATE_STRATEGY_KEY_NAME = "workloadUpdateStrategy"
 
 KONFLUX_IDMS_NAME = "zz-cnv-icsp-fallback"
 KONFLUX_MIRROR_BASE_URL = "quay.io/openshift-virtualization/konflux-builds"

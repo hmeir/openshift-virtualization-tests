@@ -15,7 +15,7 @@ from tests.install_upgrade_operators.crypto_policy.utils import (
 from utilities.constants import TIMEOUT_2MIN, TIMEOUT_10SEC
 
 LOGGER = logging.getLogger(__name__)
-pytestmark = pytest.mark.tier3
+pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 
 
 @pytest.fixture()
@@ -51,7 +51,6 @@ def updated_apiserver_with_tls_old_profile(
 
 @pytest.mark.polarion("CNV-9368")
 def test_hco_overriding_apiserver_crypto_policy(
-    skip_on_rosa_cluster,
     resources_dict,
     updated_hco_tls_custom_policy,
     expected_all_managed_crs_crypto_policies,

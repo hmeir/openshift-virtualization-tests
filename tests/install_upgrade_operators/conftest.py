@@ -18,6 +18,7 @@ from tests.install_upgrade_operators.constants import (
     RESOURCE_TYPE_STR,
 )
 from tests.install_upgrade_operators.utils import (
+    get_machine_config_pools_conditions,
     get_network_addon_config,
     get_resource_by_name,
     get_resource_from_module_name,
@@ -33,7 +34,6 @@ from utilities.infra import (
 )
 from utilities.operator import (
     disable_default_sources_in_operatorhub,
-    get_machine_config_pools_conditions,
 )
 from utilities.storage import get_hyperconverged_cdi
 from utilities.virt import get_hyperconverged_kubevirt
@@ -211,20 +211,6 @@ def disabled_default_sources_in_operatorhub(admin_client, installing_cnv):
 @pytest.fixture(scope="session")
 def cnv_image_url(pytestconfig):
     return pytestconfig.option.cnv_image
-
-
-@pytest.fixture(scope="session")
-def active_machine_config_pools(machine_config_pools):
-    return [
-        machine_config_pool
-        for machine_config_pool in machine_config_pools
-        if machine_config_pool.instance.status.machineCount > 0
-    ]
-
-
-@pytest.fixture()
-def machine_config_pools_conditions(active_machine_config_pools):
-    return get_machine_config_pools_conditions(machine_config_pools=active_machine_config_pools)
 
 
 @pytest.fixture(scope="module")

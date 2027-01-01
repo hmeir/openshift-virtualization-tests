@@ -1,7 +1,6 @@
 import pytest
 
 from utilities.constants import LINUX_BRIDGE
-from utilities.infra import get_node_selector_dict
 from utilities.network import compose_cloud_init_data_dict, network_device, network_nad
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
@@ -24,7 +23,7 @@ def linux_bridge_device(worker_node1, linux_bridge_nad):
         interface_type=LINUX_BRIDGE,
         nncp_name="cnv-tuning-nncp",
         interface_name=linux_bridge_nad.bridge_name,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
     ) as dev:
         yield dev
 
@@ -42,7 +41,7 @@ def cnv_tuning_vm(unprivileged_client, worker_node1, linux_bridge_nad, linux_bri
         interfaces=sorted(networks.keys()),
         client=unprivileged_client,
         body=fedora_vm_body(name=name),
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         cloud_init_data=compose_cloud_init_data_dict(
             network_data=network_data_data,
         ),
@@ -51,6 +50,5 @@ def cnv_tuning_vm(unprivileged_client, worker_node1, linux_bridge_nad, linux_bri
 
 
 @pytest.mark.polarion("CNV-7287")
-@pytest.mark.ipv4
 def test_vm_cnv_tuning_regression(cnv_tuning_vm):
     running_vm(vm=cnv_tuning_vm, wait_for_cloud_init=True)

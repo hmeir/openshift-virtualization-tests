@@ -8,6 +8,7 @@ from ocp_resources.hyperconverged import HyperConverged
 from ocp_resources.installplan import InstallPlan
 from ocp_resources.persistent_volume import PersistentVolume
 from ocp_resources.resource import get_client
+from packaging.version import Version
 from pytest_testconfig import py_config
 
 from tests.install_upgrade_operators.product_install.constants import (
@@ -98,6 +99,7 @@ def installed_cnv_subscription(
     created_cnv_namespace,
     cnv_version_to_install_info,
 ):
+    PRODUCTION_CATALOG_SOURCE if is_production_source else hyperconverged_catalog_source.name
     return create_subscription(
         subscription_name=HCO_SUBSCRIPTION,
         package_name=py_config["hco_cr_name"],
@@ -216,10 +218,11 @@ def installed_hpp(cluster_backend_storage, hpp_volume_size):
 
 
 @pytest.fixture(scope="session")
-def cnv_version_to_install_info(is_production_source, ocp_current_version, cnv_image_url):
+def cnv_version_to_install_info(is_production_source, openshift_current_version, cnv_image_url):
     latest_z_stream = None
     if is_production_source:
-        minor_version = f"{ocp_current_version.major}.{ocp_current_version.minor}"
+        ocp_version = Version(version=openshift_current_version)
+        minor_version = f"{ocp_version.major}.{ocp_version.minor}"
         latest_z_stream = get_latest_stable_released_z_stream_info(minor_version=f"v{minor_version}")
         LOGGER.info(
             f"Using production catalog source for: {minor_version}. "

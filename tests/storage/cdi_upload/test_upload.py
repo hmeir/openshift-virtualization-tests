@@ -30,7 +30,7 @@ from utilities.constants import (
     TIMEOUT_15SEC,
     Images,
 )
-from utilities.storage import check_disk_count_in_vm, get_downloaded_artifact
+from utilities.storage import check_disk_count_in_vm, downloaded_image
 
 LOGGER = logging.getLogger(__name__)
 HTTP_UNAUTHORIZED = 401
@@ -158,6 +158,7 @@ def test_cdi_uploadproxy_route_owner_references(skip_not_openshift, hco_namespac
     ],
 )
 def test_successful_upload_with_supported_formats(
+    skip_upstream,
     namespace,
     tmpdir,
     dv_name,
@@ -166,7 +167,7 @@ def test_successful_upload_with_supported_formats(
     unprivileged_client,
 ):
     local_name = f"{tmpdir}/{local_name}"
-    get_downloaded_artifact(remote_name=remote_name, local_name=local_name)
+    downloaded_image(remote_name=remote_name, local_name=local_name)
     with storage_utils.upload_image_to_dv(
         dv_name=dv_name,
         storage_class=py_config["default_storage_class"],
@@ -198,6 +199,7 @@ def test_successful_upload_with_supported_formats(
 @pytest.mark.gating
 @pytest.mark.polarion("CNV-2018")
 def test_successful_upload_token_validity(
+    skip_upstream,
     namespace,
     data_volume_multi_storage_scope_function,
     upload_file_path,
@@ -247,7 +249,7 @@ def test_successful_upload_token_validity(
 )
 @pytest.mark.sno
 @pytest.mark.polarion("CNV-2011")
-def test_successful_upload_token_expiry(namespace, data_volume_multi_storage_scope_function):
+def test_successful_upload_token_expiry(skip_upstream, namespace, data_volume_multi_storage_scope_function):
     dv = data_volume_multi_storage_scope_function
     dv.wait_for_status(status=DataVolume.Status.UPLOAD_READY, timeout=TIMEOUT_3MIN)
     with UploadTokenRequest(
@@ -289,6 +291,7 @@ def _upload_image(dv_name, namespace, storage_class, local_name, size=None):
 @pytest.mark.sno
 @pytest.mark.polarion("CNV-2015")
 def test_successful_concurrent_uploads(
+    skip_upstream,
     upload_file_path,
     namespace,
     storage_class_matrix__module__,
@@ -324,10 +327,12 @@ def test_successful_concurrent_uploads(
     ],
     indirect=True,
 )
-def test_successful_upload_missing_file_in_transit(namespace, storage_class_matrix__class__, upload_file_path):
+def test_successful_upload_missing_file_in_transit(
+    skip_upstream, namespace, storage_class_matrix__class__, upload_file_path
+):
     dv_name = "cnv-2017"
     storage_class = [*storage_class_matrix__class__][0]
-    get_downloaded_artifact(
+    downloaded_image(
         remote_name=f"{Images.Rhel.DIR}/{Images.Rhel.RHEL8_0_IMG}",
         local_name=upload_file_path,
     )

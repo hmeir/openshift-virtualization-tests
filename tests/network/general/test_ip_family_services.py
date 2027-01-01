@@ -2,13 +2,14 @@
 Test network specific configurations when exposing a VM via a service.
 """
 
-import shlex
-
 import pytest
+from ocp_resources.service import Service
 
-from tests.network.utils import basic_expose_command, get_service
 from utilities.constants import SSH_PORT_22
-from utilities.infra import get_node_selector_dict, run_virtctl_command
+from utilities.exceptions import MissingResourceException
+from utilities.infra import (
+    run_virtctl_command,
+)
 from utilities.network import compose_cloud_init_data_dict
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
@@ -17,6 +18,36 @@ SINGLE_STACK_SERVICE_IP_FAMILY = "IPv4"
 SERVICE_IP_FAMILY_POLICY_SINGLE_STACK = "SingleStack"
 SERVICE_IP_FAMILY_POLICY_PREFER_DUAL_STACK = "PreferDualStack"
 SERVICE_IP_FAMILY_POLICY_REQUIRE_DUAL_STACK = "RequireDualStack"
+
+
+def basic_expose_command(
+    resource_name,
+    svc_name,
+    resource_type_name="vm",
+    port=27017,
+    target_port=SSH_PORT_22,
+    service_type="NodePort",
+):
+    return [
+        "expose",
+        resource_type_name,
+        resource_name,
+        f"--port={port}",
+        f"--target-port={target_port}",
+        f"--type={service_type}",
+        f"--name={svc_name}",
+    ]
+
+
+def find_svc(dyn_client, name, namespace):
+    for svc in Service.get(
+        dyn_client=dyn_client,
+        name=name,
+        namespace=namespace,
+    ):
+        return svc
+
+    raise MissingResourceException(f"Service {name}.")
 
 
 def assert_svc_ip_params(
@@ -44,7 +75,7 @@ def running_vm_for_exposure(
         namespace=namespace.name,
         name=vm_name,
         body=fedora_vm_body(name=vm_name),
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         cloud_init_data=cloud_init_data,
         client=unprivileged_client,
     ) as vm:
@@ -84,14 +115,18 @@ def virtctl_expose_service(
 
     svc_name = f"ssh-{ip_family_policy.lower()}-svc"
     expose_command = basic_expose_command(resource_name=running_vm_for_exposure.name, svc_name=svc_name)
-    expose_command += f" --ip-family-policy={ip_family_policy}"
-    run_virtctl_command(command=shlex.split(expose_command), namespace=running_vm_for_exposure.namespace, check=True)
+    expose_command += [f"--ip-family-policy={ip_family_policy}"]
+    res, output, err = run_virtctl_command(command=expose_command, namespace=running_vm_for_exposure.namespace)
+    assert res, f"virtctl {expose_command} failed with error: {err}\n\tmessage: {output}"
 
-    svc = get_service(
+    svc = find_svc(
+        dyn_client=admin_client,
         name=svc_name,
         namespace=running_vm_for_exposure.namespace,
     )
     yield svc
+
+    # Teardown
     svc.clean_up()
 
 

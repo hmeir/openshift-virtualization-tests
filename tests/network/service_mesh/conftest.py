@@ -35,6 +35,7 @@ from tests.network.utils import (
     ServiceMeshMemberRollForTests,
     authentication_request,
 )
+from utilities import console
 from utilities.constants import PORT_80, TIMEOUT_4MIN, TIMEOUT_10SEC
 from utilities.infra import add_scc_to_service_account, create_ns, unique_name
 from utilities.virt import running_vm, vm_console_run_commands, wait_for_console
@@ -263,6 +264,7 @@ def outside_mesh_vm_fedora_with_service_mesh_annotation(
 def service_mesh_vm_console_connection_ready(vm_fedora_with_service_mesh_annotation):
     wait_for_console(
         vm=vm_fedora_with_service_mesh_annotation,
+        console_impl=console.Fedora,
     )
 
 
@@ -272,6 +274,7 @@ def outside_mesh_console_ready_vm(
 ):
     wait_for_console(
         vm=outside_mesh_vm_fedora_with_service_mesh_annotation,
+        console_impl=console.Fedora,
     )
 
 
@@ -438,6 +441,7 @@ def peer_authentication_service_mesh_deployment(
 @pytest.fixture()
 def vmi_http_server(vm_fedora_with_service_mesh_annotation):
     vm_console_run_commands(
+        console_impl=console.Fedora,
         vm=vm_fedora_with_service_mesh_annotation,
         commands=[f'while true ; do  echo -e "HTTP/1.1 200 OK\n\n $(date)" | nc -l -p {SERVICE_MESH_PORT}  ; done &'],
     )

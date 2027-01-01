@@ -24,11 +24,11 @@ from ocp_resources.pod import Pod
 from ocp_resources.pod_disruption_budget import PodDisruptionBudget
 from ocp_resources.resource import Resource, ResourceEditor, get_client
 from ocp_resources.service import Service
+from ocp_resources.storage_class import StorageClass
 from ocp_resources.storage_profile import StorageProfile
 from ocp_resources.template import Template
 from ocp_resources.virtual_machine import VirtualMachine
 from ocp_resources.virtual_machine_clone import VirtualMachineClone
-from ocp_resources.virtual_machine_instance import VirtualMachineInstance
 from ocp_resources.virtual_machine_instance_migration import (
     VirtualMachineInstanceMigration,
 )
@@ -39,7 +39,7 @@ from rrmngmnt import Host, ssh, user
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 import utilities.infra
-from utilities.console import Console
+import utilities.storage
 from utilities.constants import (
     CLOUD_INIT_DISK_NAME,
     CLOUD_INIT_NO_CLOUD,
@@ -48,16 +48,16 @@ from utilities.constants import (
     DATA_SOURCE_NAMESPACE,
     DEFAULT_KUBEVIRT_CONDITIONS,
     DV_DISK,
-    EVICTIONSTRATEGY,
+    EVICTION_STRATEGY,
     IP_FAMILY_POLICY_PREFER_DUAL_STACK,
     LINUX_AMD_64,
     LIVE_MIGRATE,
     OS_FLAVOR_CIRROS,
     OS_FLAVOR_FEDORA,
     OS_FLAVOR_WINDOWS,
+    OS_LOGIN_PARAMS,
     ROOTDISK,
     SSH_PORT_22,
-    TCP_TIMEOUT_30SEC,
     TIMEOUT_1MIN,
     TIMEOUT_2MIN,
     TIMEOUT_3MIN,
@@ -75,9 +75,7 @@ from utilities.constants import (
     VIRTCTL,
     Images,
 )
-from utilities.data_collector import collect_vnc_screenshot_for_vms
-from utilities.hco import get_hco_namespace, wait_for_hco_conditions
-from utilities.storage import get_default_storage_class
+from utilities.hco import wait_for_hco_conditions
 
 LOGGER = logging.getLogger(__name__)
 
@@ -268,7 +266,6 @@ class VirtualMachineForTests(VirtualMachine):
         yaml_file=None,
         tpm_params=None,
         hugepages_page_size=None,
-        vm_affinity=None,
         annotations=None,
     ):
         """
@@ -283,7 +280,7 @@ class VirtualMachineForTests(VirtualMachine):
             client (:obj:`DynamicClient`, optional): admin client or unprivileged client
             interfaces (list, optional): list of interfaces names
             networks (dict, optional)
-            node_selector (dict, optional): Node name
+            node_selector (str, optional): Node name
             service_accounts (list, optional): list of service account names
             cpu_flags (str, optional)
             cpu_limits (quantity, optional): quantity supports string, ints, and floats
@@ -350,7 +347,6 @@ class VirtualMachineForTests(VirtualMachine):
                 {} - for tpm not persistent state (suitable for bypassing windows install tpm check)
                 {persistent: true} - for persistent state
             hugepages_page_size (str, optional) defines the size of huge pages,Valid values are 2 Mi and 1 Gi
-            vm_affinity (dict, optional): If affinity is specifies, obey all the affinity rules
             annotations (dict, optional): annotations to be added to the VM
         """
         # Sets VM unique name - replaces "." with "-" in the name to handle valid values.
@@ -431,7 +427,6 @@ class VirtualMachineForTests(VirtualMachine):
         self.disk_type = disk_type
         self.tpm_params = tpm_params
         self.hugepages_page_size = hugepages_page_size
-        self.vm_affinity = vm_affinity
         self.annotations = annotations
 
     def deploy(self, wait=False):
@@ -458,7 +453,7 @@ class VirtualMachineForTests(VirtualMachine):
 
         template_spec = self.res["spec"]["template"]["spec"]
         if self.eviction_strategy:
-            template_spec[EVICTIONSTRATEGY] = self.eviction_strategy
+            template_spec[EVICTION_STRATEGY] = self.eviction_strategy
         template_spec = self.set_hugepages_page_size(template_spec=template_spec)
         template_spec = self.update_node_selector(template_spec=template_spec)
         template_spec = self.update_vm_network_configuration(template_spec=template_spec)
@@ -475,7 +470,6 @@ class VirtualMachineForTests(VirtualMachine):
         template_spec = self.set_disk_io_configuration(template_spec=template_spec)
         template_spec = self.set_priority_class(template_spec=template_spec)
         template_spec = self.set_termination_grace_period(template_spec=template_spec)
-        template_spec = self.set_vm_affinity_rule(template_spec=template_spec)
 
         # Either update storage and cloud-init configuration or remove disks from spec
         if self.diskless_vm:
@@ -630,11 +624,6 @@ class VirtualMachineForTests(VirtualMachine):
             })
             template_spec.setdefault("volumes", []).append({"name": name, "downwardMetrics": {}})
 
-        return template_spec
-
-    def set_vm_affinity_rule(self, template_spec):
-        if self.vm_affinity:
-            template_spec["affinity"] = self.vm_affinity
         return template_spec
 
     def set_labels(self):
@@ -807,11 +796,12 @@ class VirtualMachineForTests(VirtualMachine):
 
         # Populate userData with OS-related login credentials; not needed for a VM from template.
         if not self.is_vm_from_template:
+            login_params = OS_LOGIN_PARAMS[self.os_flavor]
             login_generated_data = generate_cloud_init_data(
                 data={
                     "userData": {
-                        "user": self.login_params["username"],
-                        "password": self.login_params["password"],
+                        "user": login_params["username"],
+                        "password": login_params["password"],
                         "chpasswd": {"expire": False},
                     }
                 }
@@ -922,9 +912,9 @@ class VirtualMachineForTests(VirtualMachine):
             # (Except when evictionStrategy is explicitly set)
             if not self.eviction_strategy and DataVolume.AccessMode.RWX not in access_mode:
                 LOGGER.info(
-                    f"{EVICTIONSTRATEGY} explicitly set to 'None' in VM because data volume access mode is not RWX"
+                    f"{EVICTION_STRATEGY} explicitly set to 'None' in VM because data volume access mode is not RWX"
                 )
-                template_spec[EVICTIONSTRATEGY] = "None"
+                template_spec[EVICTION_STRATEGY] = "None"
             if self.pvc:
                 pvc_disk_name = f"{self.pvc.name}-pvc-disk"
                 template_spec.setdefault("domain", {}).setdefault("devices", {}).setdefault("disks", []).append({
@@ -1016,7 +1006,7 @@ class VirtualMachineForTests(VirtualMachine):
                 if sc_name:
                     return sc_name
             else:
-                return get_default_storage_class().name
+                return utilities.storage.default_storage_class(client=self.client).name
 
         api_name = "pvc" if self.data_volume_template and self.data_volume_template["spec"].get("pvc") else "storage"
         return (
@@ -1033,16 +1023,16 @@ class VirtualMachineForTests(VirtualMachine):
         return f"{VIRTCTL} port-forward --stdio=true {self.name}.{self.namespace} {SSH_PORT_22}"
 
     @property
-    def login_params(self):
-        return py_config["os_login_param"][self.os_flavor]
-
-    @property
     def ssh_exec(self):
         # In order to use this property VM should be created with ssh=True
-        self.username = self.username or self.login_params["username"]
-        self.password = self.password or self.login_params["password"]
+        login_params = OS_LOGIN_PARAMS[self.os_flavor]
+        self.username = self.username or login_params["username"]
+        self.password = self.password or login_params["password"]
 
-        LOGGER.info(f"SSH command: ssh -o 'ProxyCommand={self.virtctl_port_forward_cmd}' {self.username}@{self.name}")
+        LOGGER.info(
+            f"Username: {self.username}, password: {self.password}, SSH key: {os.environ[CNV_VM_SSH_KEY_PATH]}\n"
+            f"SSH command: ssh -o 'ProxyCommand={self.virtctl_port_forward_cmd}' {self.username}@{self.name}"
+        )
         host = Host(hostname=self.name)
         # For SSH using a key, the public key needs to reside on the server.
         # As the tests use a given set of credentials, this cannot be done in Windows/Cirros.
@@ -1066,10 +1056,6 @@ class VirtualMachineForTests(VirtualMachine):
         except TimeoutExpiredError:
             LOGGER.error(f"Status of {self.kind} {self.name} is {status}")
             raise
-
-    @property
-    def privileged_vmi(self):
-        return VirtualMachineInstance(client=get_client(), name=self.name, namespace=self.namespace)
 
 
 class VirtualMachineForTestsFromTemplate(VirtualMachineForTests):
@@ -1128,7 +1114,6 @@ class VirtualMachineForTestsFromTemplate(VirtualMachineForTests):
         data_volume_template_from_vm_spec=False,
         sno_cluster=False,
         tpm_params=None,
-        additional_labels=None,
     ):
         """
         VM creation using common templates.
@@ -1194,7 +1179,6 @@ class VirtualMachineForTestsFromTemplate(VirtualMachineForTests):
             dry_run=dry_run,
             tpm_params=tpm_params,
             eviction_strategy=eviction_strategy,
-            additional_labels=additional_labels,
         )
         self.template_labels = labels
         self.data_source = data_source
@@ -1275,9 +1259,11 @@ class VirtualMachineForTestsFromTemplate(VirtualMachineForTests):
         # To apply this logic, self.access_modes should be available.
         if not self.sno_cluster and (not self.eviction_strategy and not (self.diskless_vm or self.non_existing_pvc)):
             if not self.access_modes:
-                self.access_modes = get_default_storage_class().storage_profile.first_claim_property_set_access_modes()
+                self.access_modes = default_storage_virt_class(
+                    client=self.client
+                ).storage_profile.first_claim_property_set_access_modes()
             if DataVolume.AccessMode.RWX not in self.access_modes:
-                spec[EVICTIONSTRATEGY] = "None"
+                spec[EVICTION_STRATEGY] = "None"
 
     def _update_vm_storage_config(self, spec, name):
         # volume name should be updated
@@ -1312,7 +1298,7 @@ class VirtualMachineForTestsFromTemplate(VirtualMachineForTests):
 
         # Set password for non-Windows VMs; for Windows VM, the password is already set in the image
         if OS_FLAVOR_WINDOWS not in self.os_flavor:
-            template_kwargs["CLOUD_USER_PASSWORD"] = self.login_params["password"]
+            template_kwargs["CLOUD_USER_PASSWORD"] = OS_LOGIN_PARAMS[self.os_flavor]["password"]
 
         if self.template_params:
             template_kwargs.update(self.template_params)
@@ -1328,18 +1314,19 @@ class VirtualMachineForTestsFromTemplate(VirtualMachineForTests):
         raise ValueError(f"Template not found for {self.name}")
 
 
-def vm_console_run_commands(vm, commands, timeout=TIMEOUT_1MIN, verify_commands_output=True):
+def vm_console_run_commands(console_impl, vm, commands, timeout=TIMEOUT_1MIN, verify_commands_output=True):
     """
     Run a list of commands inside VM and (if verify_commands_output) check all commands return 0.
     If return code other than 0 then it will break execution and raise exception.
 
     Args:
+        console_impl (Console): Console implementation (RHEL, Fedora, etc)
         vm (obj): VirtualMachine
         commands (list): List of commands
         timeout (int): Time to wait for the command output
-        verify_commands_output (bool): Check commands return 0
+        verify_commands_output (book): Check commands return 0
     """
-    with Console(vm=vm) as vmc:
+    with console_impl(vm=vm) as vmc:
         for command in commands:
             LOGGER.info(f"Execute {command} on {vm.name}")
             vmc.sendline(command)
@@ -1354,7 +1341,9 @@ def vm_console_run_commands(vm, commands, timeout=TIMEOUT_1MIN, verify_commands_
 
 
 def fedora_vm_body(name):
-    pull_secret = utilities.infra.generate_openshift_pull_secret_file()
+    pull_secret = None
+    if py_config["distribution"] == "downstream":
+        pull_secret = utilities.infra.generate_openshift_pull_secret_file()
 
     # Make sure we can find the file even if utilities was installed via pip.
     yaml_file = os.path.abspath("utilities/manifests/vm-fedora.yaml")
@@ -1362,7 +1351,7 @@ def fedora_vm_body(name):
     with open(yaml_file, "r") as fd:
         data = fd.read()
 
-    image = Images.Fedora.FEDORA_CONTAINER_IMAGE
+    image = re.findall(r"image: (.*)", data)[0]
 
     image_info = get_oc_image_info(image=image, pull_secret=pull_secret)
     image_digest = image_info["digest"]
@@ -1470,8 +1459,8 @@ def wait_for_ssh_connectivity(vm, timeout=TIMEOUT_2MIN, tcp_timeout=TIMEOUT_1MIN
             return
 
 
-def wait_for_console(vm):
-    with Console(vm=vm, timeout=TIMEOUT_25MIN):
+def wait_for_console(vm, console_impl):
+    with console_impl(vm=vm, timeout=TIMEOUT_25MIN):
         LOGGER.info(f"Successfully connected to {vm.name} console")
 
 
@@ -1594,17 +1583,13 @@ def wait_for_running_vm(
         ssh_timeout (int): how much time to wait for SSH connectivity
     """
     assert_vm_not_error_status(vm=vm)
-    try:
-        vm.vmi.wait_until_running(timeout=wait_until_running_timeout)
+    vm.vmi.wait_until_running(timeout=wait_until_running_timeout)
 
-        if wait_for_interfaces:
-            wait_for_vm_interfaces(vmi=vm.vmi)
+    if wait_for_interfaces:
+        wait_for_vm_interfaces(vmi=vm.vmi)
 
-        if check_ssh_connectivity:
-            wait_for_ssh_connectivity(vm=vm, timeout=ssh_timeout)
-    except TimeoutExpiredError:
-        collect_vnc_screenshot_for_vms(vm_name=vm.name, vm_namespace=vm.namespace)
-        raise
+    if check_ssh_connectivity:
+        wait_for_ssh_connectivity(vm=vm, timeout=ssh_timeout)
 
 
 def running_vm(
@@ -1722,7 +1707,7 @@ def migrate_vm_and_verify(
     with VirtualMachineInstanceMigration(
         name=vm.name,
         namespace=vm.namespace,
-        vmi_name=vm.vmi.name,
+        vmi=vm.vmi,
         teardown=wait_for_migration_success,
     ) as migration:
         if not wait_for_migration_success:
@@ -1877,6 +1862,7 @@ def vm_instance_from_template(
         cpu_cores=params.get("cpu_cores"),
         cpu_threads=params.get("cpu_threads"),
         memory_requests=params.get("memory_requests"),
+        memory_guest=params.get("memory_guest"),
         network_model=params.get("network_model"),
         network_multiqueue=params.get("network_multiqueue"),
         cloud_init_data=cloud_init_data,
@@ -1908,8 +1894,7 @@ def vm_instance_from_template(
 
 
 @contextmanager
-def node_mgmt_console(admin_client, node, node_mgmt):
-    hco_namespace = get_hco_namespace(admin_client=admin_client)
+def node_mgmt_console(node, node_mgmt):
     try:
         LOGGER.info(f"{node_mgmt.capitalize()} the node {node.name}")
         extra_opts = "--delete-emptydir-data --ignore-daemonsets=true --force" if node_mgmt == "drain" else ""
@@ -1919,15 +1904,9 @@ def node_mgmt_console(admin_client, node, node_mgmt):
         )
         yield
     finally:
-        if node_mgmt == "drain":
-            LOGGER.info("Terminate drain process")
-            run(
-                shlex.split('pkill -f "oc adm drain"'),
-            )
         LOGGER.info(f"Uncordon node {node.name}")
         run(f"oc adm uncordon {node.name}", shell=True)
         wait_for_node_schedulable_status(node=node, status=True)
-        wait_for_kv_stabilize(admin_client=admin_client, hco_namespace=hco_namespace)
 
 
 @contextmanager
@@ -2112,7 +2091,7 @@ def get_created_migration_job(vm, timeout=TIMEOUT_1MIN, client=None):
         sleep=TIMEOUT_5SEC,
         func=VirtualMachineInstanceMigration.get,
         namespace=vm.namespace,
-        vmi_name=vm.vmi.name,
+        vmi=vm.vmi,
         dyn_client=client,
     )
     try:
@@ -2271,28 +2250,6 @@ def fetch_pid_from_linux_vm(vm, process_name):
     return int(cmd_res)
 
 
-def start_and_fetch_processid_on_windows_vm(vm, process_name):
-    wait_for_ssh_connectivity(vm=vm)
-    run_ssh_commands(
-        host=vm.ssh_exec,
-        commands=shlex.split(f"wmic process call create {process_name}"),
-        tcp_timeout=TCP_TIMEOUT_30SEC,
-    )
-    return fetch_pid_from_windows_vm(vm=vm, process_name=process_name)
-
-
-def fetch_pid_from_windows_vm(vm, process_name):
-    cmd = shlex.split(rf"wmic process where (Name=\'{process_name}\') get processid /value")
-    cmd_res = run_ssh_commands(host=vm.ssh_exec, commands=cmd, tcp_timeout=TCP_TIMEOUT_30SEC)[0].strip()
-    assert cmd_res, f"Process '{process_name}' not found in output: {cmd_res}"
-    return int(cmd_res.split("=")[-1])
-
-
-def kill_processes_by_name_linux(vm, process_name, check_rc=True):
-    cmd = shlex.split(f"pkill {process_name}")
-    run_ssh_commands(host=vm.ssh_exec, commands=cmd, check_rc=check_rc)
-
-
 class VirtualMachineForCloning(VirtualMachineForTests):
     def __init__(
         self,
@@ -2340,20 +2297,12 @@ def target_vm_from_cloning_job(cloning_job):
     target_vm.clean_up()
 
 
-def wait_for_vmi_relocation_and_running(initial_node, vm, timeout=TIMEOUT_5MIN):
-    try:
-        for sample in TimeoutSampler(
-            wait_timeout=timeout,
-            sleep=TIMEOUT_5SEC,
-            func=lambda: vm.vmi.node.name != initial_node.name
-            and vm.vmi.status == VirtualMachineInstance.Status.RUNNING,
-        ):
-            if sample:
-                LOGGER.info(
-                    f"The VM was created on {initial_node.name}, "
-                    f"and has successfully been relocated to {vm.vmi.node.name}"
-                )
-                return True
-    except TimeoutExpiredError:
-        LOGGER.error(f"The VMI on {initial_node.name} has not been relocated to a different node.")
-        raise
+def default_storage_virt_class(client):
+    default_sc_list = [
+        sc
+        for sc in StorageClass.get(dyn_client=client)
+        if sc.instance.metadata.get("annotations", {}).get(StorageClass.Annotations.IS_DEFAULT_VIRT_CLASS) == "true"
+    ]
+    if default_sc_list:
+        return default_sc_list[0]
+    raise ValueError("No default storage class defined")

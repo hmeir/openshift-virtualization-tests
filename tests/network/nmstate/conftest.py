@@ -6,7 +6,11 @@ import pytest
 
 from tests.network.utils import wait_for_address_on_iface
 from utilities.constants import LINUX_BRIDGE, NMSTATE_HANDLER
-from utilities.infra import get_daemonset_by_name, get_node_pod, get_node_selector_dict, name_prefix
+from utilities.infra import (
+    get_daemonset_by_name,
+    get_node_pod,
+    name_prefix,
+)
 from utilities.network import network_device
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
@@ -34,7 +38,7 @@ def nmstate_vma(schedulable_nodes, worker_node1, namespace, unprivileged_client)
     with VirtualMachineForTests(
         namespace=namespace.name,
         name=name,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         client=unprivileged_client,
         body=fedora_vm_body(name=name),
     ) as vm:
@@ -48,7 +52,7 @@ def nmstate_vmb(schedulable_nodes, worker_node2, namespace, unprivileged_client)
     with VirtualMachineForTests(
         namespace=namespace.name,
         name=name,
-        node_selector=get_node_selector_dict(node_selector=worker_node2.hostname),
+        node_selector=worker_node2.hostname,
         client=unprivileged_client,
         body=fedora_vm_body(name=name),
     ) as vm:
@@ -79,7 +83,7 @@ def bridge_on_management_ifaces_node1(
         interface_type=LINUX_BRIDGE,
         nncp_name=f"brext-default-net-{name_prefix(worker_node1.name)}",
         interface_name="brext1",
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         ports=[management_iface],
         ipv4_enable=True,
         ipv4_dhcp=True,
@@ -105,7 +109,7 @@ def bridge_on_management_ifaces_node2(
         interface_type=LINUX_BRIDGE,
         nncp_name=f"brext-default-net-{name_prefix(worker_node2.name)}",
         interface_name="brext2",
-        node_selector=get_node_selector_dict(node_selector=worker_node2.hostname),
+        node_selector=worker_node2.hostname,
         ports=[management_iface],
         ipv4_enable=True,
         ipv4_dhcp=True,

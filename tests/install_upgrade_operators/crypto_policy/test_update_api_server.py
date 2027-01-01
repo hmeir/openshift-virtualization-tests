@@ -16,14 +16,13 @@ from tests.install_upgrade_operators.crypto_policy.utils import (
 )
 from utilities.constants import TLS_CUSTOM_POLICY, TLS_OLD_POLICY
 
-pytestmark = pytest.mark.tier3
+pytestmark = pytest.mark.post_upgrade
 
 LOGGER = logging.getLogger(__name__)
 
 
 @pytest.mark.polarion("CNV-9330")
 def test_update_api_server(
-    skip_on_rosa_cluster,
     hco_namespace,
     workers,
     workers_utility_pods,

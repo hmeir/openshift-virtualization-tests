@@ -16,7 +16,6 @@ from utilities.constants import DEPENDENCY_SCOPE_SESSION
 LOGGER = logging.getLogger(__name__)
 
 
-@pytest.mark.upgrade_custom
 @pytest.mark.sno
 @pytest.mark.upgrade
 class TestUpgradeIUO:

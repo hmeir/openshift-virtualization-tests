@@ -4,9 +4,7 @@ import pytest
 
 from tests.install_upgrade_operators.constants import CUSTOM_DATASOURCE_NAME
 from tests.install_upgrade_operators.hco_enablement_golden_image_updates.utils import (
-    COMMON_TEMPLATE,
     CUSTOM_CRON_TEMPLATE,
-    CUSTOM_TEMPLATE,
     get_template_dict_by_name,
     get_templates_by_type_from_hco_status,
 )
@@ -68,7 +66,7 @@ class TestCustomTemplates:
             template["metadata"]["name"]
             for template in get_templates_by_type_from_hco_status(
                 hco_status_templates=hyperconverged_status_templates_scope_function,
-                template_type=CUSTOM_TEMPLATE,
+                template_type="customTemplate",
             )
         ]
         assert custom_template_name in custom_templates_name, (
@@ -106,7 +104,7 @@ class TestCustomTemplates:
         )
         common_templates = get_templates_by_type_from_hco_status(
             hco_status_templates=hyperconverged_status_templates_scope_function,
-            template_type=COMMON_TEMPLATE,
+            template_type="commonTemplate",
         )
         assert (
             not common_templates

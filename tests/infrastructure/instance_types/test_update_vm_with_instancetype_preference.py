@@ -1,10 +1,10 @@
 import pytest
 from kubernetes.dynamic.exceptions import UnprocessibleEntityError
 from ocp_resources.resource import ResourceEditor
-from ocp_resources.virtual_machine_cluster_instancetype import (
+from ocp_resources.virtual_machine_cluster_instance_types import (
     VirtualMachineClusterInstancetype,
 )
-from ocp_resources.virtual_machine_cluster_preference import (
+from ocp_resources.virtual_machine_cluster_preferences import (
     VirtualMachineClusterPreference,
 )
 

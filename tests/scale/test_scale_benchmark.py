@@ -27,7 +27,6 @@ from tests.os_params import (
     WINDOWS_LATEST_LABELS,
 )
 from utilities.constants import (
-    NODE_STR,
     OS_FLAVOR_FEDORA,
     OS_FLAVOR_RHEL,
     OS_FLAVOR_WINDOWS,
@@ -42,7 +41,7 @@ from utilities.infra import (
     get_artifactory_secret,
 )
 from utilities.must_gather import run_must_gather
-from utilities.storage import generate_data_source_dict, get_test_artifact_server_url
+from utilities.storage import generate_data_source_dict, get_images_server_url
 from utilities.virt import (
     VirtualMachineForTestsFromTemplate,
     verify_vm_migrated,
@@ -52,6 +51,7 @@ from utilities.virt import (
 LOGGER = logging.getLogger(__name__)
 OCS = "ocs"
 NFS = "nfs"
+NODE_STR = "node"
 VMI_SOURCE_POD_STR = "vmi_source_pod"
 MIGRATION_INSTANCE_STR = "migration_instance"
 
@@ -126,9 +126,7 @@ def failure_finalizer(vms_list, must_gather_image_url):
 
 
 def start_live_migration(vm):
-    with VirtualMachineInstanceMigration(
-        name=vm.name, namespace=vm.namespace, vmi_name=vm.vmi.name, teardown=False
-    ) as migration:
+    with VirtualMachineInstanceMigration(name=vm.name, namespace=vm.namespace, vmi=vm.vmi, teardown=False) as migration:
         return migration
 
 
@@ -265,7 +263,7 @@ def golden_images_scale_dvs(request, keep_resources, admin_client, golden_images
                 namespace=golden_images_namespace.name,
                 storage_class=SCALE_STORAGE_TYPES[storage_type],
                 api_name="storage",
-                url=f"{get_test_artifact_server_url()}{dv_info['url']}",
+                url=f"{get_images_server_url()}{dv_info['url']}",
                 size=dv_info["size"],
                 client=admin_client,
                 source="http",

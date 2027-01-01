@@ -8,7 +8,7 @@ import pytest
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 
-from tests.storage.constants import HPP_STORAGE_CLASSES, HTTP
+from tests.storage.constants import FEDORA_IMAGE, HPP_STORAGE_CLASSES, HTTP
 from tests.storage.utils import (
     clean_up_multiprocess,
     create_cirros_dv,
@@ -178,7 +178,7 @@ def vm_list_created_by_multiprocess(dv_list_created_by_multiprocess, storage_cla
             namespace=dv.namespace,
             os_flavor=OS_FLAVOR_FEDORA,
             data_volume=dv,
-            image=Images.Fedora.FEDORA_CONTAINER_IMAGE,
+            image=FEDORA_IMAGE,
             memory_requests=Images.Fedora.DEFAULT_MEMORY_SIZE,
         )
         vm.deploy()

@@ -13,16 +13,16 @@ import ssl
 import pytest
 from kubernetes.dynamic.exceptions import ResourceNotFoundError
 from ocp_resources.cdi import CDI
-from ocp_resources.config_map import ConfigMap
-from ocp_resources.csi_driver import CSIDriver
+from ocp_resources.configmap import ConfigMap
+from ocp_resources.csidriver import CSIDriver
 from ocp_resources.data_source import DataSource
 from ocp_resources.deployment import Deployment
 from ocp_resources.route import Route
 from ocp_resources.secret import Secret
-from ocp_resources.virtual_machine_cluster_instancetype import (
+from ocp_resources.virtual_machine_cluster_instance_types import (
     VirtualMachineClusterInstancetype,
 )
-from ocp_resources.virtual_machine_cluster_preference import (
+from ocp_resources.virtual_machine_cluster_preferences import (
     VirtualMachineClusterPreference,
 )
 from ocp_resources.virtual_machine_snapshot import VirtualMachineSnapshot
@@ -45,11 +45,9 @@ from tests.storage.utils import (
 from utilities.constants import (
     CDI_OPERATOR,
     CDI_UPLOADPROXY,
-    CNV_TEST_SERVICE_ACCOUNT,
     CNV_TESTS_CONTAINER,
     OS_FLAVOR_RHEL,
     RHEL10_PREFERENCE,
-    SECURITY_CONTEXT,
     U1_SMALL,
     Images,
 )
@@ -62,8 +60,10 @@ from utilities.infra import (
     ExecCommandOnPod,
 )
 from utilities.storage import (
+    HttpDeployment,
+    data_volume,
     data_volume_template_with_source_ref_dict,
-    get_downloaded_artifact,
+    downloaded_image,
     sc_volume_binding_mode_is_wffc,
     write_file_via_ssh,
 )
@@ -72,39 +72,6 @@ from utilities.virt import VirtualMachineForTests, running_vm
 LOGGER = logging.getLogger(__name__)
 LOCAL_PATH = f"/tmp/{Images.Cdi.QCOW2_IMG}"
 ROUTER_CERT_NAME = "router.crt"
-INTERNAL_HTTP_SELECTOR = {"matchLabels": {"name": "internal-http"}}
-INTERNAL_HTTP_TEMPLATE = {
-    "metadata": {
-        "labels": {
-            "name": "internal-http",
-            "cdi.kubevirt.io/testing": "",
-        }
-    },
-    "spec": {
-        "terminationGracePeriodSeconds": 0,
-        "containers": [
-            {
-                "name": "http",
-                "image": "quay.io/openshift-cnv/qe-cnv-tests-internal-http:v1.2.0",
-                "imagePullPolicy": "Always",
-                "command": ["/usr/sbin/nginx"],
-                "readinessProbe": {
-                    "httpGet": {"path": "/", "port": 80},
-                    "initialDelaySeconds": 20,
-                    "periodSeconds": 20,
-                },
-                SECURITY_CONTEXT: {"privileged": True},
-                "livenessProbe": {
-                    "httpGet": {"path": "/", "port": 80},
-                    "initialDelaySeconds": 20,
-                    "periodSeconds": 20,
-                },
-            }
-        ],
-        "serviceAccount": CNV_TEST_SERVICE_ACCOUNT,
-        "serviceAccountName": CNV_TEST_SERVICE_ACCOUNT,
-    },
-}
 
 
 @pytest.fixture()
@@ -151,13 +118,7 @@ def internal_http_deployment(cnv_tests_utilities_namespace):
     Deploy internal HTTP server Deployment into the cnv_tests_utilities_namespace namespace.
     This Deployment deploys a pod that runs an HTTP server
     """
-    with Deployment(
-        name="internal-http",
-        namespace=cnv_tests_utilities_namespace.name,
-        selector=INTERNAL_HTTP_SELECTOR,
-        template=INTERNAL_HTTP_TEMPLATE,
-        replicas=1,
-    ) as dep:
+    with HttpDeployment(name="internal-http", namespace=cnv_tests_utilities_namespace.name) as dep:
         dep.wait_for_replicas()
         yield dep
 
@@ -193,6 +154,12 @@ def skip_test_if_no_hpp_sc(cluster_storage_classes):
     existing_hpp_sc = [sc.name for sc in cluster_storage_classes if sc.name in HPP_STORAGE_CLASSES]
     if not existing_hpp_sc:
         pytest.skip(f"This test runs only on one of the hpp storage classes: {HPP_STORAGE_CLASSES}")
+
+
+@pytest.fixture(scope="module")
+def skip_when_hpp_no_waitforfirstconsumer(storage_class_matrix_hpp_matrix__module__):
+    if not sc_volume_binding_mode_is_wffc(sc=[*storage_class_matrix_hpp_matrix__module__][0]):
+        pytest.skip("Test only run when volumeBindingMode is WaitForFirstConsumer")
 
 
 @pytest.fixture()
@@ -269,7 +236,7 @@ def https_config_map(request, namespace, https_server_certificate):
 
 @pytest.fixture()
 def download_image():
-    get_downloaded_artifact(remote_name=f"{Images.Cdi.DIR}/{Images.Cdi.QCOW2_IMG}", local_name=LOCAL_PATH)
+    downloaded_image(remote_name=f"{Images.Cdi.DIR}/{Images.Cdi.QCOW2_IMG}", local_name=LOCAL_PATH)
 
 
 def _skip_block_volumemode(storage_class_matrix):
@@ -377,6 +344,31 @@ def rhel_vm_name(request):
     return request.param["vm_name"]
 
 
+@pytest.fixture(scope="module")
+def data_volume_multi_hpp_storage(
+    request,
+    namespace,
+    schedulable_nodes,
+    storage_class_matrix_hpp_matrix__module__,
+):
+    yield from data_volume(
+        request=request,
+        namespace=namespace,
+        storage_class=[*storage_class_matrix_hpp_matrix__module__][0],
+        schedulable_nodes=schedulable_nodes,
+    )
+
+
+@pytest.fixture(scope="session")
+def available_hpp_storage_class(skip_test_if_no_hpp_sc, cluster_storage_classes):
+    """
+    Get an HPP storage class if there is any in the cluster
+    """
+    for storage_class in cluster_storage_classes:
+        if storage_class.name in HPP_STORAGE_CLASSES:
+            return storage_class
+
+
 @pytest.fixture()
 def rhel_vm_for_snapshot(
     admin_client,
@@ -451,7 +443,7 @@ def downloaded_cirros_image_full_path(tmpdir_factory):
 
 @pytest.fixture(scope="module")
 def downloaded_cirros_image_scope_class(downloaded_cirros_image_full_path):
-    get_downloaded_artifact(
+    downloaded_image(
         remote_name=CIRROS_QCOW2_IMG,
         local_name=downloaded_cirros_image_full_path,
     )

@@ -4,7 +4,7 @@ import random
 import pytest
 from kubernetes.dynamic.exceptions import ResourceNotFoundError
 from ocp_resources.multi_network_policy import MultiNetworkPolicy
-from ocp_resources.network_config_openshift_io import Network
+from ocp_resources.network import Network
 from ocp_resources.resource import ResourceEditor
 
 from tests.network.constants import IPV4_ADDRESS_SUBNET_PREFIX

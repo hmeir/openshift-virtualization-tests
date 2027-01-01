@@ -1,36 +1,25 @@
 import pytest
+from kubernetes.dynamic.exceptions import UnprocessibleEntityError
 
 pytestmark = pytest.mark.gating
 
 
-MEMORY_REQUESTS_FOR_TEST = {"memory_requests": "2Gi"}
-
-
-@pytest.fixture()
-def created_instance_type_for_test_scope_function(instance_type_for_test_scope_function):
-    with instance_type_for_test_scope_function as instance_type:
-        yield instance_type
-
-
-@pytest.fixture()
-def created_cluster_instance_type_for_test_scope_function(cluster_instance_type_for_test_scope_function):
-    with cluster_instance_type_for_test_scope_function as cluster_instance_type:
-        yield cluster_instance_type
-
-
-@pytest.mark.parametrize(
-    "common_instance_type_param_dict",
-    [
-        pytest.param(
-            {
-                **{"name": "basic"},
-                **MEMORY_REQUESTS_FOR_TEST,
-            },
-        ),
-        pytest.param(
-            {
-                **{
-                    "name": "all-options-instance-type",
+class TestClusterInstanceTypes:
+    @pytest.mark.parametrize(
+        "common_instance_type_param_dict",
+        [
+            pytest.param(
+                {
+                    "name": "basic-cluster-instance-type",
+                    "preferred_cpu_topology_value": 1,
+                    "memory_requests": "2Gi",
+                },
+            ),
+            pytest.param(
+                {
+                    "name": "all-options-cluster-instance-type",
+                    "preferred_cpu_topology_value": 1,
+                    "memory_requests": "2Gi",
                     "cpu_isolate_emulator_thread": False,
                     "cpu_model": "demi-cpu-model",
                     "cpu_numa": {"guestMappingPassthrough": {}},
@@ -57,20 +46,38 @@ def created_cluster_instance_type_for_test_scope_function(cluster_instance_type_
                     "io_thread_policy": "demi-io-thread-policy",
                     "launch_security": {"sev": {}},
                     "memory_huge_pages": {"pageSize": "1Gi"},
-                    "cpu_max_sockets": 4,
-                    "memory_max_guest": "4Gi",
                 },
-                **MEMORY_REQUESTS_FOR_TEST,
-            },
-        ),
-    ],
-    indirect=True,
-)
-class TestInstanceTypesCreation:
-    @pytest.mark.polarion("CNV-9082")
-    def test_create_instance_type(self, created_instance_type_for_test_scope_function):
-        assert created_instance_type_for_test_scope_function.exists
-
+            ),
+        ],
+        indirect=True,
+    )
     @pytest.mark.polarion("CNV-9103")
-    def test_create_cluster_instance_type(self, created_cluster_instance_type_for_test_scope_function):
-        assert created_cluster_instance_type_for_test_scope_function.exists
+    def test_create_cluster_instance_type(self, cluster_instance_type_for_test_scope_class):
+        with cluster_instance_type_for_test_scope_class as cluster_instance_type:
+            assert cluster_instance_type.exists
+
+    @pytest.mark.parametrize(
+        "common_instance_type_param_dict",
+        [
+            pytest.param(
+                {
+                    "name": "only-cpu-cluster-instance-type",
+                    "preferred_cpu_topology_value": 1,
+                },
+            ),
+            pytest.param(
+                {
+                    "name": "only-memory-instance-type",
+                    "memory_requests": "2Gi",
+                },
+            ),
+        ],
+        indirect=True,
+    )
+    @pytest.mark.polarion("CNV-9104")
+    def test_create_cluster_instance_type_negative(self, cluster_instance_type_for_test_scope_class):
+        with pytest.raises(UnprocessibleEntityError, match=r".*FieldValueRequired.*"):
+            cluster_instance_type_for_test_scope_class.deploy()
+            assert (
+                not cluster_instance_type_for_test_scope_class.exists
+            ), f"flavor: {cluster_instance_type_for_test_scope_class.name} was created"

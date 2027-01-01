@@ -4,7 +4,6 @@ VM to VM connectivity
 
 import pytest
 
-from utilities.infra import get_node_selector_dict
 from utilities.network import (
     assert_ping_successful,
     compose_cloud_init_data_dict,
@@ -15,6 +14,7 @@ from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 @pytest.fixture()
 def pod_net_vma(
+    skip_ipv6_if_not_dual_stack_cluster,
     namespace,
     unprivileged_client,
     nic_models_matrix__module__,
@@ -26,7 +26,7 @@ def pod_net_vma(
     with VirtualMachineForTests(
         namespace=namespace.name,
         name=name,
-        node_selector=get_node_selector_dict(node_selector=node_selector),
+        node_selector=node_selector,
         client=unprivileged_client,
         network_model=nic_models_matrix__module__,
         body=fedora_vm_body(name=name),
@@ -38,6 +38,7 @@ def pod_net_vma(
 
 @pytest.fixture()
 def pod_net_vmb(
+    skip_ipv6_if_not_dual_stack_cluster,
     namespace,
     unprivileged_client,
     nic_models_matrix__module__,
@@ -49,7 +50,7 @@ def pod_net_vmb(
     with VirtualMachineForTests(
         namespace=namespace.name,
         name=name,
-        node_selector=get_node_selector_dict(node_selector=node_selector),
+        node_selector=node_selector,
         client=unprivileged_client,
         network_model=nic_models_matrix__module__,
         body=fedora_vm_body(name=name),
@@ -77,8 +78,6 @@ def cloud_init_ipv6_network_data(dual_stack_network_data):
 @pytest.mark.gating
 @pytest.mark.polarion("CNV-2332")
 def test_connectivity_over_pod_network(
-    skip_if_not_ipv4_supported_cluster_from_mtx,
-    skip_if_not_ipv6_supported_cluster_from_mtx,
     ip_stack_version_matrix__module__,
     pod_net_vma,
     pod_net_vmb,

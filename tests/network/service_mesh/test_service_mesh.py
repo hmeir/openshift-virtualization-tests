@@ -39,7 +39,6 @@ class TestSMTrafficManagement:
 
 
 class TestSMPeerAuthentication:
-    @pytest.mark.ipv4
     @pytest.mark.polarion("CNV-5784")
     def test_authentication_policy_from_mesh(
         self,
@@ -53,7 +52,6 @@ class TestSMPeerAuthentication:
         )
 
     @pytest.mark.polarion("CNV-7305")
-    @pytest.mark.ipv4
     def test_authentication_policy_outside_mesh(
         self,
         outside_mesh_vm_fedora_with_service_mesh_annotation,

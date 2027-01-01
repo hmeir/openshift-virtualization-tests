@@ -1,13 +1,13 @@
 import pytest
 from ocp_resources.api_service import APIService
-from ocp_resources.config_map import ConfigMap
+from ocp_resources.configmap import ConfigMap
 from ocp_resources.custom_resource_definition import CustomResourceDefinition
 from ocp_resources.daemonset import DaemonSet
 from ocp_resources.deployment import Deployment
 from ocp_resources.mutating_webhook_config import MutatingWebhookConfiguration
 from ocp_resources.package_manifest import PackageManifest
 from ocp_resources.pod import Pod
-from ocp_resources.replica_set import ReplicaSet
+from ocp_resources.replicaset import ReplicaSet
 from ocp_resources.role_binding import RoleBinding
 from ocp_resources.secret import Secret
 from ocp_resources.security_context_constraints import SecurityContextConstraints
@@ -18,7 +18,6 @@ from ocp_resources.validating_webhook_config import ValidatingWebhookConfigurati
 import utilities.network
 from tests.network.constants import EXPECTED_CNAO_COMP_NAMES
 from utilities.constants import CLUSTER_NETWORK_ADDONS_OPERATOR, LINUX_BRIDGE
-from utilities.infra import get_node_selector_dict
 from utilities.virt import VirtualMachineForTests, fedora_vm_body
 
 pytestmark = pytest.mark.sno
@@ -152,7 +151,7 @@ def net_add_op_bridge_device(worker_node1):
         interface_type=LINUX_BRIDGE,
         nncp_name="test-network-operator",
         interface_name="net-add-br",
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
     ) as br_dev:
         yield br_dev
 

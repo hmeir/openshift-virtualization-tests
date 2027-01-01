@@ -1,5 +1,5 @@
 import pytest
-from ocp_resources.image_image_openshift_io import Image
+from ocp_resources.image import Image
 from ocp_resources.image_stream import ImageStream
 from ocp_resources.imagestreamtag import ImageStreamTag
 

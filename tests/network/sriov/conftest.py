@@ -18,7 +18,6 @@ from utilities.constants import (
     TIMEOUT_10MIN,
     TIMEOUT_20SEC,
 )
-from utilities.infra import get_node_selector_dict
 from utilities.network import (
     SriovIfaceNotFound,
     cloud_init_network_data,
@@ -80,7 +79,7 @@ def sriov_vm(
     }
 
     if worker:
-        vm_kwargs["node_selector"] = get_node_selector_dict(node_selector=worker.name)
+        vm_kwargs["node_selector"] = worker.name
     with VirtualMachineForTests(**vm_kwargs) as vm:
         running_vm(vm=vm, wait_for_cloud_init=True)
         yield vm
@@ -317,7 +316,7 @@ def sriov_dpdk_vm1(
         name="sriov-dpdk-vm1",
         namespace=dpdk_template.namespace,
         client=unprivileged_client,
-        node_selector=get_node_selector_dict(node_selector=sriov_worker_with_allocatable_1gi_huge_pages.hostname),
+        node_selector=sriov_worker_with_allocatable_1gi_huge_pages.hostname,
         template_object=dpdk_template,
         labels=Template.generate_template_labels(
             os="rhel8.4",
