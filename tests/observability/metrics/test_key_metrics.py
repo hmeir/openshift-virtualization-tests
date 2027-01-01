@@ -3,11 +3,6 @@ import logging
 import pytest
 
 from tests.observability.metrics import utils
-from tests.observability.metrics.constants import (
-    KUBEVIRT_VMI_MEMORY_SWAP_IN_TRAFFIC_BYTES,
-    KUBEVIRT_VMI_MEMORY_SWAP_OUT_TRAFFIC_BYTES,
-    KUBEVIRT_VMI_VCPU_WAIT_SECONDS_TOTAL,
-)
 
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 STRESS_NG = "stress-ng --cpu 8 --io 2 --vm 2 --vm-bytes 128M --timeout 60s &>1 &"
@@ -76,23 +71,23 @@ class TestKeyMetrics:
                         "cleanup": NODE_STRESS_CLEANUP,
                     }
                 },
-                KUBEVIRT_VMI_VCPU_WAIT_SECONDS_TOTAL,
+                "kubevirt_vmi_vcpu_wait_seconds",
                 marks=pytest.mark.polarion("CNV-6301"),
-                id="kubevirt_vmi_vcpu_wait_seconds_total_active",
+                id="kubevirt_vmi_vcpu_wait_seconds_active",
             ),
             pytest.param(
                 {"vm_commands": [STRESS_NG]},
                 {"node_command": None},
-                KUBEVIRT_VMI_MEMORY_SWAP_IN_TRAFFIC_BYTES,
+                "kubevirt_vmi_memory_swap_in_traffic_bytes_total",
                 marks=pytest.mark.polarion("CNV-6302"),
-                id="kubevirt_vmi_memory_swap_in_traffic_bytes_active",
+                id="kubevirt_vmi_memory_swap_in_traffic_bytes_total_active",
             ),
             pytest.param(
                 {"vm_command": [STRESS_NG]},
                 {"node_command": None},
-                KUBEVIRT_VMI_MEMORY_SWAP_OUT_TRAFFIC_BYTES,
+                "kubevirt_vmi_memory_swap_out_traffic_bytes_total",
                 marks=pytest.mark.polarion("CNV-6303"),
-                id="kubevirt_vmi_memory_swap_out_traffic_bytes_active",
+                id="kubevirt_vmi_memory_swap_out_traffic_bytes_total_active",
             ),
         ],
         indirect=["vm_metrics_setup", "node_setup"],
@@ -159,8 +154,8 @@ class TestKeyMetrics:
                 },
                 {"node_command": None, "num_vms": utils.TOPK_VMS},
                 [
-                    KUBEVIRT_VMI_MEMORY_SWAP_IN_TRAFFIC_BYTES,
-                    KUBEVIRT_VMI_MEMORY_SWAP_OUT_TRAFFIC_BYTES,
+                    "kubevirt_vmi_memory_swap_in_traffic_bytes_total",
+                    "kubevirt_vmi_memory_swap_out_traffic_bytes_total",
                 ],
                 "5m",
                 marks=pytest.mark.polarion("CNV-6196"),
@@ -175,7 +170,7 @@ class TestKeyMetrics:
                     },
                     "num_vms": utils.TOPK_VMS,
                 },
-                [KUBEVIRT_VMI_VCPU_WAIT_SECONDS_TOTAL],
+                ["kubevirt_vmi_vcpu_wait_seconds"],
                 "5m",
                 marks=pytest.mark.polarion("CNV-6197"),
                 id="test_top3_vcpu_wait_seconds",

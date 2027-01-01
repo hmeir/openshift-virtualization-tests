@@ -7,9 +7,9 @@ from multiprocessing import Process
 from ocp_resources.data_source import DataSource
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.template import Template
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from tests.compute.ssp.supported_os.common_templates.utils import reboot_vm
 from tests.compute.utils import verify_wsl2_guest_works

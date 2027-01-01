@@ -1,7 +1,7 @@
 import logging
 
 import pytest
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 
 from tests.install_upgrade_operators.crypto_policy.constants import (
     TLS_CUSTOM_PROFILE,

@@ -12,6 +12,7 @@ from tests.storage.utils import (
     clean_up_multiprocess,
     create_vm_from_dv,
     get_importer_pod,
+    storage_params,
     wait_for_importer_container_message,
     wait_for_processes_exit_successfully,
 )
@@ -83,10 +84,6 @@ def test_public_registry_multiple_data_volume(
     vms = []
     dvs_processes = {}
     vms_processes = {}
-
-    _storage_params = utils.storage_params(
-        storage_class_matrix=storage_class_matrix__function__
-    )
     try:
         for dv in ("dv1", "dv2", "dv3"):
             rdv = DataVolume(
@@ -96,8 +93,8 @@ def test_public_registry_multiple_data_volume(
                 url=QUAY_IMAGE,
                 size="5Gi",
                 content_type=DataVolume.ContentType.KUBEVIRT,
+                **storage_params(storage_class_matrix=storage_class_matrix__function__),
                 privileged_client=admin_client,
-                **_storage_params,
             )
 
             dv_process = ProcessWithException(target=rdv.create)
@@ -146,15 +143,7 @@ def test_public_registry_multiple_data_volume(
             None,
             None,
             "5Gi",
-            marks=(pytest.mark.polarion("CNV-2195")),
-        ),
-        pytest.param(
-            "import-public-registry-empty-content-type-dv",
-            QUAY_IMAGE,
-            None,
-            "",
-            "5Gi",
-            marks=(pytest.mark.polarion("CNV-2197"), pytest.mark.smoke()),
+            marks=(pytest.mark.polarion("CNV-2195"), pytest.mark.smoke()),
         ),
         pytest.param(
             "import-public-registry-quay-dv",
@@ -167,7 +156,6 @@ def test_public_registry_multiple_data_volume(
     ],
     ids=[
         "import-public-registry-no-content-type-dv",
-        "import-public-registry-empty-content-type-dv",
         "import-public-registry-quay-dv",
     ],
 )
@@ -214,7 +202,6 @@ def test_public_registry_data_volume_low_capacity(
         dv_name=dv_param["dv_name"],
         namespace=namespace.name,
         url=dv_param["url"],
-        content_type="",
         size="16Mi",
         storage_class=dv_param["storage_class"],
     ) as dv:

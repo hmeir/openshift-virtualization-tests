@@ -3,8 +3,8 @@ VM with CPU flag
 """
 
 import pytest
+from ocp_resources.utils import TimeoutExpiredError
 from ocp_utilities.infra import cluster_resource
-from timeout_sampler import TimeoutExpiredError
 
 from utilities.constants import TIMEOUT_1MIN
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm

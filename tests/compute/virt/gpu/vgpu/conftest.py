@@ -3,8 +3,7 @@ vGPU VM
 """
 
 import pytest
-from ocp_resources.kubevirt import KubeVirt
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 
 from tests.compute.virt.gpu.utils import wait_for_manager_pods_deployed
 from utilities.constants import (
@@ -18,7 +17,7 @@ from utilities.constants import (
     VGPU_DEVICE_NAME,
     VGPU_GRID_T4_16Q_NAME,
 )
-from utilities.hco import ResourceEditorValidateHCOReconcile
+from utilities.hco import ResourceEditorValidateHCOReconcile, wait_for_hco_conditions
 from utilities.infra import ExecCommandOnPod, label_nodes
 
 
@@ -93,9 +92,11 @@ def hco_cr_with_mdev_permitted_hostdevices(
                 }
             }
         },
-        list_resource_reconcile=[KubeVirt],
-        wait_for_reconcile_post_update=True,
     ):
+        wait_for_hco_conditions(
+            admin_client=admin_client,
+            hco_namespace=hco_namespace,
+        )
         yield
 
 
@@ -136,7 +137,9 @@ def hco_cr_with_node_specific_mdev_permitted_hostdevices(
                 }
             }
         },
-        list_resource_reconcile=[KubeVirt],
-        wait_for_reconcile_post_update=True,
     ):
+        wait_for_hco_conditions(
+            admin_client=admin_client,
+            hco_namespace=hco_namespace,
+        )
         yield

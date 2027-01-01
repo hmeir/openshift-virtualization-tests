@@ -3,10 +3,10 @@ import logging
 import re
 from contextlib import contextmanager
 
-from kubernetes.dynamic.exceptions import InternalServerError, NotFoundError
 from ocp_resources.network_attachment_definition import NetworkAttachmentDefinition
 from ocp_resources.pod import Pod
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
+from openshift.dynamic.exceptions import InternalServerError, NotFoundError
 
 from utilities.constants import TIMEOUT_3MIN, TIMEOUT_10MIN, TIMEOUT_10SEC, VIRT_HANDLER
 from utilities.hco import ResourceEditorValidateHCOReconcile

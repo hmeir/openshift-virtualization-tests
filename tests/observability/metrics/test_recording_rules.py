@@ -1,34 +1,44 @@
 import pytest
 from ocp_resources.resource import Resource
 
-from utilities.constants import VIRT_CONTROLLER, VIRT_HANDLER, VIRT_OPERATOR
+from utilities.constants import VIRT_API, VIRT_CONTROLLER, VIRT_HANDLER, VIRT_OPERATOR
 
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 
 virt_label_dict = {
+    VIRT_API: f"{Resource.ApiGroup.KUBEVIRT_IO}={VIRT_API}",
     VIRT_HANDLER: f"{Resource.ApiGroup.KUBEVIRT_IO}={VIRT_HANDLER}",
     VIRT_OPERATOR: f"{Resource.ApiGroup.KUBEVIRT_IO}={VIRT_OPERATOR}",
-    VIRT_CONTROLLER: f"{Resource.ApiGroup.KUBEVIRT_IO}={VIRT_CONTROLLER}",
+    VIRT_CONTROLLER: f"{Resource.ApiGroup.KUBEVIRT_IO}={VIRT_CONTROLLER} ",
 }
-KUBEVIRT_VIRT_OPERATOR_LEADING_STATUS = "kubevirt_virt_operator_leading_status"
-KUBEVIRT_VIRT_CONTROLLER_LEADING_STATUS = "kubevirt_virt_controller_leading_status"
-KUBEVIRT_VIRT_HANDLER_UP = "kubevirt_virt_handler_up"
 
 
 @pytest.mark.parametrize(
     "virt_pod_info_from_prometheus, virt_pod_names_by_label",
     [
         pytest.param(
-            KUBEVIRT_VIRT_OPERATOR_LEADING_STATUS,
-            virt_label_dict[VIRT_OPERATOR],
-            marks=pytest.mark.polarion("CNV-7112"),
-            id=KUBEVIRT_VIRT_OPERATOR_LEADING_STATUS,
+            "kubevirt_virt_controller_ready",
+            virt_label_dict[VIRT_CONTROLLER],
+            marks=pytest.mark.polarion("CNV-7110"),
+            id="kubevirt_virt_controller_ready",
         ),
         pytest.param(
-            KUBEVIRT_VIRT_CONTROLLER_LEADING_STATUS,
+            "kubevirt_virt_operator_ready",
+            virt_label_dict[VIRT_OPERATOR],
+            marks=pytest.mark.polarion("CNV-7111"),
+            id="kubevirt_virt_operator_ready",
+        ),
+        pytest.param(
+            "kubevirt_virt_operator_leading",
+            virt_label_dict[VIRT_OPERATOR],
+            marks=pytest.mark.polarion("CNV-7112"),
+            id="kubevirt_virt_operator_leading",
+        ),
+        pytest.param(
+            "kubevirt_virt_controller_leading",
             virt_label_dict[VIRT_CONTROLLER],
             marks=pytest.mark.polarion("CNV-7113"),
-            id=KUBEVIRT_VIRT_CONTROLLER_LEADING_STATUS,
+            id="kubevirt_virt_controller_leading",
         ),
     ],
     indirect=True,
@@ -54,10 +64,28 @@ def test_virt_recording_rules(
     "virt_up_metrics_values, virt_pod_names_by_label",
     [
         pytest.param(
-            KUBEVIRT_VIRT_HANDLER_UP,
+            "kubevirt_virt_api_up_total",
+            virt_label_dict[VIRT_API],
+            marks=pytest.mark.polarion("CNV-7106"),
+            id="kubevirt_virt_api_up_total",
+        ),
+        pytest.param(
+            "kubevirt_virt_operator_up_total",
+            virt_label_dict[VIRT_OPERATOR],
+            marks=pytest.mark.polarion("CNV-7107"),
+            id="kubevirt_virt_operator_up_total",
+        ),
+        pytest.param(
+            "kubevirt_virt_handler_up_total",
             virt_label_dict[VIRT_HANDLER],
             marks=pytest.mark.polarion("CNV-7108"),
-            id=KUBEVIRT_VIRT_HANDLER_UP,
+            id="kubevirt_virt_handler_up_total",
+        ),
+        pytest.param(
+            "kubevirt_virt_controller_up_total",
+            virt_label_dict[VIRT_CONTROLLER],
+            marks=pytest.mark.polarion("CNV-7109"),
+            id="kubevirt_virt_controller_up_total",
         ),
     ],
     indirect=True,

@@ -7,7 +7,6 @@ Upload tests
 import logging
 import multiprocessing
 import time
-from random import shuffle
 from time import sleep
 
 import pytest
@@ -16,9 +15,10 @@ from ocp_resources.datavolume import DataVolume
 from ocp_resources.persistent_volume import PersistentVolume
 from ocp_resources.route import Route
 from ocp_resources.upload_token_request import UploadTokenRequest
+from ocp_resources.utils import TimeoutSampler
 from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
-from timeout_sampler import TimeoutSampler
+from string_utils import shuffle
 
 import tests.storage.utils as storage_utils
 import utilities.storage
@@ -216,7 +216,7 @@ def test_successful_upload_token_validity(
     ) as utr:
         token = utr.create().status.token
         wait_for_upload_response_code(
-            token=shuffle(list(token)), data="test", response_code=HTTP_UNAUTHORIZED
+            token=shuffle(token), data="test", response_code=HTTP_UNAUTHORIZED
         )
     with cluster_resource(UploadTokenRequest)(
         name=dv.name,

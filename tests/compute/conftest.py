@@ -1,21 +1,13 @@
 from contextlib import contextmanager
 
 import pytest
-from ocp_resources.kubevirt import KubeVirt
 
-from utilities.constants import StorageClassNames
-from utilities.hco import ResourceEditorValidateHCOReconcile, update_hco_annotations
+from utilities.hco import update_hco_annotations
 from utilities.virt import (
     vm_instance_from_template,
     wait_for_kv_stabilize,
     wait_for_updated_kv_value,
 )
-
-RWX_FS_STORAGE_CLASS_NAMES_LIST = [
-    StorageClassNames.CEPHFS,
-    StorageClassNames.TRIDENT_CSI_FSX,
-    StorageClassNames.PORTWORX_CSI_DB_SHARED,
-]
 
 
 @contextmanager
@@ -114,30 +106,3 @@ def vm_from_template_scope_function(
         data_source=golden_image_data_source_scope_function,
     ) as vm_from_template:
         yield vm_from_template
-
-
-@pytest.fixture(scope="session")
-def rwx_fs_available_storage_classes_names(cluster_storage_classes_names):
-    return [
-        storage_class
-        for storage_class in cluster_storage_classes_names
-        if storage_class in RWX_FS_STORAGE_CLASS_NAMES_LIST
-    ]
-
-
-@pytest.fixture(scope="module")
-def persistent_tpm_storage_hco_config(
-    hyperconverged_resource_scope_module, rwx_fs_available_storage_classes_names
-):
-    with ResourceEditorValidateHCOReconcile(
-        patches={
-            hyperconverged_resource_scope_module: {
-                "spec": {
-                    "vmStateStorageClass": rwx_fs_available_storage_classes_names[0]
-                }
-            }
-        },
-        list_resource_reconcile=[KubeVirt],
-        wait_for_reconcile_post_update=True,
-    ):
-        yield

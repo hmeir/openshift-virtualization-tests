@@ -1,12 +1,11 @@
-from kubernetes.dynamic.exceptions import InternalServerError
 from ocp_resources.cdi import CDI
 from ocp_resources.data_import_cron import DataImportCron
 from ocp_resources.hyperconverged import HyperConverged
 from ocp_resources.kubevirt import KubeVirt
-from ocp_resources.mtq import MTQ
 from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.resource import Resource
 from ocp_resources.ssp import SSP
+from openshift.dynamic.exceptions import InternalServerError
 from urllib3.exceptions import (
     MaxRetryError,
     NewConnectionError,
@@ -14,7 +13,6 @@ from urllib3.exceptions import (
     ResponseError,
 )
 
-PENDING_STR = "pending"
 # Images
 BASE_IMAGES_DIR = "cnv-tests"
 ALPINE_VERSION = "3.20.1"
@@ -40,11 +38,10 @@ class Images:
         RHEL8_0_IMG = "rhel-8.qcow2"
         RHEL8_2_IMG = "rhel-82.qcow2"
         RHEL8_2_EFI_IMG = "rhel-82-efi.qcow2"
+        RHEL8_7_IMG = "rhel-87.qcow2"
         RHEL8_8_IMG = "rhel-88.qcow2"
-        RHEL8_9_IMG = "rhel-89.qcow2"
-        RHEL8_10_IMG = "rhel-810.qcow2"
+        RHEL9_1_IMG = "rhel-91.qcow2"
         RHEL9_2_IMG = "rhel-92.qcow2"
-        RHEL9_3_IMG = "rhel-93.qcow2"
         RHEL8_REGISTRY_GUEST_IMG = "registry.redhat.io/rhel8/rhel-guest-image"
         RHEL9_REGISTRY_GUEST_IMG = "registry.redhat.io/rhel9/rhel-guest-image"
         DIR = f"{BASE_IMAGES_DIR}/rhel-images"
@@ -78,8 +75,8 @@ class Images:
         DEFAULT_CPU_THREADS = 2
 
     class Fedora:
-        FEDORA39_IMG = "Fedora-Cloud-Base-39-1.5.x86_64.qcow2"
-        FEDORA_CONTAINER_IMAGE = "quay.io/openshift-cnv/qe-cnv-tests-fedora:39"
+        FEDORA38_IMG = "Fedora-Cloud-Base-38-1.6.x86_64.qcow2"
+        FEDORA_CONTAINER_IMAGE = "quay.io/openshift-cnv/qe-cnv-tests-fedora:38"
         DISK_DEMO = "fedora-cloud-registry-disk-demo"
         DIR = f"{BASE_IMAGES_DIR}/fedora-images"
         DEFAULT_DV_SIZE = "10Gi"
@@ -136,7 +133,6 @@ TIMEOUT_10SEC = 10
 TIMEOUT_15SEC = 15
 TIMEOUT_20SEC = 20
 TIMEOUT_30SEC = 30
-TIMEOUT_40SEC = 40
 TIMEOUT_90SEC = 90
 TIMEOUT_1MIN = 60
 TIMEOUT_2MIN = 2 * 60
@@ -226,12 +222,6 @@ HYPERCONVERGED_CLUSTER = "hyperconverged-cluster"
 RESOURCE_REQUIREMENTS_KEY_HCO_CR = "resourceRequirements"
 
 # CDI related constants
-CDI_LABEL = Resource.ApiGroup.CDI_KUBEVIRT_IO
-CDI_UPLOAD = "cdi-upload"
-PVC = "pvc"
-CDI_UPLOAD_TMP_PVC = f"cdi-upload-tmp-{PVC}"
-SOURCE_POD = "source-pod"
-
 CDI_SECRETS = [
     "cdi-apiserver-server-cert",
     "cdi-apiserver-signer",
@@ -271,6 +261,7 @@ PODS_TO_COLLECT_INFO = [
 WORKERS_TYPE = "WORKERS_TYPE"
 FILTER_BY_OS_OPTION = f"filter-by-os=linux/{AMD_64}"
 QUARANTINED = "quarantined"
+
 
 # GPU/vGPU Common constants
 # The GPU tests require GPU Device on the Worker Nodes.
@@ -399,7 +390,6 @@ KUBEVIRT_PLUGIN = "kubevirt-plugin"
 CDI_STR = "CDI"
 SSP_STR = "SSP"
 KUBEVIRT_APISERVER_PROXY = "kubevirt-apiserver-proxy"
-AAQ_OPERATOR = "aaq-operator"
 # All hco relate objects with kind
 ALL_HCO_RELATED_OBJECTS = [
     {KUBEVIRT_HYPERCONVERGED_PROMETHEUS_RULE: PROMETHEUSRULE_STR},
@@ -433,7 +423,6 @@ ALL_HCO_RELATED_OBJECTS = [
 ]
 MTQ_OPERATOR = "mtq-operator"
 ALL_CNV_PODS = [
-    AAQ_OPERATOR,
     BRIDGE_MARKER,
     CDI_APISERVER,
     CDI_DEPLOYMENT,
@@ -460,7 +449,6 @@ ALL_CNV_PODS = [
     KUBEVIRT_APISERVER_PROXY,
 ]
 ALL_CNV_DEPLOYMENTS = [
-    AAQ_OPERATOR,
     CDI_APISERVER,
     CDI_DEPLOYMENT,
     CDI_OPERATOR,
@@ -491,7 +479,6 @@ ALL_CNV_DAEMONSETS = [
 ]
 
 CNV_OPERATORS = [
-    AAQ_OPERATOR,
     CDI_OPERATOR,
     CLUSTER_NETWORK_ADDONS_OPERATOR,
     HOSTPATH_PROVISIONER_OPERATOR,
@@ -535,7 +522,6 @@ EXPECTED_STATUS_CONDITIONS = {
     CDI: DEFAULT_RESOURCE_CONDITIONS,
     SSP: DEFAULT_RESOURCE_CONDITIONS,
     NetworkAddonsConfig: DEFAULT_RESOURCE_CONDITIONS,
-    MTQ: DEFAULT_RESOURCE_CONDITIONS,
 }
 MACHINE_CONFIG_PODS_TO_COLLECT = [
     "machine-config-operator",
@@ -567,7 +553,6 @@ VM_CRD = f"virtualmachines.{Resource.ApiGroup.KUBEVIRT_IO}"
 VM_CLONE_CRD = f"virtualmachineclones.clone.{Resource.ApiGroup.KUBEVIRT_IO}"
 VM_EXPORT_CRD = f"virtualmachineexports.export.{Resource.ApiGroup.KUBEVIRT_IO}"
 ALL_CNV_CRDS = [
-    f"aaqs.{Resource.ApiGroup.AAQ_KUBEVIRT_IO}",
     f"cdiconfigs.{Resource.ApiGroup.CDI_KUBEVIRT_IO}",
     f"cdis.{Resource.ApiGroup.CDI_KUBEVIRT_IO}",
     f"dataimportcrons.{Resource.ApiGroup.CDI_KUBEVIRT_IO}",
@@ -657,25 +642,7 @@ CNV_SUPPLEMENTAL_TEMPLATES_URL = "https://raw.githubusercontent.com/RHsyseng/cnv
 LINUX_AMD_64 = "linux/amd64"
 ICSP_FILTER_BY_OS_LINUX_AMD64 = f"filter-by-os={LINUX_AMD_64}"
 
-EVICTIONSTRATEGY = "evictionStrategy"
 CRITICAL_STR = "critical"
-INFO_STR = "info"
-KUBEVIRT_HYPERCONVERGED_OPERATOR_HEALTH_STATUS = (
-    "kubevirt_hyperconverged_operator_health_status"
-)
-WARNING_STR = "warning"
-NONE_STRING = "none"
-OPERATOR_HEALTH_IMPACT_VALUES = {
-    CRITICAL_STR: "2",
-    WARNING_STR: "1",
-    NONE_STRING: "0",
-}
-FIRING_STATE = "firing"
-PENDING_STATE = "pending"
-KUBEVIRT_HCO_HYPERCONVERGED_CR_EXISTS = "kubevirt_hco_hyperconverged_cr_exists"
-CNV_VERSION_EXPLORER_URL = (
-    "http://cnv-version-explorer.apps.cnv2.engineering.redhat.com"
-)
 ES_LIVE_MIGRATE_IF_POSSIBLE = "LiveMigrateIfPossible"
 ES_NONE = "None"
 POD_SECURITY_NAMESPACE_LABELS = {
@@ -683,43 +650,20 @@ POD_SECURITY_NAMESPACE_LABELS = {
     "security.openshift.io/scc.podSecurityLabelSync": "false",
 }
 CNV_TEST_RUN_IN_PROGRESS = "cnv-tests-run-in-progress"
-VERSION_LABEL_KEY = f"{Resource.ApiGroup.APP_KUBERNETES_IO}/version"
-FEATURE_GATES = "featureGates"
-COUNT_FIVE = 5
-COUNT_TWELVE = 12
 DATA_IMPORT_CRON_ENABLE = (
     f"metadata->annotations->{DataImportCron.ApiGroup.DATA_IMPORT_CRON_TEMPLATE_KUBEVIRT_IO}/"
     "enable"
 )
-UPDATE_STR = "update"
-VALUE_STR = "value"
-GET_STR = "get"
-CREATE_STR = "create"
-DELETE_STR = "delete"
 WILDCARD_CRON_EXPRESSION = "* * * * *"
 OUTDATED = "Outdated"
-JIRA_STATUS_CLOSED = ("ON_QA", "Verified", "Release Pending", "Closed")
-RHEL_WITH_INSTANCETYPE_AND_PREFERENCE = "rhel-with-instancetype-and-preference"
-RHEL9_PREFERENCE = "rhel.9"
-U1_SMALL = "u1.small"
 PROMETHEUS_K8S = "prometheus-k8s"
-INSTANCE_TYPE_STR = "instance_type"
-U1_MEDIUM_STR = "u1.medium"
-PREFERENCE_STR = "preference"
-FLAVOR_STR = "flavor"
-NONE_STR = "<none>"
-OS_STR = "os"
-EXPECTED_CLUSTER_INSTANCE_TYPE_LABELS = {
-    INSTANCE_TYPE_STR: U1_MEDIUM_STR,
-    PREFERENCE_STR: RHEL9_PREFERENCE,
-    FLAVOR_STR: NONE_STR,
-    OS_STR: NONE_STR,
-}
-
+EVICTION_STRATEGY = "evictionStrategy"
 ARTIFACTORY_SECRET_NAME = "cnv-tests-artifactory-secret"
 CNV_TEST_RUN_IN_PROGRESS_NS = f"{CNV_TEST_RUN_IN_PROGRESS}-ns"
 BASE_ARTIFACTORY_LOCATION = "artifactory/cnv-qe-server-local"
-
+CNV_VERSION_EXPLORER_URL = (
+    "http://cnv-version-explorer.apps.cnv2.engineering.redhat.com"
+)
 # Opteron - Windows image can't boot
 # Penryn - does not support WSL2
 EXCLUDED_CPU_MODELS = ["Opteron", "Penryn"]

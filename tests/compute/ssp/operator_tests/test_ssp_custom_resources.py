@@ -119,12 +119,10 @@ def test_podantiaffinity(
     assert (
         not virt_template_validator_without_affinity
     ), f"Affinity is not defined in {virt_template_validator_without_affinity}"
-
     assert not virt_template_validator_without_podantiaffinity, (
-        "podantiaffinity not defined "
-        f"in {virt_template_validator_without_podantiaffinity}"
+        f"podantiaffinity not defined in"
+        f" {virt_template_validator_without_podantiaffinity}"
     )
-
     assert (
         not pods_with_same_node
     ), f"pods {pods_with_same_node} are getting scheduled on same nodes"

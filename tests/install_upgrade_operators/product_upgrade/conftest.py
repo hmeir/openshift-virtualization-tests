@@ -1,69 +1,71 @@
 import logging
 import os
-import re
+from datetime import datetime, timezone
 
 import pytest
-from ocp_resources.cluster_service_version import ClusterServiceVersion
 from ocp_resources.cluster_version import ClusterVersion
-from ocp_resources.image_digest_mirror_set import ImageDigestMirrorSet
 from ocp_resources.resource import ResourceEditor
+from ocp_utilities.infra import cluster_resource
 from ocp_utilities.monitoring import Prometheus
 from packaging.version import Version
-from pyhelper_utils.shell import run_command
 from pytest_testconfig import py_config
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
+from tests.install_upgrade_operators.constants import (
+    WORKLOAD_UPDATE_STRATEGY_KEY_NAME,
+    WORKLOADUPDATEMETHODS,
+)
 from tests.install_upgrade_operators.product_upgrade.utils import (
     approve_cnv_upgrade_install_plan,
+    build_eus_upgrade_path_dict,
+    extract_ocp_version_from_ocp_image,
     get_alerts_fired_during_upgrade,
-    get_all_cnv_alerts,
+    get_all_firing_cnv_alerts,
     get_nodes_labels,
     get_nodes_taints,
+    perform_cnv_upgrade,
+    run_ocp_upgrade_command,
+    set_workload_update_methods_hco,
+    update_mcp_paused_spec,
+    verify_upgrade_ocp,
+    wait_for_hco_csv_creation,
     wait_for_hco_upgrade,
+    wait_for_odf_update,
     wait_for_pods_replacement_by_type,
 )
 from tests.install_upgrade_operators.utils import (
-    KONFLUX_IDMS_NAME,
-    KONFLUX_MIRROR_BASE_URL,
     apply_konflux_idms,
-    idms_has_all_mirrors,
+    get_machine_config_pools_conditions,
+    is_konflux_pipeline,
+    konflux_mirror_url,
     wait_for_operator_condition,
 )
+from tests.upgrade_params import EUS
 from utilities.constants import (
     HCO_CATALOG_SOURCE,
-    HOTFIX_STR,
     TIMEOUT_10MIN,
+    TIMEOUT_180MIN,
+    NamespacesNames,
 )
-from utilities.data_collector import (
-    collect_resources_yaml_instance,
-    get_data_collector_dict,
-)
+from utilities.data_collector import get_data_collector_dict
 from utilities.infra import (
-    cluster_resource,
+    exit_pytest_execution,
     generate_openshift_pull_secret_file,
-    get_csv_by_name,
     get_prometheus_k8s_token,
     get_related_images_name_and_version,
+    get_subscription,
 )
 from utilities.operator import (
+    get_machine_config_pool_by_name,
     update_image_in_catalog_source,
     update_subscription_source,
+    wait_for_mcp_update_completion,
 )
 from utilities.virt import get_oc_image_info
 
 LOGGER = logging.getLogger(__name__)
 POD_STR_NOT_MANAGED_BY_HCO = "hostpath-"
-
-
-@pytest.fixture(scope="session")
-def cnv_image_name(cnv_image_url):
-    # Image name format example osbs: registry-proxy.engineering.redhat.com/rh-osbs/iib:45131
-    match = re.match(".*/(.*):", cnv_image_url)
-    assert match, (
-        f"Can not find CNV image name from: {cnv_image_url} "
-        f"(example: registry-proxy.engineering.redhat.com/rh-osbs/iib:45131 should find 'iib')"
-    )
-    return match.group(1)
+ODF_URL = "quay.io/rhceph-dev"
+EUS_ERROR_CODE = 98
 
 
 @pytest.fixture(scope="session")
@@ -73,7 +75,7 @@ def nodes_taints_before_upgrade(nodes):
 
 @pytest.fixture(scope="session")
 def cnv_upgrade(pytestconfig):
-    return pytestconfig.option.upgrade == "cnv"
+    return pytestconfig.option.upgrade in ("cnv", EUS)
 
 
 @pytest.fixture(scope="session")
@@ -86,44 +88,32 @@ def required_konflux_mirrors(cnv_target_version, cnv_current_version):
     target = Version(version=cnv_target_version)
     current = Version(version=cnv_current_version)
     return [
-        f"{KONFLUX_MIRROR_BASE_URL}/v{target.major}-{minor}"
+        konflux_mirror_url(version=Version(version=f"{target.major}.{minor}"))
         for minor in range(target.minor, current.minor - 1, -1)
     ]
 
 
 @pytest.fixture()
-def updated_konflux_idms(
+def updated_image_content_source_policy(
     admin_client,
-    cnv_image_name,
     nodes,
-    cnv_source,
     required_konflux_mirrors,
     is_disconnected_cluster,
-    active_machine_config_pools,
+    machine_config_pools,
     machine_config_pools_conditions,
+    iib_build_info,
 ):
-    """Ensures the Konflux IDMS contains the required mirror entries for the CNV upgrade target version."""
+    """Ensures Konflux IDMS mirrors are set up if the IIB was built by Konflux pipeline."""
     if is_disconnected_cluster:
-        LOGGER.warning("Skip applying IDMS in a disconnected setup.")
+        LOGGER.warning("Skip applying ICSP/IDMS in a disconnected setup.")
         return
-
-    if cnv_source == HOTFIX_STR:
-        LOGGER.info(
-            "ICSP updates skipped as upgrading using production source/upgrade to hotfix"
-        )
-        return
-
-    idms = ImageDigestMirrorSet(name=KONFLUX_IDMS_NAME, client=admin_client)
-    if idms.exists and idms_has_all_mirrors(
-        idms=idms, required_mirrors=required_konflux_mirrors
-    ):
-        LOGGER.info(f"IDMS {KONFLUX_IDMS_NAME} already contains required mirrors.")
+    if not is_konflux_pipeline(build_info=iib_build_info):
         return
 
     apply_konflux_idms(
-        idms=idms,
+        admin_client=admin_client,
         required_mirrors=required_konflux_mirrors,
-        machine_config_pools=active_machine_config_pools,
+        machine_config_pools=machine_config_pools,
         mcp_conditions=machine_config_pools_conditions,
         nodes=nodes,
     )
@@ -167,42 +157,27 @@ def updated_cnv_subscription_source(
 
 @pytest.fixture()
 def approved_cnv_upgrade_install_plan(
-    admin_client, hco_namespace, hco_target_version, is_production_source
+    admin_client,
+    hco_namespace,
+    hco_target_csv_name,
+    is_production_source,
+    upgrade_start_timestamp,
 ):
     approve_cnv_upgrade_install_plan(
         dyn_client=admin_client,
         hco_namespace=hco_namespace.name,
-        hco_target_version=hco_target_version,
+        hco_target_csv_name=hco_target_csv_name,
         is_production_source=is_production_source,
     )
 
 
 @pytest.fixture()
-def created_target_hco_csv(admin_client, hco_namespace, hco_target_version):
-    LOGGER.info(f"Wait for new CSV {hco_target_version} to be created")
-    csv_sampler = TimeoutSampler(
-        wait_timeout=TIMEOUT_10MIN,
-        sleep=1,
-        func=get_csv_by_name,
+def created_target_hco_csv(admin_client, hco_namespace, hco_target_csv_name):
+    return wait_for_hco_csv_creation(
         admin_client=admin_client,
-        namespace=hco_namespace.name,
-        csv_name=hco_target_version,
+        hco_namespace=hco_namespace.name,
+        hco_target_csv_name=hco_target_csv_name,
     )
-    try:
-        for csv in csv_sampler:
-            if csv:
-                return csv
-    except TimeoutExpiredError:
-        LOGGER.error(
-            f"timeout waiting for target cluster service version: {hco_target_version}"
-        )
-        if py_config.get("data_collector"):
-            data_collector_dict = get_data_collector_dict()
-            collect_resources_yaml_instance(
-                resources_to_collect=[ClusterServiceVersion],
-                base_directory=data_collector_dict["data_collector_base_directory"],
-            )
-        raise
 
 
 @pytest.fixture()
@@ -234,11 +209,11 @@ def target_images_for_pods_not_managed_by_hco(related_images_from_target_csv):
 
 
 @pytest.fixture()
-def started_cnv_upgrade(admin_client, hco_namespace, hco_target_version):
+def started_cnv_upgrade(admin_client, hco_namespace, hco_target_csv_name):
     wait_for_operator_condition(
         dyn_client=admin_client,
         hco_namespace=hco_namespace.name,
-        name=hco_target_version,
+        name=hco_target_csv_name,
         upgradable=False,
     )
 
@@ -248,7 +223,7 @@ def upgraded_cnv(
     admin_client,
     hco_namespace,
     cnv_target_version,
-    hco_target_version,
+    hco_target_csv_name,
     created_target_hco_csv,
     target_operator_pods_images,
     target_images_for_pods_not_managed_by_hco,
@@ -262,12 +237,12 @@ def upgraded_cnv(
         stop_status="fakestatus",  # to bypass intermittent FAILED status that is not permanent.
     )
     LOGGER.info(
-        f"Wait for operator condition {hco_target_version} to reach upgradable: True"
+        f"Wait for operator condition {hco_target_csv_name} to reach upgradable: True"
     )
     wait_for_operator_condition(
         dyn_client=admin_client,
         hco_namespace=hco_namespace.name,
-        name=hco_target_version,
+        name=hco_target_csv_name,
         upgradable=True,
     )
 
@@ -320,7 +295,9 @@ def updated_ocp_upgrade_channel(extracted_ocp_version_from_image_url, cluster_ve
 
 
 @pytest.fixture()
-def triggered_ocp_upgrade(ocp_image_url, is_disconnected_cluster):
+def triggered_ocp_upgrade(
+    ocp_image_url, is_disconnected_cluster, upgrade_start_timestamp
+):
     image_url = ocp_image_url
     if is_disconnected_cluster:
         image_info = get_oc_image_info(
@@ -328,42 +305,12 @@ def triggered_ocp_upgrade(ocp_image_url, is_disconnected_cluster):
         )
         assert image_info, f"For ocp image {ocp_image_url}, image information not found"
         image_url = f"quay.io/openshift-release-dev/ocp-release@{image_info['digest']}"
-    LOGGER.info(f"Executing OCP upgrade command to image {ocp_image_url}")
-    rc, out, err = run_command(
-        command=[
-            "oc",
-            "adm",
-            "upgrade",
-            "--force=true",
-            "--allow-explicit-upgrade",
-            "--allow-upgrade-with-warnings",
-            "--to-image",
-            image_url,
-        ],
-        verify_stderr=False,
-        check=False,
-    )
-    assert rc, f"OCP upgrade command failed. out: {out}. err: {err}"
+    run_ocp_upgrade_command(ocp_image_url=image_url)
 
 
 @pytest.fixture(scope="session")
 def extracted_ocp_version_from_image_url(ocp_image_url):
-    """
-    Extract the OCP version from the OCP URL input.
-
-    Expected inputs / output examples:
-        quay.io/openshift-release-dev/ocp-release:4.10.9-x86_64 -> 4.10.9
-        quay.io/openshift-release-dev/ocp-release:4.10.0-rc.6-x86_64 -> 4.10.0-rc.6
-        registry.ci.openshift.org/ocp/release:4.11.0-0.nightly-2022-04-01-172551 -> 4.11.0-0.nightly-2022-04-01-172551
-        registry.ci.openshift.org/ocp/release:4.11.0-0.ci-2022-04-06-165430 -> 4.11.0-0.ci-2022-04-06-165430
-    """
-    ocp_version_match = re.search(r"release:(.*?)(?:-x86_64$|$)", ocp_image_url)
-    ocp_version = ocp_version_match.group(1) if ocp_version_match else None
-    assert (
-        ocp_version
-    ), f"Cannot extract OCP version. OCP image url: {ocp_image_url} is invalid"
-    LOGGER.info(f"OCP version {ocp_version} extracted from ocp image: {ocp_version}")
-    return ocp_version
+    return extract_ocp_version_from_ocp_image(ocp_image_url=ocp_image_url)
 
 
 @pytest.fixture(scope="session")
@@ -379,20 +326,342 @@ def prometheus_scope_function():
 
 
 @pytest.fixture(scope="session")
+def upgrade_start_timestamp():
+    return datetime.now(tz=timezone.utc)
+
+
+@pytest.fixture(scope="session")
 def fired_alerts_before_upgrade(pytestconfig, prometheus, alert_dir):
-    return get_all_cnv_alerts(
+    cnv_alerts = get_all_firing_cnv_alerts(
         prometheus=prometheus,
-        file_name=f"before_{pytestconfig.option.upgrade}_upgrade_alerts.json",
+        file_name=f"before_{pytestconfig.option.upgrade}_upgrade_firing_cnv_alerts.json",
         base_directory=alert_dir,
     )
+    return {alert["labels"]["alertname"] for alert in cnv_alerts}
 
 
 @pytest.fixture()
 def fired_alerts_during_upgrade(
-    fired_alerts_before_upgrade, alert_dir, prometheus_scope_function
+    fired_alerts_before_upgrade,
+    upgrade_start_timestamp,
+    alert_dir,
+    prometheus_scope_function,
 ):
     return get_alerts_fired_during_upgrade(
         prometheus=prometheus_scope_function,
-        before_upgrade_alerts=fired_alerts_before_upgrade,
+        before_upgrade_alert_names=fired_alerts_before_upgrade,
+        upgrade_start_time=upgrade_start_timestamp,
         base_directory=alert_dir,
     )
+
+
+@pytest.fixture(scope="session")
+def is_eus_upgrade(pytestconfig):
+    return pytestconfig.option.upgrade == EUS
+
+
+@pytest.fixture(scope="session")
+def skip_on_eus_upgrade(is_eus_upgrade):
+    if is_eus_upgrade:
+        pytest.skip("This test is not supported for EUS upgrade")
+
+
+@pytest.fixture(scope="module")
+def eus_cnv_upgrade_path(
+    cnv_target_version,
+    cnv_current_version,
+    cnv_channel,
+    cnv_image_url,
+):
+    if Version(version=cnv_current_version).minor % 2:
+        exit_pytest_execution(
+            message=f"EUS upgrade can not be performed from non-eus version: {cnv_current_version}",
+            return_code=EUS_ERROR_CODE,
+            filename="eus_upgrade_failure.txt",
+        )
+    return build_eus_upgrade_path_dict(
+        current_cnv_version=cnv_current_version,
+        target_cnv_version=cnv_target_version,
+        target_channel=cnv_channel,
+        target_cnv_image_url=cnv_image_url,
+    )
+
+
+@pytest.fixture()
+def default_workload_update_strategy(hyperconverged_resource_scope_module):
+    return hyperconverged_resource_scope_module.instance.to_dict()["spec"][
+        WORKLOAD_UPDATE_STRATEGY_KEY_NAME
+    ]
+
+
+@pytest.fixture()
+def eus_paused_worker_mcp(
+    workers,
+    worker_machine_config_pools,
+    worker_machine_config_pools_conditions,
+    eus_applied_all_icsp,
+):
+    LOGGER.info("Pausing worker MCP updates before starting EUS upgrade.")
+    update_mcp_paused_spec(mcp=worker_machine_config_pools)
+
+
+@pytest.fixture()
+def eus_unpaused_worker_mcp(
+    workers,
+    worker_machine_config_pools,
+    worker_machine_config_pools_conditions,
+):
+    LOGGER.info("Un-pause worker mcp and wait for worker mcp to complete update.")
+    update_mcp_paused_spec(mcp=worker_machine_config_pools, paused=False)
+
+    wait_for_mcp_update_completion(
+        machine_config_pools_list=worker_machine_config_pools,
+        initial_mcp_conditions=worker_machine_config_pools_conditions,
+        nodes=workers,
+        timeout=TIMEOUT_180MIN,
+    )
+
+
+@pytest.fixture()
+def eus_paused_workload_update(
+    hyperconverged_resource_scope_module,
+    default_workload_update_strategy,
+):
+    LOGGER.info("Pause workload updates in HCO")
+    set_workload_update_methods_hco(
+        hyperconverged_resource=hyperconverged_resource_scope_module,
+        workload_update_method=[],
+    )
+
+
+@pytest.fixture()
+def eus_unpaused_workload_update(
+    hyperconverged_resource_scope_module,
+    default_workload_update_strategy,
+):
+    LOGGER.info(f"Reset hco.spec.{WORKLOAD_UPDATE_STRATEGY_KEY_NAME}.")
+    set_workload_update_methods_hco(
+        hyperconverged_resource=hyperconverged_resource_scope_module,
+        workload_update_method=default_workload_update_strategy[WORKLOADUPDATEMETHODS],
+    )
+
+
+@pytest.fixture(scope="module")
+def eus_applied_all_icsp(
+    admin_client,
+    nodes,
+    is_disconnected_cluster,
+    machine_config_pools,
+    machine_config_pools_conditions_scope_module,
+    iib_build_info,
+    eus_cnv_upgrade_path,
+):
+    """Ensures Konflux IDMS mirrors are set up for all EUS upgrade path versions."""
+    if is_disconnected_cluster:
+        LOGGER.warning("Skip applying IDMS in a disconnected setup.")
+        return
+    if not is_konflux_pipeline(build_info=iib_build_info):
+        return
+
+    required_mirrors = []
+    for phase in eus_cnv_upgrade_path:
+        for version in eus_cnv_upgrade_path[phase]:
+            mirror = konflux_mirror_url(version=Version(version=version))
+            if mirror not in required_mirrors:
+                required_mirrors.append(mirror)
+
+    apply_konflux_idms(
+        admin_client=admin_client,
+        required_mirrors=required_mirrors,
+        machine_config_pools=machine_config_pools,
+        mcp_conditions=machine_config_pools_conditions_scope_module,
+        nodes=nodes,
+    )
+
+
+@pytest.fixture()
+def machine_config_pools_conditions(machine_config_pools):
+    return get_machine_config_pools_conditions(
+        machine_config_pools=machine_config_pools
+    )
+
+
+@pytest.fixture(scope="session")
+def master_machine_config_pools():
+    return [get_machine_config_pool_by_name(mcp_name="master")]
+
+
+@pytest.fixture(scope="session")
+def worker_machine_config_pools():
+    return [get_machine_config_pool_by_name(mcp_name="worker")]
+
+
+@pytest.fixture(scope="module")
+def worker_machine_config_pools_conditions(worker_machine_config_pools):
+    return get_machine_config_pools_conditions(
+        machine_config_pools=worker_machine_config_pools
+    )
+
+
+@pytest.fixture(scope="session")
+def eus_ocp_image_urls(pytestconfig):
+    return pytestconfig.option.eus_ocp_images.split(",")
+
+
+@pytest.fixture(scope="session")
+def ocp_version_eus_to_non_eus_from_image_url(eus_ocp_image_urls):
+    return extract_ocp_version_from_ocp_image(ocp_image_url=eus_ocp_image_urls[0])
+
+
+@pytest.fixture(scope="session")
+def ocp_version_non_eus_to_eus_from_image_url(eus_ocp_image_urls):
+    return extract_ocp_version_from_ocp_image(ocp_image_url=eus_ocp_image_urls[1])
+
+
+@pytest.fixture()
+def triggered_source_eus_to_non_eus_ocp_upgrade(
+    eus_ocp_image_urls, upgrade_start_timestamp
+):
+    run_ocp_upgrade_command(ocp_image_url=eus_ocp_image_urls[0])
+
+
+@pytest.fixture()
+def triggered_non_eus_to_target_eus_ocp_upgrade(eus_ocp_image_urls):
+    run_ocp_upgrade_command(ocp_image_url=eus_ocp_image_urls[1])
+
+
+@pytest.fixture()
+def source_eus_to_non_eus_ocp_upgraded(
+    admin_client,
+    masters,
+    master_machine_config_pools,
+    ocp_version_eus_to_non_eus_from_image_url,
+    triggered_source_eus_to_non_eus_ocp_upgrade,
+):
+    verify_upgrade_ocp(
+        admin_client=admin_client,
+        machine_config_pools_list=master_machine_config_pools,
+        target_ocp_version=ocp_version_eus_to_non_eus_from_image_url,
+        initial_mcp_conditions=get_machine_config_pools_conditions(
+            machine_config_pools=master_machine_config_pools
+        ),
+        nodes=masters,
+    )
+
+
+@pytest.fixture()
+def non_eus_to_target_eus_ocp_upgraded(
+    admin_client,
+    masters,
+    master_machine_config_pools,
+    ocp_version_non_eus_to_eus_from_image_url,
+    triggered_non_eus_to_target_eus_ocp_upgrade,
+):
+    verify_upgrade_ocp(
+        admin_client=admin_client,
+        machine_config_pools_list=master_machine_config_pools,
+        target_ocp_version=ocp_version_non_eus_to_eus_from_image_url,
+        initial_mcp_conditions=get_machine_config_pools_conditions(
+            machine_config_pools=master_machine_config_pools
+        ),
+        nodes=masters,
+    )
+
+
+@pytest.fixture()
+def source_eus_to_non_eus_cnv_upgraded(
+    admin_client,
+    hco_namespace,
+    eus_cnv_upgrade_path,
+    cnv_subscription_scope_session,
+    cnv_registry_source,
+    hyperconverged_resource_scope_function,
+):
+    for version, build_info in sorted(
+        eus_cnv_upgrade_path["non-eus"].items(),
+        key=lambda item: Version(version=item[0]),
+    ):
+        cnv_image = build_info["cnv_image_url"]
+        LOGGER.info(f"Cnv upgrade to version {version} using image: {cnv_image}")
+        perform_cnv_upgrade(
+            admin_client=admin_client,
+            cnv_image_url=cnv_image,
+            cr_name=hyperconverged_resource_scope_function.name,
+            hco_namespace=hco_namespace,
+            cnv_target_version=version,
+            subscription=cnv_subscription_scope_session,
+            subscription_source=cnv_registry_source["cnv_subscription_source"],
+            subscription_channel=build_info["channel"],
+        )
+    LOGGER.info(
+        "Successfully performed cnv upgrades from source EUS to non-EUS version."
+    )
+
+
+@pytest.fixture()
+def non_eus_to_target_eus_cnv_upgraded(
+    admin_client,
+    hco_namespace,
+    eus_cnv_upgrade_path,
+    cnv_subscription_scope_session,
+    cnv_registry_source,
+    hyperconverged_resource_scope_function,
+):
+    for version, build_info in sorted(
+        eus_cnv_upgrade_path[EUS].items(),
+        key=lambda item: Version(version=item[0]),
+    ):
+        cnv_image = build_info["cnv_image_url"]
+        LOGGER.info(f"Cnv upgrade to version {version} using image: {cnv_image}")
+        perform_cnv_upgrade(
+            admin_client=admin_client,
+            cnv_image_url=cnv_image,
+            cr_name=hyperconverged_resource_scope_function.name,
+            hco_namespace=hco_namespace,
+            cnv_target_version=version,
+            subscription=cnv_subscription_scope_session,
+            subscription_source=cnv_registry_source["cnv_subscription_source"],
+            subscription_channel=build_info["channel"],
+        )
+    LOGGER.info(
+        "Successfully performed cnv upgrades from non-EUS to target EUS version."
+    )
+
+
+@pytest.fixture()
+def odf_version(openshift_current_version):
+    ocp_version = Version(version=openshift_current_version.split("-")[0])
+    return f"{ocp_version.major}.{ocp_version.minor+1}"
+
+
+@pytest.fixture()
+def odf_subscription(admin_client):
+    return get_subscription(
+        admin_client=admin_client,
+        namespace=NamespacesNames.OPENSHIFT_STORAGE,
+        subscription_name="ocs-subscription",
+    )
+
+
+@pytest.fixture()
+def updated_odf_subscription_source(odf_subscription, odf_version):
+    LOGGER.info(
+        f"Update subscription {odf_subscription.name} source channel: {odf_version}"
+    )
+    ResourceEditor(
+        patches={
+            odf_subscription: {
+                "spec": {
+                    "channel": f"stable-{odf_version}",
+                }
+            }
+        }
+    ).update()
+
+
+@pytest.fixture()
+def upgraded_odf(
+    odf_version,
+    updated_odf_subscription_source,
+):
+    wait_for_odf_update(target_version=odf_version)

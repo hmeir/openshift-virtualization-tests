@@ -59,7 +59,7 @@ def latest_osinfo_db_file_name(osinfo_repo):
 def latest_fedora_release_version(downloaded_latest_libosinfo_db):
     """
     Extract the version from file name, if no files found raise KeyError
-    file example: /tmp/pytest-6axFnW3vzouCkjWokhvbDi/osinfodb0/osinfo-db-20221121/os/fedoraproject.org/fedora-40.xml
+    file example: /tmp/pytest-6axFnW3vzouCkjWokhvbDi/osinfodb0/osinfo-db-20221121/os/fedoraproject.org/fedora-38.xml
     """
     osinfo_file_folder_path = os.path.join(
         downloaded_latest_libosinfo_db, "os/fedoraproject.org/"

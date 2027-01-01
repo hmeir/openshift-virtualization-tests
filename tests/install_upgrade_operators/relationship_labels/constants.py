@@ -1,7 +1,6 @@
 from ocp_resources.resource import Resource
 
 from utilities.constants import (
-    AAQ_OPERATOR,
     CDI_APISERVER,
     CDI_DEPLOYMENT,
     CDI_KUBEVIRT_HYPERCONVERGED,
@@ -39,7 +38,6 @@ from utilities.constants import (
     SSP_KUBEVIRT_HYPERCONVERGED,
     SSP_OPERATOR,
     UPLOAD_BOOT_SOURCE,
-    VERSION_LABEL_KEY,
     VIRT_API,
     VIRT_CONTROLLER,
     VIRT_EXPORTPROXY,
@@ -62,6 +60,7 @@ NETWORK_STR = "network"
 
 # labels keys
 MANAGED_BY_LABEL_KEY = f"{Resource.ApiGroup.APP_KUBERNETES_IO}/managed-by"
+VERSION_LABEL_KEY = f"{Resource.ApiGroup.APP_KUBERNETES_IO}/version"
 COMPONENT_LABEL_KEY = f"{Resource.ApiGroup.APP_KUBERNETES_IO}/component"
 PART_OF_LABEL_KEY = f"{Resource.ApiGroup.APP_KUBERNETES_IO}/part-of"
 # Deployment expected labels
@@ -189,12 +188,6 @@ EXPECTED_COMPONENT_LABELS_DICT_MAP = {
     MTQ_OPERATOR: {
         MANAGED_BY_LABEL_KEY: MANAGED_BY_LABEL_VALUE_OLM,
         COMPONENT_LABEL_KEY: "multi-tenant",
-        VERSION_LABEL_KEY: None,
-        PART_OF_LABEL_KEY: HCO_PART_OF_LABEL_VALUE,
-    },
-    AAQ_OPERATOR: {
-        MANAGED_BY_LABEL_KEY: MANAGED_BY_LABEL_VALUE_OLM,
-        COMPONENT_LABEL_KEY: "quota-management",
         VERSION_LABEL_KEY: None,
         PART_OF_LABEL_KEY: HCO_PART_OF_LABEL_VALUE,
     },

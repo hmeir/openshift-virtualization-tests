@@ -1,15 +1,13 @@
 import logging
 
 import pytest
-from kubernetes.dynamic.exceptions import NotFoundError
 from ocp_resources.cdi import CDI
 from ocp_resources.data_import_cron import DataImportCron
 from ocp_resources.data_source import DataSource
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.ssp import SSP
-from ocp_resources.volume_snapshot import VolumeSnapshot
-from ocp_utilities.infra import cluster_resource
-from timeout_sampler import TimeoutSampler
+from ocp_resources.utils import TimeoutSampler
+from openshift.dynamic.exceptions import NotFoundError
 
 from tests.compute.ssp.supported_os.common_templates.golden_images.update_boot_source.utils import (
     generate_data_import_cron_dict,
@@ -51,19 +49,12 @@ def enabled_common_boot_image_import_feature_gate_scope_class(
 
 
 @pytest.fixture()
-def golden_images_persistent_volume_claims_scope_function(golden_images_namespace):
+def golden_images_persistent_volume_claims_scope_function(
+    admin_client, golden_images_namespace
+):
     return list(
-        cluster_resource(PersistentVolumeClaim).get(
-            namespace=golden_images_namespace.name,
-            label_selector=RESOURCE_MANAGED_BY_DATA_IMPORT_CRON_LABEL,
-        )
-    )
-
-
-@pytest.fixture()
-def golden_images_volume_snapshot_scope_function(golden_images_namespace):
-    return list(
-        cluster_resource(VolumeSnapshot).get(
+        PersistentVolumeClaim.get(
+            dyn_client=admin_client,
             namespace=golden_images_namespace.name,
             label_selector=RESOURCE_MANAGED_BY_DATA_IMPORT_CRON_LABEL,
         )

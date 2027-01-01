@@ -4,31 +4,16 @@ import bitmath
 import packaging
 import pytest
 from ocp_resources.cluster_service_version import ClusterServiceVersion
-from ocp_resources.hostpath_provisioner import HostPathProvisioner
 from ocp_resources.hyperconverged import HyperConverged
-from ocp_resources.image_digest_mirror_set import ImageDigestMirrorSet
 from ocp_resources.installplan import InstallPlan
 from ocp_resources.persistent_volume import PersistentVolume
 from ocp_resources.resource import get_client
 from ocp_utilities.infra import cluster_resource
-from packaging.version import Version
 from pytest_testconfig import py_config
 
-from tests.install_upgrade_operators.product_install.constants import (
-    HCO_NOT_INSTALLED_ALERT,
-)
-from tests.install_upgrade_operators.utils import (
-    KONFLUX_IDMS_NAME,
-    KONFLUX_MIRROR_BASE_URL,
-    apply_konflux_idms,
-    idms_has_all_mirrors,
-)
 from utilities.constants import (
-    CRITICAL_STR,
     HCO_CATALOG_SOURCE,
     HCO_SUBSCRIPTION,
-    INFO_STR,
-    PENDING_STATE,
     PRODUCTION_CATALOG_SOURCE,
     TIMEOUT_5MIN,
     TIMEOUT_10MIN,
@@ -46,50 +31,14 @@ from utilities.operator import (
     create_operator,
     create_operator_group,
     create_subscription,
+    get_hco_csv_name_by_version,
     get_install_plan_from_subscription,
     wait_for_catalogsource_ready,
-)
-from utilities.storage import (
-    HppCsiStorageClass,
-    HPPWithStoragePool,
-    create_hpp_storage_class,
 )
 
 INSTALLATION_VERSION_MISMATCH = "98"
 LOCAL_BLOCK_HPP = "local-block-hpp"
 LOGGER = logging.getLogger(__name__)
-
-
-@pytest.fixture(scope="module")
-def installed_konflux_idms(
-    admin_client,
-    is_production_source,
-    cnv_version_to_install,
-    nodes,
-    machine_config_pools,
-    machine_config_pools_conditions_scope_module,
-):
-    if is_production_source:
-        LOGGER.info("Production source install, IDMS update not needed.")
-        return
-
-    version = Version(version=cnv_version_to_install)
-    required_mirrors = [f"{KONFLUX_MIRROR_BASE_URL}/v{version.major}-{version.minor}"]
-
-    idms = ImageDigestMirrorSet(name=KONFLUX_IDMS_NAME, client=admin_client)
-    if idms.exists and idms_has_all_mirrors(
-        idms=idms, required_mirrors=required_mirrors
-    ):
-        LOGGER.info(f"IDMS {KONFLUX_IDMS_NAME} already contains required mirrors.")
-        return
-
-    apply_konflux_idms(
-        idms=idms,
-        required_mirrors=required_mirrors,
-        machine_config_pools=machine_config_pools,
-        mcp_conditions=machine_config_pools_conditions_scope_module,
-        nodes=nodes,
-    )
 
 
 @pytest.fixture(scope="module")
@@ -175,7 +124,7 @@ def cnv_install_plan_installed(
         status=install_plan.Status.COMPLETE, timeout=TIMEOUT_5MIN
     )
     csv = get_csv_by_name(
-        csv_name=f"kubevirt-hyperconverged-operator.v{cnv_version_to_install}",
+        csv_name=get_hco_csv_name_by_version(cnv_target_version=cnv_version_to_install),
         admin_client=admin_client,
         namespace=created_cnv_namespace.name,
     )
@@ -188,7 +137,6 @@ def cnv_install_plan_installed(
 def installed_openshift_virtualization(
     admin_client,
     disabled_default_sources_in_operatorhub_scope_module,
-    installed_konflux_idms,
     hyperconverged_catalog_source,
     created_cnv_namespace,
     created_cnv_operator_group,
@@ -206,18 +154,6 @@ def created_hco_cr(created_cnv_namespace, installed_openshift_virtualization):
         operator_name=py_config["hco_cr_name"],
         namespace_name=created_cnv_namespace.name,
     )
-
-
-@pytest.fixture(scope="module")
-def alert_dictionary_hco_not_installed():
-    return {
-        "alert_name": HCO_NOT_INSTALLED_ALERT,
-        "labels": {
-            "severity": INFO_STR,
-            "operator_health_impact": CRITICAL_STR,
-        },
-        "state": PENDING_STATE,
-    }
 
 
 @pytest.fixture(scope="module")
@@ -250,25 +186,6 @@ def hpp_volume_size(cluster_backend_storage):
             ) < bitmath.parse_string_unsafe(hpp_volume_size):
                 hpp_volume_size = persistent_volume_size
     return hpp_volume_size
-
-
-@pytest.fixture(scope="module")
-def installed_hpp(cluster_backend_storage, hpp_volume_size):
-    LOGGER.info(
-        f"Creating HPP CR using backend storage: {cluster_backend_storage} and storage size: {hpp_volume_size}"
-    )
-    hpp_cr = cluster_resource(HPPWithStoragePool)(
-        name=HostPathProvisioner.Name.HOSTPATH_PROVISIONER,
-        backend_storage_class_name=cluster_backend_storage,
-        volume_size=hpp_volume_size,
-    )
-    hpp_cr.deploy(wait=True)
-    create_hpp_storage_class(
-        storage_class_name=HppCsiStorageClass.Name.HOSTPATH_CSI_BASIC,
-    )
-    create_hpp_storage_class(
-        storage_class_name=HppCsiStorageClass.Name.HOSTPATH_CSI_PVC_BLOCK,
-    )
 
 
 @pytest.fixture(scope="session")

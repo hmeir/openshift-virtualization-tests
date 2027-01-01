@@ -119,8 +119,8 @@ class TestCreateHCOWithNodePlacement:
         }
 
         assert not daemonsets_mismatch, (
-            "For following daemonsets workload change "
-            f"did not get propagated: {daemonsets_mismatch}"
+            "For following daemonsets workload change did not"
+            f" get propagated: {daemonsets_mismatch}"
         )
 
         # Verify that node placement configuration has been correctly
@@ -133,8 +133,8 @@ class TestCreateHCOWithNodePlacement:
         }
 
         assert not deployment_mismatch, (
-            "For following deployment workload change did "
-            f"not get propagated: {daemonsets_mismatch}"
+            "For following deployment workload change "
+            f"did not get propagated: {daemonsets_mismatch}"
         )
 
     @pytest.mark.polarion("CNV-5383")

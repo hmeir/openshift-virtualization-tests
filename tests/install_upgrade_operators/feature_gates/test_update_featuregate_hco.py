@@ -9,10 +9,10 @@ from tests.install_upgrade_operators.constants import (
     FG_ENABLED,
     NON_ROOT,
 )
-from utilities.constants import VALUE_STR
 from utilities.hco import ResourceEditorValidateHCOReconcile
 
 FEATUREGATE_NAME_KEY_STR = "featuregate_name"
+VALUE_STR = "value"
 
 
 @pytest.fixture()

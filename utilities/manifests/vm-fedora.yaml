@@ -13,8 +13,6 @@ spec:
       domain:
         cpu:
           cores: 1
-        memory:
-          guest: 1Gi
         devices:
           disks:
           - disk:
@@ -25,12 +23,15 @@ spec:
             name: default
         machine:
           type: ""
+        resources:
+          requests:
+            memory: 1024Mi
       networks:
       - name: default
         pod: {}
       terminationGracePeriodSeconds: 30
       volumes:
       - containerDisk:
-          image: quay.io/openshift-cnv/qe-cnv-tests-fedora:39
+          image: quay.io/openshift-cnv/qe-cnv-tests-fedora:38
         name: containerdisk
 status: {}

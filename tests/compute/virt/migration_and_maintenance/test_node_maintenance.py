@@ -6,11 +6,11 @@ import logging
 import random
 
 import pytest
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_resources.virtual_machine_instance_migration import (
     VirtualMachineInstanceMigration,
 )
 from ocp_utilities.infra import cluster_resource
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from tests.compute import utils as compute_utils
 from tests.compute.virt import utils as virt_utils

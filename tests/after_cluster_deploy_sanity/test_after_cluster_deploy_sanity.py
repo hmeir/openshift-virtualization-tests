@@ -8,11 +8,11 @@ from ocp_resources.machine_config_pool import MachineConfigPool
 from ocp_resources.namespace import Namespace
 from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
+from ocp_resources.utils import TimeoutSampler
 from ocp_utilities.infra import (
     assert_nodes_in_healthy_condition,
     assert_nodes_schedulable,
 )
-from timeout_sampler import TimeoutSampler
 
 from utilities.constants import (
     KUBELET_READY_CONDITION,

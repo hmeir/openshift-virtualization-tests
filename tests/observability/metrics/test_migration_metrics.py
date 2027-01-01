@@ -1,16 +1,30 @@
 import pytest
 from ocp_resources.resource import Resource
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_resources.virtual_machine_instance import VirtualMachineInstance
 from ocp_resources.virtual_machine_instance_migration import (
     VirtualMachineInstanceMigration,
 )
 from ocp_utilities.infra import cluster_resource
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from utilities.constants import MIGRATION_POLICY_VM_LABEL, TIMEOUT_2MIN, TIMEOUT_3MIN
+from utilities.infra import get_pods
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 pytestmark = pytest.mark.usefixtures("skip_when_one_node")
+
+
+def delete_failed_migration_target_pod(admin_client, namespace, vm_name):
+    """
+    Deletes the virt-launcher pod that stays in Pending state after
+    vm migration is triggered, aim is to delete the target pod
+    """
+    pods = get_pods(dyn_client=admin_client, namespace=namespace)
+    for pod in pods:
+        if (pod.instance.status.phase == Resource.Status.PENDING) and (
+            vm_name in pod.name
+        ):
+            pod.delete(wait=True)
 
 
 def get_metric_value(prometheus, metric):
@@ -87,11 +101,11 @@ def assert_metrics_values(
 @pytest.fixture(scope="class")
 def migration_metrics_dict():
     migration_metrics = {
-        Resource.Status.PENDING: "kubevirt_vmi_migrations_in_pending_phase",
-        VirtualMachineInstance.Status.SCHEDULING: "kubevirt_vmi_migrations_in_scheduling_phase",
-        Resource.Status.RUNNING: "kubevirt_vmi_migrations_in_running_phase",
-        Resource.Status.SUCCEEDED: "kubevirt_vmi_migration_succeeded",
-        Resource.Status.FAILED: "kubevirt_vmi_migration_failed",
+        Resource.Status.PENDING: "kubevirt_migrate_vmi_pending_count",
+        VirtualMachineInstance.Status.SCHEDULING: "kubevirt_migrate_vmi_scheduling_count",
+        Resource.Status.RUNNING: "kubevirt_migrate_vmi_running_count",
+        Resource.Status.SUCCEEDED: "kubevirt_migrate_vmi_succeeded",
+        Resource.Status.FAILED: "kubevirt_migrate_vmi_failed",
     }
     return migration_metrics
 
@@ -129,6 +143,30 @@ def vm_migration_metrics_vmim(vm_for_migration_metrics_test):
 
 
 @pytest.fixture()
+def vm_with_node_selector(namespace, worker_node1):
+    name = "vm-with-node-selector"
+    with cluster_resource(VirtualMachineForTests)(
+        name=name,
+        namespace=namespace.name,
+        body=fedora_vm_body(name=name),
+        additional_labels=MIGRATION_POLICY_VM_LABEL,
+        node_selector=worker_node1.name,
+    ) as vm:
+        running_vm(vm=vm)
+        yield vm
+
+
+@pytest.fixture()
+def vm_with_node_selector_vmim(vm_with_node_selector):
+    with cluster_resource(VirtualMachineInstanceMigration)(
+        name="vm-with-node-selector-vmim",
+        namespace=vm_with_node_selector.namespace,
+        vmi=vm_with_node_selector.vmi,
+    ) as vmim:
+        yield vmim
+
+
+@pytest.fixture()
 def migration_succeeded(vm_migration_metrics_vmim):
     vm_migration_metrics_vmim.wait_for_status(
         status=vm_migration_metrics_vmim.Status.SUCCEEDED, timeout=TIMEOUT_3MIN
@@ -151,4 +189,52 @@ class TestMigrationMetrics:
             migration_metrics_dict=migration_metrics_dict,
             initial_values=initial_migration_metrics_values,
             metric_to_check=migration_metrics_dict[Resource.Status.SUCCEEDED],
+        )
+
+    @pytest.mark.polarion("CNV-8480")
+    def test_migration_metrics_scheduling_and_failed(
+        self,
+        admin_client,
+        namespace,
+        prometheus,
+        migration_metrics_dict,
+        vm_with_node_selector,
+        initial_migration_metrics_values,
+        vm_with_node_selector_vmim,
+    ):
+        assert_metrics_values(
+            prometheus=prometheus,
+            migration_metrics_dict=migration_metrics_dict,
+            initial_values=initial_migration_metrics_values,
+            metric_to_check=migration_metrics_dict[
+                VirtualMachineInstance.Status.SCHEDULING
+            ],
+        )
+        delete_failed_migration_target_pod(
+            admin_client=admin_client,
+            namespace=namespace,
+            vm_name=vm_with_node_selector.name,
+        )
+        assert_metrics_values(
+            prometheus=prometheus,
+            migration_metrics_dict=migration_metrics_dict,
+            initial_values=initial_migration_metrics_values,
+            metric_to_check=migration_metrics_dict[Resource.Status.FAILED],
+        )
+
+    @pytest.mark.polarion("CNV-8481")
+    def test_migration_metrics_running(
+        self,
+        prometheus,
+        migration_metrics_dict,
+        migration_policy_with_bandwidth,
+        vm_for_migration_metrics_test,
+        initial_migration_metrics_values,
+        vm_migration_metrics_vmim,
+    ):
+        assert_metrics_values(
+            prometheus=prometheus,
+            migration_metrics_dict=migration_metrics_dict,
+            initial_values=initial_migration_metrics_values,
+            metric_to_check=migration_metrics_dict[Resource.Status.RUNNING],
         )

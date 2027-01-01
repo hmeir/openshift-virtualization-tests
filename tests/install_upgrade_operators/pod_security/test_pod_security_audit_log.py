@@ -32,7 +32,6 @@ def pod_security_violations_apis_calls(audit_logs, hco_namespace):
             user_agent = audit_log_entry_dict["userAgent"]
             component_namespace = audit_log_entry_dict["objectRef"].get("namespace")
 
-            # Based on https://issues.redhat.com/browse/CNV-39620 <skip-jira-utils-check>
             # ignoring the pod security violation log with the following conditions:
             # userAgent is CNAO, verb is create/update,
             # requestURI contains '/apis/apps/v1/namespace/openshift-cnv/daemonsets',

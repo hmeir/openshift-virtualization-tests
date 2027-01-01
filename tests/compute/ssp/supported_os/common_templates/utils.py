@@ -7,10 +7,9 @@ from xml.etree import ElementTree
 
 import bitmath
 from ocp_resources import pod
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from packaging import version
 from pyhelper_utils.shell import run_ssh_commands
-from pytest_testconfig import py_config
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from tests.compute.ssp.constants import HYPERV_FEATURES_LABELS_DOM_XML
 from tests.compute.ssp.supported_os.utils import get_linux_guest_agent_version
@@ -19,11 +18,9 @@ from utilities.constants import (
     OS_FLAVOR_WINDOWS,
     TCP_TIMEOUT_30SEC,
     TIMEOUT_3MIN,
-    TIMEOUT_5SEC,
     TIMEOUT_15SEC,
     TIMEOUT_90SEC,
 )
-from utilities.data_collector import collect_failed_migration_data
 from utilities.infra import raise_multiple_exceptions, run_virtctl_command
 from utilities.ssp import get_windows_os_info
 from utilities.virt import get_guest_os_info
@@ -825,19 +822,12 @@ def validate_virtctl_guest_agent_data_over_time(vm):
         bool: True - if virtctl guest info is available after timeout else False
     """
     samples = TimeoutSampler(
-        wait_timeout=TIMEOUT_3MIN, sleep=TIMEOUT_5SEC, func=get_virtctl_os_info, vm=vm
+        wait_timeout=TIMEOUT_3MIN, sleep=5, func=get_virtctl_os_info, vm=vm
     )
-    consecutive_check = 0
     try:
         for sample in samples:
             if not sample:
-                consecutive_check += 1
-                if consecutive_check == 3:
-                    if py_config.get("data_collector"):
-                        collect_failed_migration_data(namespaces=[vm.namespace])
-                    return False
-            else:
-                consecutive_check = 0
+                return False
     except TimeoutExpiredError:
         return True
 

@@ -1,7 +1,7 @@
 import logging
 
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_resources.virtual_machine_instance import VirtualMachineInstance
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from utilities.constants import TIMEOUT_5MIN, TIMEOUT_5SEC
 from utilities.virt import taint_node_no_schedule

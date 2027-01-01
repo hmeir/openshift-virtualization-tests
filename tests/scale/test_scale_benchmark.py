@@ -12,12 +12,12 @@ from kubernetes.dynamic.exceptions import ForbiddenError
 from ocp_resources.data_source import DataSource
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.template import Template
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_resources.virtual_machine_instance_migration import (
     VirtualMachineInstanceMigration,
 )
 from ocp_utilities.must_gather import run_must_gather
 from pyhelper_utils.shell import run_command
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from tests.os_params import (
     FEDORA_LATEST,
@@ -423,9 +423,7 @@ class TestScale:
         depends=["test_create_vms"],
     )
     @pytest.mark.polarion("CNV-8448")
-    def test_start_vms(
-        self, scale_test_param, scale_vms, all_vms_objects, must_gather_image_url
-    ):
+    def test_start_vms(self, scale_test_param, scale_vms, must_gather_image_url):
         for batch in scale_vms:
             for vm in batch:
                 if vm.instance.spec.runStrategy == vm.RunStrategy.ALWAYS:
@@ -442,8 +440,7 @@ class TestScale:
                         "Could not start new VM, running must-gather, check cluster capacity."
                     )
                     failure_finalizer(
-                        vms_list=all_vms_objects,
-                        must_gather_image_url=must_gather_image_url,
+                        vms_list=scale_vms, must_gather_image_url=must_gather_image_url
                     )
 
     # TODO check the os internally to see if it didn't reboot

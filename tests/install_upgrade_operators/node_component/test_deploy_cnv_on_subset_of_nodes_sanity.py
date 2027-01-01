@@ -1,7 +1,7 @@
 import logging
 
 import pytest
-from kubernetes.dynamic.exceptions import ForbiddenError
+from openshift.dynamic.exceptions import ForbiddenError
 
 from tests.install_upgrade_operators.node_component.utils import (
     CNV_INFRA_PODS_COMPONENTS,

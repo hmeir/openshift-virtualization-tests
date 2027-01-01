@@ -1,6 +1,6 @@
 import pytest
-from kubernetes.dynamic.exceptions import UnprocessibleEntityError
 from ocp_resources.resource import ResourceEditor
+from ocp_resources.utils import TimeoutExpiredError
 from ocp_resources.virtual_machine_cluster_instance_types import (
     VirtualMachineClusterInstancetype,
 )
@@ -130,7 +130,7 @@ def test_add_non_existing_reference_to_existing_vm(
     error_match, spec_field, reference_class, simple_rhel_vm
 ):
     reference_object = reference_class(name="non-existing")
-    with pytest.raises(UnprocessibleEntityError, match=error_match):
+    with pytest.raises(TimeoutExpiredError, match=error_match):
         spec_dict = {
             spec_field: {
                 "kind": reference_object.kind,

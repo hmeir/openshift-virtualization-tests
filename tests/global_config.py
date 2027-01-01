@@ -72,7 +72,7 @@ servers = {
 cnv_registry_sources = {
     "osbs": {
         "cnv_subscription_source": HCO_CATALOG_SOURCE,
-        "source_map": BREW_REGISTERY_SOURCE,
+        "source_map": f"{BREW_REGISTERY_SOURCE}",
     },
     "hotfix": {
         "cnv_subscription_source": HCO_CATALOG_SOURCE,
@@ -82,7 +82,7 @@ cnv_registry_sources = {
     },
     "fbc": {
         "cnv_subscription_source": HCO_CATALOG_SOURCE,
-        "source_map": BREW_REGISTERY_SOURCE,
+        "source_map": f"{BREW_REGISTERY_SOURCE}",
     },
 }
 
@@ -102,13 +102,9 @@ new_hpp_storage_class_matrix = [
     {HppCsiStorageClass.Name.HOSTPATH_CSI_PVC_BLOCK: HPP_VOLUME_MODE_ACCESS_MODE},
 ]
 
-topolvm_storage_class_matrix = [
-    {
-        StorageClassNames.TOPOLVM: {
-            "volume_mode": DataVolume.VolumeMode.BLOCK,
-            "access_mode": DataVolume.AccessMode.RWO,
-        }
-    },
+legacy_hpp_storage_class_matrix = [
+    {StorageClassNames.HOSTPATH: HPP_VOLUME_MODE_ACCESS_MODE},
+    {HppCsiStorageClass.Name.HOSTPATH_CSI_LEGACY: HPP_VOLUME_MODE_ACCESS_MODE},
 ]
 
 storage_class_matrix = [
@@ -199,6 +195,7 @@ rhel_os_matrix = [
             IMAGE_NAME_STR: Images.Rhel.RHEL8_8_IMG,
             IMAGE_PATH_STR: os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL8_8_IMG),
             DV_SIZE_STR: Images.Rhel.DEFAULT_DV_SIZE,
+            LATEST_RELEASE_STR: True,
             TEMPLATE_LABELS_STR: {
                 OS_STR: "rhel8.8",
                 WORKLOAD_STR: Template.Workload.SERVER,
@@ -207,14 +204,13 @@ rhel_os_matrix = [
         }
     },
     {
-        "rhel-8-10": {
-            OS_VERSION_STR: "8.10",
-            IMAGE_NAME_STR: Images.Rhel.RHEL8_10_IMG,
-            IMAGE_PATH_STR: os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL8_10_IMG),
+        "rhel-9-1": {
+            OS_VERSION_STR: "9.1",
+            IMAGE_NAME_STR: Images.Rhel.RHEL9_1_IMG,
+            IMAGE_PATH_STR: os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL9_1_IMG),
             DV_SIZE_STR: Images.Rhel.DEFAULT_DV_SIZE,
-            LATEST_RELEASE_STR: True,
             TEMPLATE_LABELS_STR: {
-                OS_STR: "rhel8.10",
+                OS_STR: "rhel9.1",
                 WORKLOAD_STR: Template.Workload.SERVER,
                 FLAVOR_STR: Template.Flavor.TINY,
             },
@@ -228,19 +224,6 @@ rhel_os_matrix = [
             DV_SIZE_STR: Images.Rhel.DEFAULT_DV_SIZE,
             TEMPLATE_LABELS_STR: {
                 OS_STR: "rhel9.2",
-                WORKLOAD_STR: Template.Workload.SERVER,
-                FLAVOR_STR: Template.Flavor.TINY,
-            },
-        }
-    },
-    {
-        "rhel-9-3": {
-            OS_VERSION_STR: "9.3",
-            IMAGE_NAME_STR: Images.Rhel.RHEL9_3_IMG,
-            IMAGE_PATH_STR: os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL9_3_IMG),
-            DV_SIZE_STR: Images.Rhel.DEFAULT_DV_SIZE,
-            TEMPLATE_LABELS_STR: {
-                OS_STR: "rhel9.3",
                 WORKLOAD_STR: Template.Workload.SERVER,
                 FLAVOR_STR: Template.Flavor.TINY,
             },
@@ -334,13 +317,13 @@ windows_os_matrix = [
 
 fedora_os_matrix = [
     {
-        "fedora-39": {
-            IMAGE_NAME_STR: Images.Fedora.FEDORA39_IMG,
-            IMAGE_PATH_STR: os.path.join(Images.Fedora.DIR, Images.Fedora.FEDORA39_IMG),
+        "fedora-38": {
+            IMAGE_NAME_STR: Images.Fedora.FEDORA38_IMG,
+            IMAGE_PATH_STR: os.path.join(Images.Fedora.DIR, Images.Fedora.FEDORA38_IMG),
             DV_SIZE_STR: Images.Fedora.DEFAULT_DV_SIZE,
             LATEST_RELEASE_STR: True,
             TEMPLATE_LABELS_STR: {
-                OS_STR: "fedora39",
+                OS_STR: "fedora38",
                 WORKLOAD_STR: Template.Workload.SERVER,
                 FLAVOR_STR: Template.Flavor.TINY,
             },
@@ -421,12 +404,6 @@ cnv_operators_matrix = CNV_OPERATORS
 vm_deploys = 1  # How many vm of each type to deploy
 linux_iterations = 250  # Number of migration iterations of linux VMs
 windows_iterations = 500  # Number of migration iterations of windows VMs
-
-# RHEL container disk image matrix
-cnv_rhel_container_disk_images_matrix = [
-    {"rhel8": {"RHEL_CONTAINER_DISK_IMAGE": Images.Rhel.RHEL8_REGISTRY_GUEST_IMG}},
-    {"rhel9": {"RHEL_CONTAINER_DISK_IMAGE": Images.Rhel.RHEL9_REGISTRY_GUEST_IMG}},
-]
 
 
 # Network configuration

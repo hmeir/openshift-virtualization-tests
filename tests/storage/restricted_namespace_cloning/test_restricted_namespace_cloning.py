@@ -25,8 +25,7 @@ from tests.storage.restricted_namespace_cloning.utils import (
     create_dv_negative,
     verify_snapshot_used_namespace_transfer,
 )
-from tests.storage.utils import verify_vm_disk_image_permission
-from utilities.storage import create_vm_from_dv
+from tests.storage.utils import create_vm_from_dv, verify_vm_disk_image_permission
 
 LOGGER = logging.getLogger(__name__)
 

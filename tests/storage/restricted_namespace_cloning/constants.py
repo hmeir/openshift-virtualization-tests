@@ -13,14 +13,15 @@ CREATE_DELETE_LIST_GET = ["create", "delete", "list", "get"]
 ALL = ["*"]
 
 PERMISSIONS_SRC = "permissions_src"
-PERMISSIONS_DST = "permissions_destination"
+PERMISSIONS_DST = "permissions_dst"
 VERBS_SRC = "verbs_src"
 VERBS_DST = "verbs_dst"
 
 TARGET_DV = "target-dv"
+PVC = "pvc"
 
-PERMISSIONS_SRC_SA = "perm_src_service_account"
-PERMISSIONS_DST_SA = "perm_destination_service_account"
+PERMISSIONS_SRC_SA = "permissions_src_sa"
+PERMISSIONS_DST_SA = "permissions_dst_sa"
 VERBS_SRC_SA = "verbs_src_sa"
 VERBS_DST_SA = "verbs_dst_sa"
 VM_FOR_TEST = "vm-for-test"

@@ -3,6 +3,7 @@ import shlex
 from pyhelper_utils.shell import run_ssh_commands
 
 from utilities.constants import (
+    GPU_DEVICE_ID,
     NVIDIA_GRID_DRIVER_NAME,
     OS_FLAVOR_WINDOWS,
     TCP_TIMEOUT_30SEC,
@@ -10,7 +11,7 @@ from utilities.constants import (
     VGPU_DEVICE_NAME,
     NamespacesNames,
 )
-from utilities.infra import get_daemonsets
+from utilities.infra import ExecCommandOnPod, get_daemonsets
 from utilities.virt import restart_vm_wait_for_running_vm, running_vm
 
 
@@ -130,6 +131,18 @@ def install_nvidia_drivers_on_windows_vm(vm):
     # Wait for Running VM, as only vGPU VM Reboots after installing NVIDIA GRID Drivers.
     if fetch_gpu_device_name_from_vm_instance(vm=vm) == VGPU_DEVICE_NAME:
         running_vm(vm=vm)
+
+
+def get_gpu_nodes(util_pods, nodes_list):
+    nodes = {}
+    for node in nodes_list:
+        pod_exec = ExecCommandOnPod(utility_pods=util_pods, node=node)
+        out = pod_exec.exec(
+            command="sudo /sbin/lspci -nnk | grep -A 3 '3D controller' || true"
+        )
+        if GPU_DEVICE_ID in out:
+            nodes.update({node: out})
+    return nodes
 
 
 def wait_for_manager_pods_deployed(admin_client, ds_name):

@@ -3,8 +3,8 @@ import shlex
 
 import pytest
 from netaddr import IPNetwork
+from ocp_resources.utils import TimeoutSampler
 from pyhelper_utils.shell import run_ssh_commands
-from timeout_sampler import TimeoutSampler
 
 from tests.network.constants import DHCP_IP_RANGE_START
 from utilities.constants import TIMEOUT_2MIN

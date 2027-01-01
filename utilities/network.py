@@ -23,11 +23,10 @@ from ocp_resources.node_network_state import NodeNetworkState
 from ocp_resources.pod import Pod
 from ocp_resources.sriov_network import SriovNetwork
 from ocp_resources.sriov_network_node_policy import SriovNetworkNodePolicy
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from pyhelper_utils.shell import run_ssh_commands
 from pytest_testconfig import config as py_config
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
-import utilities.constants
 import utilities.infra
 import utilities.virt
 from utilities.constants import (
@@ -39,11 +38,11 @@ from utilities.constants import (
     MTU_9000,
     OVS_BRIDGE,
     SRIOV,
+    TIMEOUT_1MIN,
     TIMEOUT_2MIN,
     TIMEOUT_5SEC,
     TIMEOUT_8MIN,
     TIMEOUT_30SEC,
-    TIMEOUT_90SEC,
     WORKERS_TYPE,
 )
 from utilities.hco import ResourceEditorValidateHCOReconcile
@@ -129,7 +128,7 @@ class BridgeNodeNetworkConfigurationPolicy(NodeNetworkConfigurationPolicy):
     def _does_port_match_type(nns, port_name, port_type):
         # From time to time the NNS interfaces take longer to get updated with the new port
         samples = TimeoutSampler(
-            wait_timeout=TIMEOUT_90SEC,
+            wait_timeout=TIMEOUT_1MIN,
             sleep=1,
             func=lambda: [
                 _iface for _iface in nns.interfaces if _iface["name"] == port_name
@@ -553,7 +552,6 @@ def network_nad(
     sriov_resource_name=None,
     sriov_network_namespace=None,
     network_name=None,
-    topology=None,
     add_resource_name=True,
     teardown=True,
 ):
@@ -561,7 +559,6 @@ def network_nad(
         "name": nad_name,
         "namespace": namespace.name,
         "teardown": teardown,
-        "vlan": vlan,
     }
     if nad_type == LINUX_BRIDGE:
         kwargs["cni_type"] = py_config["linux_bridge_cni"]
@@ -570,21 +567,22 @@ def network_nad(
         kwargs["mtu"] = mtu
         kwargs["macspoofchk"] = macspoofchk
         kwargs["add_resource_name"] = add_resource_name
+        kwargs["vlan"] = vlan
 
     if nad_type == SRIOV:
         kwargs["network_namespace"] = sriov_network_namespace
         kwargs["resource_name"] = sriov_resource_name
         kwargs["ipam"] = ipam
         kwargs["macspoofchk"] = macspoofchk
+        kwargs["vlan"] = vlan
 
     if nad_type == OVS_BRIDGE:
         kwargs["bridge_name"] = interface_name
         kwargs["mtu"] = mtu
+        kwargs["vlan"] = vlan
 
     if nad_type == FLAT_OVERLAY_STR:
         kwargs["network_name"] = network_name
-        kwargs["topology"] = topology
-        kwargs["mtu"] = mtu
 
     with utilities.infra.cluster_resource(NAD_TYPE[nad_type])(**kwargs) as nad:
         yield nad
@@ -792,7 +790,6 @@ def assert_ping_successful(
             dst_ip=dst_ip,
             packet_size=packet_size,
             count=count,
-            interface=interface,
         )
         == 0
     )

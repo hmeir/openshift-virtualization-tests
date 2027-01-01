@@ -1,28 +1,12 @@
-import http
-import logging
-
-import requests
-from bs4 import BeautifulSoup
-from kubernetes.dynamic.exceptions import ResourceNotFoundError
-from ocp_resources.virtual_machine_cluster_instance_types import (
-    VirtualMachineClusterInstancetype,
-)
+from ocp_resources.utils import LOGGER, TimeoutExpiredError, TimeoutSampler
 from ocp_resources.virtual_machine_instance_types import VirtualMachineInstancetype
 from ocp_resources.virtual_machine_preferences import VirtualMachinePreference
 from ocp_utilities.infra import cluster_resource
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
-from utilities.constants import GPU_DEVICE_ID, TIMEOUT_5SEC, TIMEOUT_10MIN
-from utilities.infra import ExecCommandOnPod
+from utilities.constants import TIMEOUT_10MIN
 from utilities.virt import VirtualMachineForTests, fedora_vm_body
 
-LOGGER = logging.getLogger(__name__)
-
 NUM_TEST_VMS = 3
-NOT_PUBLISHED_MESSAGE = (
-    "This documentation is a work in progress that aligns to preview releases of the next pending "
-    "OpenShift Container Platform version"
-)
 
 
 class InstanceTypeCommonFunctionClass:
@@ -97,29 +81,6 @@ class VirtualMachineInstanceTypeForTest(
         memory_huge_pages=None,
         **kwargs,
     ):
-        """
-        Virtual machine instance type creation
-
-        Args:
-            name (str): VM name
-            namespace (str): Namespace name
-            preferred_cpu_topology_value(int): value of cpu field defined in preferredCpuTopology
-            memory_requests(str): memory defined in the resources and request spec
-            client (DynamicClient, optional): admin client or unprivileged client
-            teardown (bool, default: True)
-            yaml_file (str, optional): yaml file for the resource
-            dedicated_cpu_placement(bool, optional): deploy VMI on a node with enough dedicated pCPUs and pin the vCPUs
-            cpu_model(str, optional): CPU model used by the VMI
-            cpu_isolate_emulator_thread(bool, optional): dedicated pCPU will be allocated for the VMI
-            to place the emulator thread on it
-            cpu_numa(dict, optional): settings for the guest NUMA topology
-            cpu_realtime(dict, optional): instructs the virt-launcher to tune the VMI for lower latency
-            gpus_list(list, optional): defines any GPU devices associated with the instancetype
-            host_devices_list(list, optional): defines any HostDevices associated with the instancetype
-            io_thread_policy(str, optional): IOThreadsPolicy to be used by the instancetype
-            launch_security(dict, optional): LaunchSecurity to be used by the instancetype
-            memory_huge_pages(str, optional): hugepage size, for x86_64 architecture valid values are 1Gi and 2Mi
-        """
         self.preferred_cpu_topology_value = preferred_cpu_topology_value
         self.memory_requests = memory_requests
         self.dedicated_cpu_placement = dedicated_cpu_placement
@@ -180,8 +141,8 @@ class VirtualMachinePreferenceCommonFunctionClass:
             vm_preference_spec["features"] = self.features
         if self.firmware:
             vm_preference_spec["firmware"] = self.firmware
-        if self.machine_type:
-            vm_preference_spec["machine"] = {"preferredMachineType": self.machine_type}
+        if self.machine:
+            vm_preference_spec["machine"] = self.machine
         if self.storage_class:
             vm_preference_spec["volumes"] = {
                 "preferredStorageClassName": self.storage_class
@@ -205,29 +166,10 @@ class VirtualMachinePreferenceForTest(
         devices=None,
         features=None,
         firmware=None,
-        machine_type=None,
+        machine=None,
         storage_class=None,
         **kwargs,
     ):
-        """
-        Virtual machine preference creation
-
-        Args:
-            name (str): VM name
-            namespace (str): Namespace name
-            client (:obj:`DynamicClient`, optional): admin client or unprivileged client
-            teardown (bool, default: True)
-            yaml_file (str, optional): yaml file for the resource
-            clock_timezone (str, optional): preferred time zone
-            clock_utc_seconds_offset (int, optional): preferred offset in seconds relative to UTC
-            clock_preferred_timer (dict, optional): preferences of timers attached to the vmi
-            cpu_topology (str, optional): preferred CPU topology
-            devices (dict, optional): preferences associated with the Devices attribute of a VMI DomainSpec
-            features (dict, optional): preferences associated with the Features attribute of a VMI DomainSpec
-            firmware (dict, optional): preferences associated with the Firmware attribute of a VMI DomainSpec
-            machine_type (str, optional): preferred machine type to use
-            storage_class (str, optional): preferred storage class name to use
-        """
         self.clock_timezone = clock_timezone
         self.clock_utc_seconds_offset = clock_utc_seconds_offset
         self.clock_preferred_timer = clock_preferred_timer
@@ -235,7 +177,7 @@ class VirtualMachinePreferenceForTest(
         self.devices = devices
         self.features = features
         self.firmware = firmware
-        self.machine_type = machine_type
+        self.machine = machine
         self.storage_class = storage_class
         super(VirtualMachinePreference, self).__init__(
             name=name,
@@ -248,12 +190,7 @@ class VirtualMachinePreferenceForTest(
 
 
 def create_vms(
-    name_prefix,
-    namespace_name,
-    vm_count=NUM_TEST_VMS,
-    client=None,
-    ssh=True,
-    node_selector_labels=None,
+    name_prefix, namespace_name, vm_count=NUM_TEST_VMS, client=None, ssh=True
 ):
     """
     Create n number of fedora vms.
@@ -262,7 +199,6 @@ def create_vms(
         name_prefix (str): prefix to be used to name virtualmachines
         namespace_name (str): Namespace to be used for vm creation
         vm_count (int): Number of vms to be created
-        node_selector_labels (str): Labels for node selector.
         client (DynamicClient): DynamicClient object
         ssh (bool): enable SSH on the VM
 
@@ -276,7 +212,6 @@ def create_vms(
             name=vm_name,
             namespace=namespace_name,
             body=fedora_vm_body(name=vm_name),
-            node_selector_labels=node_selector_labels,
             teardown=False,
             running=True,
             ssh=ssh,
@@ -286,145 +221,37 @@ def create_vms(
     return vms_list
 
 
-def wait_for_cr_labels_change(expected_value, component, timeout=TIMEOUT_10MIN):
+def wait_for_cr_labels_change(expected_value, component):
     """
     Waits for CR metadata.labels to reach expected values
 
     Args:
         expected_value (dict): expected value for metadata.labels
         component (Resource): Resource object
-        timeout(int): Timeout value in seconds
+
+    Returns:
+        bool: Indicates a match is found
 
     Raises:
         TimeoutExpiredError: If the CR's metadata.labels does not match with expected value.
     """
     samplers = TimeoutSampler(
-        wait_timeout=timeout,
-        sleep=TIMEOUT_5SEC,
-        func=lambda: component.labels,
+        wait_timeout=TIMEOUT_10MIN,
+        sleep=5,
+        func=lambda: component.instance.metadata.labels,
     )
-    labels = None
+    label = None
     try:
-        for labels in samplers:
-            if labels == expected_value:
+        for label in samplers:
+            if label == expected_value:
                 LOGGER.info(
                     f"For {component.name}: Found expected spec values: '{expected_value}'"
                 )
-                return
+                return True
 
     except TimeoutExpiredError:
         LOGGER.error(
             f"{component.name}: Timed out waiting for CR labels to reach expected value: '{expected_value}'"
-            f" current value:'{labels}'"
+            f" current value:'{label}'"
         )
         raise
-
-
-def get_gpu_nodes(util_pods, nodes_list):
-    nodes = {}
-    for node in nodes_list:
-        pod_exec = ExecCommandOnPod(utility_pods=util_pods, node=node)
-        out = pod_exec.exec(
-            command="sudo /sbin/lspci -nnk | grep -A 3 '3D controller' || true"
-        )
-        if GPU_DEVICE_ID in out:
-            nodes.update({node: out})
-    return nodes
-
-
-class VirtualMachineClusterInstanceTypeForTest(
-    InstanceTypeCommonFunctionClass, VirtualMachineClusterInstancetype
-):
-    def __init__(
-        self,
-        name,
-        preferred_cpu_topology_value,
-        memory_requests,
-        client=None,
-        teardown=True,
-        yaml_file=None,
-        dedicated_cpu_placement=None,
-        cpu_model=None,
-        cpu_isolate_emulator_thread=None,
-        cpu_numa=None,
-        cpu_realtime=None,
-        gpus_list=None,
-        host_devices_list=None,
-        io_thread_policy=None,
-        launch_security=None,
-        memory_huge_pages=None,
-        **kwargs,
-    ):
-        """
-        Virtual machine cluster instance type creation
-        Args:
-            name (str): VM name
-            preferred_cpu_topology_value(int): value of cpu field defined in preferredCpuTopology
-            memory_requests(str): memory defined in the resources and request spec
-            client (DynamicClient, optional): admin client or unprivileged client
-            teardown (bool, default: True)
-            yaml_file (str, optional): yaml file for the resource
-            dedicated_cpu_placement(bool, optional): deploy VMI on a node with enough dedicated pCPUs and pin the vCPUs
-            cpu_model(str, optional): CPU model used by the VMI
-            cpu_isolate_emulator_thread(bool, optional): dedicated pCPU will be allocated for the VMI
-            to place the emulator thread on it
-            cpu_numa(dict, optional): settings for the guest NUMA topology
-            cpu_realtime(dict, optional): instructs the virt-launcher to tune the VMI for lower latency
-            gpus_list(list, optional): defines any GPU devices associated with the instancetype
-            host_devices_list(list, optional): defines any HostDevices associated with the instancetype
-            io_thread_policy(str, optional): IOThreadsPolicy to be used by the instancetype
-            launch_security(dict, optional): LaunchSecurity to be used by the instancetype
-            memory_huge_pages(str, optional): hugepage size, for x86_64 architecture valid values are 1Gi and 2Mi
-        """
-        self.preferred_cpu_topology_value = preferred_cpu_topology_value
-        self.memory_requests = memory_requests
-        self.dedicated_cpu_placement = dedicated_cpu_placement
-        self.cpu_model = cpu_model
-        self.cpu_isolate_emulator_thread = cpu_isolate_emulator_thread
-        self.cpu_numa = cpu_numa
-        self.cpu_realtime = cpu_realtime
-        self.gpus_list = gpus_list
-        self.host_devices_list = host_devices_list
-        self.io_thread_policy = io_thread_policy
-        self.launch_security = launch_security
-        self.memory_huge_pages = memory_huge_pages
-        super(VirtualMachineClusterInstancetype, self).__init__(
-            name=name,
-            client=client,
-            teardown=teardown,
-            yaml_file=yaml_file,
-            **kwargs,
-        )
-
-
-def validate_runbook_url_exists(url, alert_name=None, production=False):
-    response = requests.get(url, allow_redirects=False)
-    LOGGER.info(response)
-    if response.status_code != http.HTTPStatus.OK:
-        return f"{url} validation failed: {response}"
-    if production:
-        assert alert_name
-        url_link = f"#virt-runbook-{alert_name}"
-        if NOT_PUBLISHED_MESSAGE in response.text:
-            LOGGER.error(
-                f"{url} found with message {NOT_PUBLISHED_MESSAGE}: {response.content}"
-            )
-            return f"{url} not published yet."
-        soup = BeautifulSoup(response.content)
-        for link in soup.findAll("a"):
-            url_str = link.get("href")
-            if url_str and url_str.endswith(url_link):
-                LOGGER.info(f"Alert link is found : {link}")
-                return
-        LOGGER.warning(f"Alert url {url} not found for alert {alert_name}")
-        return f"Alert url {url} not found"
-
-
-def get_image_from_csv(image_string, csv_related_images):
-    for image in csv_related_images:
-        if image_string in image["image"]:
-            return image["image"]
-
-    raise ResourceNotFoundError(
-        f"no image with the string {image_string} was found in the csv_dict"
-    )

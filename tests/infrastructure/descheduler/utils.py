@@ -8,7 +8,7 @@ from ocp_resources.configmap import ConfigMap
 from ocp_resources.deployment import Deployment
 from ocp_resources.pod import Pod
 from ocp_resources.resource import ResourceEditor
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 
 from tests.infrastructure.descheduler.constants import (
     DESCHEDULER_POD_LABEL,
@@ -51,7 +51,7 @@ class VirtualMachineForDeschedulerTest(VirtualMachineForTests):
         self,
         name,
         namespace,
-        memory_guest,
+        memory_requests,
         client,
         cpu_model,
         body,
@@ -63,7 +63,7 @@ class VirtualMachineForDeschedulerTest(VirtualMachineForTests):
             name=name,
             namespace=namespace,
             client=client,
-            memory_guest=memory_guest,
+            memory_requests=memory_requests,
             cpu_model=cpu_model,
             body=body,
             cpu_requests=cpu_requests,
@@ -411,7 +411,7 @@ def deploy_vms(
             namespace=namespace_name,
             client=client,
             cpu_requests=deployment_size["cpu"],
-            memory_guest=deployment_size["memory"].bytes,
+            memory_requests=deployment_size["memory"].bytes,
             cpu_model=cpu_model,
             descheduler_eviction=descheduler_eviction,
             body=fedora_vm_body(name=vm_name),

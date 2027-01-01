@@ -15,9 +15,7 @@ def updated_default_storage_class_scope_function(
         patches={
             sc: {
                 "metadata": {
-                    "annotations": {
-                        StorageClass.Annotations.IS_DEFAULT_VIRT_CLASS: "true"
-                    },
+                    "annotations": {StorageClass.Annotations.IS_DEFAULT_CLASS: "true"},
                     "name": sc_name,
                 }
             }

@@ -29,6 +29,7 @@ from tests.install_upgrade_operators.must_gather.utils import (
     check_resource,
     compare_resource_contents,
     compare_webhook_svc_contents,
+    get_must_gather_output_file,
 )
 from utilities.constants import (
     BRIDGE_MARKER,
@@ -39,7 +40,6 @@ from utilities.constants import (
     VM_CRD,
     NamespacesNames,
 )
-from utilities.must_gather import get_must_gather_output_file
 
 pytestmark = [pytest.mark.sno, pytest.mark.post_upgrade]
 LOGGER = logging.getLogger(__name__)
@@ -135,8 +135,8 @@ class TestMustGatherCluster:
             namespace for namespace in match_output if namespace in upstream_namespaces
         ]
         assert not matching_upstream_namespaces, (
-            "Found namespace errors in must-gather for the following"
-            f" namespaces {matching_upstream_namespaces}"
+            "Found namespace errors in must-gather for the following "
+            f"namespaces {matching_upstream_namespaces}"
         )
 
     @pytest.mark.parametrize(

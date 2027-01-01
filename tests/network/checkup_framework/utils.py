@@ -4,8 +4,8 @@ import re
 
 from ocp_resources.configmap import ConfigMap
 from ocp_resources.job import Job
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_utilities.infra import cluster_resource
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from utilities.constants import TIMEOUT_4MIN, TIMEOUT_5SEC, TIMEOUT_11MIN
 from utilities.exceptions import ResourceValueError

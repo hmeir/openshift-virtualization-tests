@@ -12,10 +12,7 @@ from pytest_testconfig import config as py_config
 from tests.os_params import RHEL_LATEST, RHEL_LATEST_LABELS, RHEL_LATEST_OS
 from utilities.constants import TIMEOUT_3MIN
 from utilities.hco import ResourceEditorValidateHCOReconcile
-from utilities.virt import (
-    running_vm,
-    vm_instance_from_template,
-)
+from utilities.virt import running_vm, vm_instance_from_template
 
 pytestmark = [
     pytest.mark.post_upgrade,

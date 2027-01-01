@@ -2,6 +2,7 @@ import logging
 import random
 
 import pytest
+from kubernetes.dynamic.exceptions import ResourceNotFoundError
 from ocp_resources.role import Role
 from ocp_resources.role_binding import RoleBinding
 from ocp_resources.service_account import ServiceAccount
@@ -10,9 +11,13 @@ from ocp_utilities.infra import cluster_resource
 from tests.network.checkup_framework.constants import (
     CHECKUP_NAD,
     CHECKUP_NODE_LABEL,
+    CREATE_STR,
+    DELETE_STR,
     DISCONNECTED_STR,
+    GET_STR,
     NONEXISTING_CONFIGMAP,
     SRIOV_CHECKUP_NAD,
+    UPDATE_STR,
 )
 from tests.network.checkup_framework.utils import (
     MAX_DESIRED_LATENCY_MILLISECONDS,
@@ -21,15 +26,7 @@ from tests.network.checkup_framework.utils import (
     create_latency_job,
     wait_for_job_failure,
 )
-from tests.utils import get_image_from_csv
-from utilities.constants import (
-    CREATE_STR,
-    DELETE_STR,
-    GET_STR,
-    LINUX_BRIDGE,
-    SRIOV,
-    UPDATE_STR,
-)
+from utilities.constants import LINUX_BRIDGE, SRIOV
 from utilities.infra import create_ns, label_nodes
 from utilities.network import network_device, network_nad
 
@@ -46,10 +43,14 @@ def checkup_ns(unprivileged_client):
 
 
 @pytest.fixture(scope="module")
-def vm_latency_checkup_image_url(csv_related_images_scope_session):
-    return get_image_from_csv(
-        image_string="vm-network-latency-checkup",
-        csv_related_images=csv_related_images_scope_session,
+def vm_latency_checkup_image_url(csv_scope_session):
+    latency_checkup_string = "vm-network-latency-checkup"
+    for image in csv_scope_session.instance.spec.relatedImages:
+        if latency_checkup_string in image["image"]:
+            return image["image"]
+
+    raise ResourceNotFoundError(
+        f"No image with the string {latency_checkup_string} was found in the csv_dict"
     )
 
 

@@ -4,8 +4,8 @@ from copy import deepcopy
 import pytest
 from _pytest.outcomes import Failed
 from benedict import benedict
-from kubernetes.dynamic.exceptions import ForbiddenError
 from ocp_resources.resource import ResourceEditor
+from ocp_resources.utils import TimeoutExpiredError
 
 from tests.install_upgrade_operators.constants import (
     CUSTOM_DATASOURCE_NAME,
@@ -98,7 +98,7 @@ def test_disable_template_annotation_value(
 ):
     try:
         with pytest.raises(
-            ForbiddenError,
+            TimeoutExpiredError,
             match=INVALID_ANNOTATION,
         ):
             editor_hyperconverged_custom_template.update(backup_resources=True)

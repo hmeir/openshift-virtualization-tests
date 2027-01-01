@@ -12,9 +12,6 @@ from ocp_utilities.infra import cluster_resource
 from tests.storage.constants import FEDORA_IMAGE, HPP_STORAGE_CLASSES
 from tests.storage.utils import (
     clean_up_multiprocess,
-    create_cirros_dv,
-    create_pod_for_pvc,
-    get_file_url,
     wait_for_processes_exit_successfully,
 )
 from utilities.constants import (
@@ -25,9 +22,8 @@ from utilities.constants import (
     Images,
 )
 from utilities.exceptions import ProcessWithException
-from utilities.infra import NON_EXIST_URL
 from utilities.network import network_device, network_nad
-from utilities.storage import create_dv, sc_volume_binding_mode_is_wffc
+from utilities.storage import sc_volume_binding_mode_is_wffc
 from utilities.virt import VirtualMachineForTests
 
 LOGGER = logging.getLogger(__name__)
@@ -35,8 +31,8 @@ BRIDGE_NAME = "br1-dv"
 
 
 @pytest.fixture()
-def skip_non_shared_storage(storage_class_name_scope_function):
-    if storage_class_name_scope_function in HPP_STORAGE_CLASSES:
+def skip_non_shared_storage(storage_class_matrix__function__):
+    if [*storage_class_matrix__function__][0] in HPP_STORAGE_CLASSES:
         pytest.skip("Skipping when storage is non-shared")
 
 
@@ -76,71 +72,6 @@ def pvc_original_timestamp(
     cirros_pvc,
 ):
     return cirros_pvc.instance.metadata.creationTimestamp
-
-
-@pytest.fixture()
-def dv_non_exist_url(namespace, storage_class_name_scope_module):
-    with create_dv(
-        dv_name=f"cnv-876-{storage_class_name_scope_module}",
-        namespace=namespace.name,
-        url=NON_EXIST_URL,
-        size=Images.Cirros.DEFAULT_DV_SIZE,
-        storage_class=storage_class_name_scope_module,
-    ) as dv:
-        yield dv
-
-
-@pytest.fixture()
-def dv_from_http_import(
-    request,
-    namespace,
-    storage_class_name_scope_module,
-    images_internal_http_server,
-):
-    with create_dv(
-        dv_name=f"{request.param.get('dv_name', 'http-dv')}-{storage_class_name_scope_module}",
-        namespace=namespace.name,
-        url=get_file_url(
-            url=images_internal_http_server[request.param["source"]],
-            file_name=request.param["file_name"],
-        ),
-        content_type=request.param["content_type"],
-        cert_configmap=request.param.get("configmap_name", None),
-        size=request.param["size"],
-        storage_class=storage_class_name_scope_module,
-    ) as dv:
-        yield dv
-
-
-@pytest.fixture()
-def running_pod_with_dv_pvc(
-    storage_class_matrix__module__,
-    storage_class_name_scope_module,
-    dv_from_http_import,
-):
-    dv_from_http_import.wait_for_dv_success()
-    with create_pod_for_pvc(
-        pvc=dv_from_http_import.pvc,
-        volume_mode=storage_class_matrix__module__[storage_class_name_scope_module][
-            "volume_mode"
-        ],
-    ) as pod:
-        yield pod
-
-
-@pytest.fixture(scope="module")
-def cirros_dv_unprivileged(
-    namespace,
-    storage_class_name_scope_module,
-    unprivileged_client,
-):
-    yield from create_cirros_dv(
-        namespace=namespace.name,
-        name=f"cirros-dv-{storage_class_name_scope_module}",
-        storage_class=storage_class_name_scope_module,
-        client=unprivileged_client,
-        dv_size=Images.Cirros.DEFAULT_DV_SIZE,
-    )
 
 
 @pytest.fixture()

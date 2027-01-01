@@ -1,7 +1,8 @@
 import logging
 
 from dictdiffer import diff
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
+from ocp_resources.resource import ResourceEditor
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 
 from tests.install_upgrade_operators.strict_reconciliation.constants import (
     KV_CR_FEATUREGATES_HCO_CR_DEFAULTS,
@@ -10,10 +11,8 @@ from tests.install_upgrade_operators.utils import (
     get_function_name,
     get_network_addon_config,
 )
-from utilities.constants import (
-    TIMEOUT_3MIN,
-    TIMEOUT_5SEC,
-)
+from tests.utils import wait_for_cr_labels_change
+from utilities.constants import TIMEOUT_3MIN
 from utilities.hco import get_hco_spec
 from utilities.infra import get_hyperconverged_resource
 from utilities.storage import get_hyperconverged_cdi
@@ -157,6 +156,35 @@ def wait_for_fg_update(admin_client, hco_namespace, expected_fg, validate_func):
         raise
 
 
+def update_resource_label(component):
+    """
+    Adds a label to a CR and waits for an expected value to be updated in the CR.
+    Note: This does not need to be undone, since the expected behavior is the cr would be reconciled.
+
+    Args:
+        component (Resource): Resource object
+
+    Returns:
+        str: error message on encountering TimeoutExpiredError when waiting for CR label change or empty string on
+        success
+    """
+    expected_labels_value = component.instance.metadata.labels
+    resource_update = ResourceEditor(
+        patches={component: {"metadata": {"labels": {"temp_label": "test"}}}}
+    )
+    resource_update.update(backup_resources=False)
+    try:
+        wait_for_cr_labels_change(
+            expected_value=expected_labels_value, component=component
+        )
+        return ""
+    except TimeoutExpiredError:
+        return (
+            f"For {component.name} timed out waiting for labels to be updated to {expected_labels_value},"
+            f" current value: {component.instance.metadata.labels}"
+        )
+
+
 def get_hco_related_object_version(client, hco_namespace, resource_name, resource_kind):
     """
     Gets related object version from hco.status.relatedObject
@@ -182,7 +210,7 @@ def get_hco_related_object_version(client, hco_namespace, resource_name, resourc
 
 
 def wait_for_hco_related_object_version_change(
-    admin_client, hco_namespace, resource, resource_kind
+    admin_client, hco_namespace, component, resource_kind
 ):
     """
     Waits for hco.status.relatedObject to get updated with expected resourceVersion value
@@ -190,20 +218,20 @@ def wait_for_hco_related_object_version_change(
     Args:
         admin_client (DynamicClient): Dynamic client object
         hco_namespace (Namespace): Namespace object
-        resource (Resource): Resource object
+        component (Resource): Resource object
         resource_kind (str): resource kind
 
-    Raises:
-        TimeoutExpiredError: if related objects are not reconciled, if resourceVersion is not updated for HCO
+    Returns:
+        str: empty, in case a match found, else, error string
     """
-    resource_name = resource.name
-    expected_version = resource.instance.metadata.resourceVersion
+    resource_name = component.name
+    expected_version = component.instance.metadata.resourceVersion
     LOGGER.info(
         f"waiting for {resource_name}/{resource_kind} to reach {expected_version}"
     )
     samplers = TimeoutSampler(
         wait_timeout=TIMEOUT_3MIN,
-        sleep=TIMEOUT_5SEC,
+        sleep=5,
         func=get_hco_related_object_version,
         client=admin_client,
         hco_namespace=hco_namespace,
@@ -211,6 +239,7 @@ def wait_for_hco_related_object_version_change(
         resource_name=resource_name,
     )
     resource_version = None
+    error = ""
     try:
         for resource_version in samplers:
             if resource_version >= expected_version:
@@ -218,70 +247,97 @@ def wait_for_hco_related_object_version_change(
                     f"For {resource_name}, current resource version {resource_version} >= {expected_version}"
                     f" value in hco.status.relatedObjects."
                 )
-                return
+                return error
 
     except TimeoutExpiredError:
-        LOGGER.error(
+        error = (
             f"Component: {resource_name}/{resource_kind} hco.status.relatedObjects was not updated with correct "
             f"resource version: {expected_version}. Actual value: {resource_version}"
         )
-        raise
+        LOGGER.error(error)
+        return error
 
 
 def validate_related_objects(
-    admin_client, hco_namespace, resource, pre_update_resource_version
+    related_object_dict, ocp_resource_by_name, admin_client, hco_namespace
 ):
     """
     Validates a given related object gets reconciled, appropriate resourceVersion gets reported
 
     Args:
+        related_object (object): A given related object
+        ocp_resources_submodule_list (list): list of ocp_resources submodules
         admin_client (DynamicClient): Dynamic client object
         hco_namespace (Namespace): Namespace object
-        resource (Resource): Resource object
-        pre_update_resource_version (str): The pre-update resource version
+
+    Raises:
+        AssertionError: if related objects are not reconciled, if resourceVersion is not updated for HCO
     """
-    wait_for_resource_version_update(
-        resource=resource,
-        pre_update_resource_version=pre_update_resource_version,
+    pre_update_resource_version = related_object_dict["resourceVersion"]
+
+    error_update_label = update_resource_label(
+        component=ocp_resource_by_name,
     )
-    wait_for_hco_related_object_version_change(
+    assert not error_update_label, error_update_label
+
+    error_resource_version_update = wait_for_resource_version_update(
+        pre_update_resource_version=pre_update_resource_version,
+        component=ocp_resource_by_name,
+    )
+    assert not error_resource_version_update, error_resource_version_update
+
+    error_resource_version_value = wait_for_hco_related_object_version_change(
         admin_client=admin_client,
         hco_namespace=hco_namespace,
-        resource=resource,
-        resource_kind=resource.kind,
+        component=ocp_resource_by_name,
+        resource_kind=related_object_dict["kind"],
     )
+    assert not error_resource_version_value, error_resource_version_value
 
 
-def wait_for_resource_version_update(resource, pre_update_resource_version):
+def wait_for_resource_version_update(component, pre_update_resource_version):
     """
     Validates a resource is getting reconciled post patch command
 
     Args:
-        resource (Resource): Resource object to be checked
+        component (Resource): Resource object to be checked
         pre_update_resource_version (str): string indicating pre patch resource version
 
     Returns:
         str: Errors indicating the failure in reconciliation.
     """
+    LOGGER.info(
+        f"For {component.name} waiting for resourceVersion to change from {pre_update_resource_version}"
+    )
     samplers = TimeoutSampler(
         wait_timeout=TIMEOUT_3MIN,
-        sleep=TIMEOUT_5SEC,
-        func=lambda: resource.instance.metadata.resourceVersion
+        sleep=5,
+        func=lambda: component.instance.metadata.resourceVersion
         != pre_update_resource_version,
     )
     try:
         for sample in samplers:
             if sample:
-                LOGGER.info(
-                    f"For {resource.name} resourceVersion changed from {pre_update_resource_version} "
-                    f"to {resource.instance.metadata.resourceVersion}"
-                )
                 return
     except TimeoutExpiredError:
-        LOGGER.error(
-            f"For {resource.name} resourceVersion did not change from {pre_update_resource_version}"
-        )
-        raise
+        error = f"For {component.name} resourceVersion did not change from {pre_update_resource_version}"
+        LOGGER.error(error)
+        return error
+
+
+def wait_for_resource_version_change(resource, starting_resource_version):
+    LOGGER.info(
+        f"For {resource.name} waiting for resourceVersion to change from {starting_resource_version}"
+    )
+    samplers = TimeoutSampler(
+        wait_timeout=TIMEOUT_3MIN,
+        sleep=5,
+        func=lambda: resource.instance.metadata.resourceVersion
+        != starting_resource_version,
+    )
+    for sample in samplers:
+        if sample:
+            return True
 
 
 def get_resource_object(resource, resource_name, resource_namespace):

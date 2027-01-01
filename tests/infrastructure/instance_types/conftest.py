@@ -9,9 +9,9 @@ from ocp_resources.virtual_machine_cluster_preferences import (
 from ocp_utilities.infra import cluster_resource
 
 from tests.infrastructure.instance_types.utils import (
+    VirtualMachineClusterInstanceTypeForTest,
     VirtualMachineClusterPreferenceForTest,
 )
-from tests.utils import VirtualMachineClusterInstanceTypeForTest
 
 COMMON_INSTANCETYPE_SELECTOR = (
     f"{Resource.ApiGroup.APP_KUBERNETES_IO}/name=common-instancetypes"

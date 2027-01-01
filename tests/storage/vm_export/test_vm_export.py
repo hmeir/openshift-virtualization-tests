@@ -56,35 +56,31 @@ def test_fail_to_vmexport_with_unprivileged_client_no_permissions(
 
 
 @pytest.mark.parametrize(
-    "cirros_vm_name, cirros_snapshots_with_content",
+    "cirros_vm_name, snapshots_with_content",
     [
         pytest.param(
             {"vm_name": "vm-cnv-9903"},
             {"number_of_snapshots": 1},
-            marks=(
-                pytest.mark.polarion("CNV-9903"),
-                pytest.mark.gating(),
-            ),
+            marks=pytest.mark.polarion("CNV-9903"),
         ),
     ],
     indirect=True,
 )
 def test_vmexport_snapshot_manifests(
     namespace,
-    vmexport_from_vmsnapshot,
     vm_from_vmexport,
 ):
+    running_vm(vm=vm_from_vmexport, wait_for_interfaces=False)
     pvc_name = vm_from_vmexport.instance.to_dict()["spec"]["dataVolumeTemplates"][0][
         "metadata"
     ]["name"]
     source_pvc_sha256sum = get_pvc_sha256sum(
-        pvc_name=f"{vmexport_from_vmsnapshot.name}-{pvc_name}",
-        pvc_namespace=namespace.name,
+        pvc_name=pvc_name, pvc_namespace=namespace.name
     )
     target_pvc_sha256sum = get_pvc_sha256sum(
-        pvc_name=pvc_name, pvc_namespace=vm_from_vmexport.namespace
+        pvc_name=pvc_name,
+        pvc_namespace=vm_from_vmexport.namespace,
     )
-    running_vm(vm=vm_from_vmexport, wait_for_interfaces=False)
     assert (
         source_pvc_sha256sum == target_pvc_sha256sum
     ), f"Source sha256sum: '\n'{source_pvc_sha256sum} is not equal to the target: '\n'{target_pvc_sha256sum}"

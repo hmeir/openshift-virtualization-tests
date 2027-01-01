@@ -2,13 +2,13 @@ import logging
 from datetime import datetime
 
 import pytest
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_resources.virtual_machine import VirtualMachine
 from ocp_resources.virtual_machine_instance_migration import (
     VirtualMachineInstanceMigration,
 )
 from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import py_config
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from utilities.constants import (
     DATA_SOURCE_NAME,
@@ -176,11 +176,11 @@ def wait_for_automatic_vm_migrations(vm_list):
         raise
 
 
-def validate_vms_pod_updated(admin_client, hco_namespace, hco_target_version, vm_list):
+def validate_vms_pod_updated(admin_client, hco_namespace, hco_target_csv_name, vm_list):
     csv = get_csv_by_name(
         admin_client=admin_client,
         namespace=hco_namespace.name,
-        csv_name=hco_target_version,
+        csv_name=hco_target_csv_name,
     )
     target_related_images = get_related_images_name_and_version(csv=csv)
     return [

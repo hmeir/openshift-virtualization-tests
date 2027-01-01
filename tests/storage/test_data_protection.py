@@ -7,11 +7,11 @@ CDI data protection test suite
 import logging
 
 import pytest
-from kubernetes.dynamic.exceptions import BadRequestError
 from ocp_resources.cdi import CDI
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_utilities.infra import cluster_resource
+from openshift.dynamic.exceptions import BadRequestError
 from pytest_testconfig import config as py_config
 
 from utilities.constants import TIMEOUT_5MIN, Images

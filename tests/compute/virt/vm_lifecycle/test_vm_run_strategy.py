@@ -8,13 +8,12 @@ import re
 
 import pytest
 from kubernetes.client.rest import ApiException
-from ocp_resources.pod import Pod
 from ocp_resources.resource import ResourceEditor
+from ocp_resources.utils import TimeoutSampler
 from ocp_resources.virtual_machine import VirtualMachine
 from ocp_resources.virtual_machine_instance import VirtualMachineInstance
 from pytest_testconfig import py_config
 from rrmngmnt import power_manager
-from timeout_sampler import TimeoutSampler
 
 from tests.os_params import RHEL_LATEST, RHEL_LATEST_OS
 from utilities.constants import TIMEOUT_10MIN
@@ -77,17 +76,14 @@ RUN_STRATEGY_DICT = {
 # expected statuses for vmi and virt-launcher pod after shutdown from inside vm
 RUN_STRATEGY_SHUTDOWN_STATUS = {
     MANUAL: {
-        "vmi": VirtualMachineInstance.Status.SUCCEEDED,
-        "launcher_pod": Pod.Status.SUCCEEDED,
+        "vmi": "Succeeded",
+        "launcher_pod": "Succeeded",
     },
     RERUNONFAILURE: {
         "vmi": None,
         "launcher_pod": None,
     },
-    ALWAYS: {
-        "vmi": VirtualMachineInstance.Status.RUNNING,
-        "launcher_pod": Pod.Status.RUNNING,
-    },
+    ALWAYS: {"vmi": "Running", "launcher_pod": "Running"},
 }
 
 
@@ -163,10 +159,10 @@ def run_vm_action(vm, vm_action, expected_exceptions=None):
             break
 
 
-def verify_vm_ready_status(vm, ready_status=True):
-    LOGGER.info(f"Verify VM ready status: {ready_status}")
-    vm.wait_for_ready_status(status=ready_status, timeout=TIMEOUT_10MIN)
-    if ready_status:
+def verify_vm_vmi_status(vm, ready):
+    LOGGER.info(f"Verify VMI status: {ready}")
+    vm.wait_for_ready_status(status=ready, timeout=TIMEOUT_10MIN)
+    if ready:
         running_vm(vm=vm)
 
 
@@ -182,7 +178,7 @@ def verify_vm_action(vm, vm_action, run_strategy):
         vm_action=vm_action,
         expected_exceptions=run_strategy_policy.get("expected_exceptions"),
     )
-    verify_vm_ready_status(vm=vm, ready_status=run_strategy_policy["status"])
+    verify_vm_vmi_status(vm=vm, ready=run_strategy_policy["status"])
     verify_vm_run_strategy(vm=vm, run_strategy=run_strategy_policy["run_strategy"])
 
 
@@ -192,14 +188,14 @@ def pause_unpause_vmi_and_verify_status(vm):
         vm.printable_status == vm.Status.PAUSED
     ), f"VM is not paused, status: {vm.printable_status}"
     vm.vmi.unpause(wait=True)
-    verify_vm_ready_status(vm=vm)
+    verify_vm_vmi_status(vm=vm, ready=True)
 
 
 def migrate_validate_run_strategy_vm(vm, run_strategy):
     LOGGER.info(f"The VM migration with runStrategy {run_strategy}")
-    verify_vm_ready_status(vm=vm)
+    verify_vm_vmi_status(vm=vm, ready=True)
     migrate_vm_and_verify(vm=vm)
-    verify_vm_ready_status(vm=vm)
+    verify_vm_vmi_status(vm=vm, ready=True)
     verify_vm_run_strategy(vm=vm, run_strategy=run_strategy)
 
 

@@ -7,6 +7,7 @@ import pytest
 from ocp_resources.cdi import CDI
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
+from ocp_resources.storage_profile import StorageProfile
 from ocp_utilities.infra import cluster_resource
 
 from tests.storage.utils import create_cirros_vm
@@ -26,6 +27,20 @@ def assert_fs_overhead_added(actual_size, requested_size):
     assert (
         expected_size == requested_size
     ), f"actual size: {actual_size}, expected size: {expected_size}, requested size: {requested_size}"
+
+
+@pytest.fixture()
+def skip_if_cannot_specify_volume_mode_in_virtctl(
+    storage_class_with_filesystem_volume_mode,
+):
+    volume_mode = cluster_resource(StorageProfile)(
+        name=storage_class_with_filesystem_volume_mode
+    ).instance.status["claimPropertySets"][0]["volumeMode"]
+    if volume_mode != DataVolume.VolumeMode.FILE:
+        pytest.skip(
+            f"Skipping the test because volume mode of storage class {storage_class_with_filesystem_volume_mode} "
+            f"is {volume_mode} and can't be alterrated"
+        )
 
 
 @pytest.fixture(scope="module")
@@ -81,7 +96,6 @@ def uploaded_cirros_dv(
         size=Images.Cirros.DEFAULT_DV_SIZE,
         image_path=downloaded_cirros_image_full_path,
         storage_class=storage_class_with_filesystem_volume_mode,
-        volume_mode=DataVolume.VolumeMode.FILE,
         insecure=True,
     ):
         yield cluster_resource(DataVolume)(name=dv_name, namespace=namespace.name)
@@ -110,6 +124,7 @@ def test_import_vm_with_specify_fs_overhead(
 
 @pytest.mark.polarion("CNV-8637")
 def test_upload_dv_with_specify_fs_overhead(
+    skip_if_cannot_specify_volume_mode_in_virtctl,
     updated_fs_overhead_20_with_hco,
     uploaded_cirros_dv,
 ):

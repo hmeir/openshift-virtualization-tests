@@ -3,10 +3,10 @@ import logging
 
 import pytest
 from benedict import benedict
-from kubernetes.dynamic.exceptions import ResourceNotFoundError
 from ocp_resources.cdi import CDI
 from ocp_resources.data_import_cron import DataImportCron
 from ocp_resources.ssp import SSP
+from openshift.dynamic.exceptions import ResourceNotFoundError
 
 from tests.install_upgrade_operators.constants import KEY_PATH_SEPARATOR
 from tests.install_upgrade_operators.hco_enablement_golden_image_updates.utils import (
@@ -17,7 +17,6 @@ from tests.install_upgrade_operators.hco_enablement_golden_image_updates.utils i
 from utilities.constants import (
     DATA_IMPORT_CRON_ENABLE,
     SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME,
-    WILDCARD_CRON_EXPRESSION,
 )
 from utilities.hco import ResourceEditorValidateHCOReconcile
 
@@ -25,7 +24,7 @@ pytestmark = pytest.mark.gating
 
 COMMON_TEMPLATE_DISABLE = {DATA_IMPORT_CRON_ENABLE: "false"}
 COMMON_TEMPLATE_ENABLE = {DATA_IMPORT_CRON_ENABLE: "true"}
-UPDATE_TEMPLATE_SCHEDULE = {"spec->schedule": WILDCARD_CRON_EXPRESSION}
+UPDATE_TEMPLATE_SCHEDULE = {"spec->schedule": "* * * * *"}
 UPDATE_ONE_VALUE_IN_SPEC = {
     "spec->garbageCollect": "Never",
 }
@@ -67,7 +66,7 @@ def common_templates_enabled(common_templates_scope_session):
         template
         for template in common_templates_scope_session
         if template["metadata"]["annotations"].get(
-            f"{DataImportCron.ApiGroup.DATA_IMPORT_CRON_TEMPLATE_KUBEVIRT_IO}/enable",
+            f"{DataImportCron.ApiGroup.DATA_IMPORT_CRON_TEMPLATE_KUBEVIRT_IO}/enable"
         )
         != "false"
     ]
@@ -308,6 +307,6 @@ class TestCommonTemplatesEnableDisable:
                     cron_name=template_name, namespace=golden_images_namespace.name
                 )
         assert not errors, (
-            "Enabling/Disabling common templates via HCO failed with following "
-            f"reasons: {' '.join(errors)}"
+            "Enabling/Disabling common templates via HCO failed with "
+            f"following reasons: {' '.join(errors)}"
         )

@@ -1,7 +1,7 @@
 import logging
 
 from ocp_resources.resource import Resource
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 
 from tests.install_upgrade_operators.json_patch.constants import DISABLE_TLS, PATH_CDI
 from utilities.constants import TIMEOUT_5MIN, TIMEOUT_30SEC

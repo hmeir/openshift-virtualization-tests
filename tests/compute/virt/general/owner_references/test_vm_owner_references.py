@@ -3,8 +3,8 @@ Check VM, VMI, POD owner references
 """
 
 import pytest
+from ocp_resources.utils import TimeoutSampler
 from ocp_utilities.infra import cluster_resource
-from timeout_sampler import TimeoutSampler
 
 from utilities.virt import VirtualMachineForTests, fedora_vm_body
 

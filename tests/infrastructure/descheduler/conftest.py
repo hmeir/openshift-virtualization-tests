@@ -3,18 +3,18 @@ import logging
 
 import bitmath
 import pytest
-from kubernetes.dynamic.exceptions import NotFoundError, ResourceNotFoundError
 from ocp_resources.deployment import Deployment
 from ocp_resources.kube_descheduler import KubeDescheduler
 from ocp_resources.namespace import Namespace
 from ocp_resources.pod_disruption_budget import PodDisruptionBudget
 from ocp_resources.resource import Resource, ResourceEditor
+from ocp_resources.utils import TimeoutExpiredError
 from ocp_resources.virtual_machine import VirtualMachine
 from ocp_resources.virtual_machine_instance_migration import (
     VirtualMachineInstanceMigration,
 )
 from ocp_utilities.infra import cluster_resource
-from timeout_sampler import TimeoutExpiredError
+from openshift.dynamic.exceptions import NotFoundError, ResourceNotFoundError
 
 from tests.infrastructure.descheduler.constants import (
     DESCHEDULING_INTERVAL_120SEC,
@@ -37,7 +37,7 @@ from tests.infrastructure.descheduler.utils import (
     vms_per_nodes,
     wait_vmi_failover,
 )
-from utilities.constants import TIMEOUT_5SEC
+from utilities.constants import TIMEOUT_5SEC, TIMEOUT_30MIN, TIMEOUT_30SEC
 from utilities.infra import (
     check_pod_disruption_budget_for_completed_migrations,
     create_ns,
@@ -148,6 +148,8 @@ def updated_icsp_descheduler(
     create_icsp_idms_from_file(file_path=generated_descheduler_icsp_idms)
     wait_for_mcp_updated_condition_true(
         machine_config_pools_list=machine_config_pools,
+        timeout=TIMEOUT_30MIN,
+        sleep=TIMEOUT_30SEC,
     )
     yield
     delete_existing_icsp_idms(
@@ -155,6 +157,7 @@ def updated_icsp_descheduler(
     )
     wait_for_mcp_updated_condition_true(
         machine_config_pools_list=machine_config_pools,
+        timeout=TIMEOUT_30MIN,
     )
 
 
@@ -577,7 +580,7 @@ def deployed_vms_on_labeled_node(
             namespace=namespace.name,
             client=unprivileged_client,
             cpu_requests=DEPLOYMENT_SIZE["cpu"],
-            memory_guest=DEPLOYMENT_SIZE["memory"].bytes,
+            memory_requests=DEPLOYMENT_SIZE["memory"].bytes,
             cpu_model=cpu_for_migration,
             descheduler_eviction=True,
             body=fedora_vm_body(name=vm_name),

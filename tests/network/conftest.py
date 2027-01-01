@@ -5,23 +5,22 @@ Pytest conftest file for CNV network tests
 """
 
 import pytest
-from kubernetes.dynamic.exceptions import ResourceNotFoundError
 from ocp_resources.namespace import Namespace
 from ocp_resources.network import Network
 from ocp_resources.pod import Pod
+from openshift.dynamic.exceptions import ResourceNotFoundError
 from pytest_testconfig import config as py_config
 
 from tests.network.constants import BRCNV
 from tests.network.utils import get_vlan_index_number, vm_for_brcnv_tests
 from utilities.constants import (
     CLUSTER,
-    CLUSTER_NETWORK_ADDONS_OPERATOR,
     IPV6_STR,
     ISTIO_SYSTEM_DEFAULT_NS,
     OVS_BRIDGE,
     VIRT_HANDLER,
 )
-from utilities.infra import ClusterHosts, ExecCommandOnPod, get_deployment_by_name
+from utilities.infra import ClusterHosts, ExecCommandOnPod
 from utilities.network import ip_version_data_from_matrix, network_nad
 
 
@@ -224,11 +223,3 @@ def skip_when_no_jumbo_frame_support(cluster_network_mtu, network_overhead):
         pytest.skip(
             f"Cluster network MTU {cluster_network_mtu} not suitable for jumbo traffic."
         )
-
-
-@pytest.fixture(scope="module")
-def cnao_deployment(hco_namespace):
-    return get_deployment_by_name(
-        namespace_name=hco_namespace.name,
-        deployment_name=CLUSTER_NETWORK_ADDONS_OPERATOR,
-    )

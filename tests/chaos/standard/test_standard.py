@@ -91,6 +91,11 @@ def test_master_node_restart(
             {"storage_provisioner_deployment": "csi-rbdplugin-provisioner"},
             id="ceph-rbd",
         ),
+        pytest.param(
+            {"storage_class": "ocs-storagecluster-cephfs"},
+            {"storage_provisioner_deployment": "csi-cephfsplugin-provisioner"},
+            id="cephfs",
+        ),
     ],
     indirect=True,
 )

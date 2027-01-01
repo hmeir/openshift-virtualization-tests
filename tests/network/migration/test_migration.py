@@ -9,9 +9,9 @@ import shlex
 
 import pytest
 from ocp_resources.service import Service
+from ocp_resources.utils import TimeoutSampler
 from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
-from timeout_sampler import TimeoutSampler
 
 from tests.network.utils import (
     assert_ssh_alive,

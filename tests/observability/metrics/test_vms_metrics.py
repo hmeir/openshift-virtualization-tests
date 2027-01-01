@@ -1,15 +1,14 @@
-import logging
 from datetime import datetime, timezone
 
 import pytest
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_resources.virtual_machine import VirtualMachine
 from ocp_resources.virtual_machine_instance import VirtualMachineInstance
 from ocp_resources.virtual_machine_instance_migration import (
     VirtualMachineInstanceMigration,
 )
 from ocp_utilities.infra import cluster_resource
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from utilities.constants import (
     MIGRATION_POLICY_VM_LABEL,
@@ -17,9 +16,7 @@ from utilities.constants import (
     TIMEOUT_3MIN,
     TIMEOUT_30SEC,
 )
-from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
-
-LOGGER = logging.getLogger(__name__)
+from utilities.virt import LOGGER, VirtualMachineForTests, fedora_vm_body, running_vm
 
 
 def get_vm_metric_value(prometheus, metric, vm):

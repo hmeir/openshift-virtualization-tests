@@ -9,10 +9,10 @@ from contextlib import contextmanager
 from multiprocessing import Process
 
 import pytest
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 from pytest_testconfig import py_config
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from tests.compute.utils import get_virt_launcher_processes_memory_overuse
 from tests.compute.virt.constants import STRESS_CPU_MEM_IO_COMMAND

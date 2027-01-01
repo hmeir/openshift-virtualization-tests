@@ -8,7 +8,6 @@ from datetime import datetime
 from pprint import pformat
 
 import yaml
-from kubernetes.dynamic.exceptions import ResourceNotFoundError
 from ocp_resources.catalog_source import CatalogSource
 from ocp_resources.cluster_operator import ClusterOperator
 from ocp_resources.cluster_service_version import ClusterServiceVersion
@@ -22,10 +21,11 @@ from ocp_resources.operator_hub import OperatorHub
 from ocp_resources.pod import Pod
 from ocp_resources.resource import Resource, ResourceEditor
 from ocp_resources.subscription import Subscription
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_utilities.infra import cluster_resource
+from openshift.dynamic.exceptions import ResourceNotFoundError
 from pyhelper_utils.shell import run_command
 from pytest_testconfig import config as py_config
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 import utilities.infra
 from utilities.constants import (
@@ -88,7 +88,6 @@ def create_icsp_idms_command(
     )
     if pull_secret:
         base_command = f"{base_command} --registry-config={pull_secret}"
-
     return base_command
 
 
@@ -100,7 +99,6 @@ def generate_icsp_idms_file(folder_name, command, is_idms_file, cnv_version=None
     )
     assert rc
     file_name = IDMS_FILE if is_idms_file else ICSP_FILE
-
     absolute_file_name = os.path.join(folder_name, file_name)
     assert os.path.isfile(
         absolute_file_name
@@ -218,13 +216,15 @@ def get_mcps_with_all_machines_ready(machine_config_pools_list):
     return resulting_mcps
 
 
-def wait_for_mcp_updated_condition_true(machine_config_pools_list):
+def wait_for_mcp_updated_condition_true(
+    machine_config_pools_list, timeout, sleep=TIMEOUT_5SEC
+):
     LOGGER.info(
         f"Waiting for MCPs to reach desired condition: {MachineConfigPool.Status.UPDATED}"
     )
     sampler = TimeoutSampler(
-        wait_timeout=TIMEOUT_75MIN,
-        sleep=TIMEOUT_5SEC,
+        wait_timeout=timeout,
+        sleep=sleep,
         func=get_mcps_with_true_condition_status,
         exceptions_dict=BASE_EXCEPTIONS_DICT,
         condition_type=MachineConfigPool.Status.UPDATED,
@@ -273,9 +273,10 @@ def consecutive_checks_for_mcp_condition(mcp_sampler, machine_config_pools_list)
         raise
 
 
-def wait_for_mcp_update_end(machine_config_pools_list):
+def wait_for_mcp_update_end(machine_config_pools_list, timeout=TIMEOUT_75MIN):
     wait_for_mcp_updated_condition_true(
-        machine_config_pools_list=machine_config_pools_list
+        machine_config_pools_list=machine_config_pools_list,
+        timeout=timeout,
     )
     wait_for_mcp_ready_machine_count(
         machine_config_pools_list=machine_config_pools_list
@@ -333,7 +334,7 @@ def collect_mcp_data_on_update_timeout(
     LOGGER.error(
         f"Out of MCPs {mcps_to_check}, following MCPs {not_matching_mcps} were not at desired "
         f"condition {condition_type} before timeout.\n"
-        f"Current MCP status={str({mcp.name: mcp.instance.status.conditions for mcp in machine_config_pools_list})}"
+        f"Current MCP status={{mcp.name: mcp.instance.status.conditions for mcp in machine_config_pools_list}}"
     )
     if py_config.get("data_collector"):
         collect_mcp_information()
@@ -575,7 +576,10 @@ def wait_for_csv_successful_state(admin_client, namespace_name, subscription_nam
 
 
 def wait_for_mcp_update_completion(
-    machine_config_pools_list, initial_mcp_conditions, nodes
+    machine_config_pools_list,
+    initial_mcp_conditions,
+    nodes,
+    timeout=TIMEOUT_75MIN,
 ):
     initial_updating_transition_times = get_mcp_updating_transition_times(
         mcp_conditions=initial_mcp_conditions
@@ -587,6 +591,7 @@ def wait_for_mcp_update_completion(
     )
     wait_for_mcp_update_end(
         machine_config_pools_list=machine_config_pools_list,
+        timeout=timeout,
     )
     wait_for_nodes_to_have_same_kubelet_version(nodes=nodes)
     wait_for_all_nodes_ready(nodes=nodes)
@@ -625,7 +630,7 @@ def get_nodes_not_ready(nodes):
 def wait_for_nodes_to_have_same_kubelet_version(nodes):
     node_versions = None
     sampler = TimeoutSampler(
-        wait_timeout=TIMEOUT_5MIN,
+        wait_timeout=TIMEOUT_15MIN,
         sleep=TIMEOUT_10SEC,
         func=lambda: {
             node.name: node.instance.status.nodeInfo.kubeletVersion for node in nodes
@@ -815,3 +820,7 @@ def wait_for_cluster_operator_stabilize(admin_client, wait_timeout=TIMEOUT_20MIN
         LOGGER.error(f"Following cluster operators failed to stabilize: {sample}")
         if sample:
             raise
+
+
+def get_hco_csv_name_by_version(cnv_target_version):
+    return f"kubevirt-hyperconverged-operator.v{cnv_target_version}"

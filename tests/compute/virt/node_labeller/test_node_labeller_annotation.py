@@ -2,7 +2,7 @@ import logging
 
 import pytest
 from ocp_resources.resource import ResourceEditor
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 
 from tests.compute.virt.node_labeller.constants import CPU_MODEL_LABEL_PREFIX
 from utilities.constants import TIMEOUT_5SEC, TIMEOUT_10MIN

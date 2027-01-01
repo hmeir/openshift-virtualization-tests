@@ -36,8 +36,14 @@ topolvm_storage_class_matrix = [
     },
 ]
 
-# Configured in conftest.py - contains either new_hpp_storage_class_matrix or topolvm_storage_class_matrix
-storage_class_matrix = []
+storage_class_matrix = [
+    {
+        StorageClassNames.NFS: {
+            VOLUME_MODE: FILESYSTEM,
+            ACCESS_MODE: DataVolume.AccessMode.RWX,
+        }
+    },
+]
 
 for _dir in dir():
     val = locals()[_dir]

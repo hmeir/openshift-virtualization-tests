@@ -4,8 +4,8 @@ import shlex
 import bitmath
 from ocp_resources.resource import ResourceEditor
 from ocp_resources.secret import Secret
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from pyhelper_utils.shell import run_ssh_commands
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from tests.compute.contants import DISK_SERIAL, REGEDIT_PROC_NAME, RHSM_SECRET_NAME
 from tests.compute.virt.constants import VIRT_PROCESS_MEMORY_LIMITS

@@ -4,7 +4,7 @@ from tests.install_upgrade_operators.strict_reconciliation.utils import (
     validate_related_objects,
 )
 
-pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
+pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno, pytest.mark.gating]
 
 
 class TestRelatedObjects:
@@ -14,12 +14,11 @@ class TestRelatedObjects:
         admin_client,
         hco_namespace,
         ocp_resource_by_name,
-        pre_update_resource_version,
-        updated_resource_labels,
+        related_object_from_hco_status,
     ):
         validate_related_objects(
             admin_client=admin_client,
             hco_namespace=hco_namespace,
-            resource=ocp_resource_by_name,
-            pre_update_resource_version=pre_update_resource_version,
+            ocp_resource_by_name=ocp_resource_by_name,
+            related_object_dict=related_object_from_hco_status,
         )

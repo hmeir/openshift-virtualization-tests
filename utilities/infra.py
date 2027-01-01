@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import base64
 import io
 import json
@@ -15,7 +17,9 @@ import time
 import zipfile
 from contextlib import contextmanager
 from functools import lru_cache
+from math import isfinite
 from subprocess import PIPE, CalledProcessError, Popen
+from time import monotonic
 
 import netaddr
 import packaging.version
@@ -24,25 +28,28 @@ import pytest
 import requests
 import urllib3
 import yaml
+from jira import JIRA, JIRAError
 from kubernetes.client import ApiException
-from kubernetes.dynamic.exceptions import NotFoundError, ResourceNotFoundError
 from ocp_resources.cluster_service_version import ClusterServiceVersion
 from ocp_resources.cluster_version import ClusterVersion
 from ocp_resources.configmap import ConfigMap
 from ocp_resources.console_cli_download import ConsoleCLIDownload
 from ocp_resources.daemonset import DaemonSet
+from ocp_resources.datavolume import DataVolume
 from ocp_resources.deployment import Deployment
 from ocp_resources.hyperconverged import HyperConverged
 from ocp_resources.infrastructure import Infrastructure
 from ocp_resources.namespace import Namespace
 from ocp_resources.node import Node
 from ocp_resources.package_manifest import PackageManifest
+from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.pod import Pod
 from ocp_resources.pod_disruption_budget import PodDisruptionBudget
 from ocp_resources.project import Project, ProjectRequest
 from ocp_resources.resource import Resource, ResourceEditor, get_client
 from ocp_resources.secret import Secret
 from ocp_resources.subscription import Subscription
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_utilities.exceptions import NodeNotReadyError, NodeUnschedulableError
 from ocp_utilities.infra import (
     assert_nodes_in_healthy_condition,
@@ -53,10 +60,10 @@ from ocp_wrapper_data_collector.data_collector import (
     collect_resources_yaml_instance,
     write_to_file,
 )
+from openshift.dynamic.exceptions import NotFoundError, ResourceNotFoundError
 from pyhelper_utils.shell import run_command
 from pytest_testconfig import config as py_config
 from requests import HTTPError, Timeout, TooManyRedirects
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 import utilities.virt
 from utilities.constants import (
@@ -78,7 +85,6 @@ from utilities.constants import (
     TIMEOUT_1MIN,
     TIMEOUT_2MIN,
     TIMEOUT_5MIN,
-    TIMEOUT_5SEC,
     TIMEOUT_6MIN,
     TIMEOUT_10MIN,
     TIMEOUT_10SEC,
@@ -88,16 +94,48 @@ from utilities.constants import (
 )
 from utilities.data_collector import collect_cnv_information, get_data_collector_dict
 from utilities.exceptions import (
+    JiraServiceAccountError,
     UrlNotFoundError,
     UtilityPodNotFoundError,
 )
-from utilities.must_gather import collect_must_gather, get_must_gather_image_url
 from utilities.storage import get_images_server_url
 
+JIRA_STATUS_CLOSED = ("on_qa", "verified", "release pending", "closed")
 NON_EXIST_URL = "https://noneexist.test"  # Use 'test' domain rfc6761
 EXCLUDED_FROM_URL_VALIDATION = ("", NON_EXIST_URL)
 INTERNAL_HTTP_SERVER_ADDRESS = "internal-http.cnv-tests-utilities.svc.cluster.local"
 HOST_MODEL_CPU_LABEL = f"host-model-cpu.node.{Resource.ApiGroup.KUBEVIRT_IO}"
+# Named after the pytest-jira family, which reads the same three variables from 0.5.0
+# on, so one environment configures both this module and the @pytest.mark.jira plugin.
+SERVICE_ACCOUNT_CLIENT_ID_ENV = "PYTEST_JIRA_OAUTH_CLIENT_ID"
+SERVICE_ACCOUNT_CLIENT_SECRET_ENV = "PYTEST_JIRA_OAUTH_CLIENT_SECRET"
+SERVICE_ACCOUNT_CLOUD_ID_ENV = "PYTEST_JIRA_CLOUD_ID"
+SERVICE_ACCOUNT_VARIABLES = (
+    SERVICE_ACCOUNT_CLIENT_ID_ENV,
+    SERVICE_ACCOUNT_CLIENT_SECRET_ENV,
+    SERVICE_ACCOUNT_CLOUD_ID_ENV,
+)
+ATLASSIAN_TOKEN_URL = "https://auth.atlassian.com/oauth/token"
+JIRA_CLOUD_GATEWAY_URL = "https://api.atlassian.com/ex/jira/{cloud_id}"
+JIRA_REQUEST_TIMEOUT_SECONDS = 15
+# An access token lives an hour. A call that still lands on an expired one is
+# recovered by the single remint in _read_service_account_issue.
+TOKEN_REFRESH_MARGIN_SECONDS = 120
+# OAuth 2.0 error codes worth echoing back from a rejected token request.
+OAUTH_ERROR_CODES = (
+    "access_denied",
+    "invalid_client",
+    "invalid_grant",
+    "invalid_request",
+    "invalid_scope",
+    "server_error",
+    "temporarily_unavailable",
+    "unauthorized_client",
+    "unsupported_grant_type",
+)
+
+_SERVICE_ACCOUNT_CLIENTS: dict[tuple[str, str], tuple[JIRA, float]] = {}
+
 LOGGER = logging.getLogger(__name__)
 
 
@@ -261,6 +299,434 @@ def authorized_key(private_key_path):
     return f"ssh-rsa {private_to_public_key(key=private_key_path)} root@exec1.rdocloud"
 
 
+def _missing_service_account_variables():
+    """Return the service-account variables that are not set.
+
+    Returns:
+        list: Names of the unset variables, empty when the triple is complete.
+    """
+    return [name for name in SERVICE_ACCOUNT_VARIABLES if not os.getenv(name)]
+
+
+def _token_failure_details(response):
+    """Return the OAuth error code of a rejected token request, if it is a known one.
+
+    Only the standardised code is echoed: the request body carries the client secret, so
+    a proxy that reflects the request in an ``error_description`` must not reach a message.
+
+    Args:
+        response: Response of the token request.
+
+    Returns:
+        str: ": <code>" when the body carries a known OAuth error code, else "".
+    """
+    try:
+        payload = response.json()
+    except ValueError:
+        return ""
+
+    if not isinstance(payload, dict):
+        return ""
+
+    error_code = payload.get("error")
+
+    return f": {error_code}" if error_code in OAUTH_ERROR_CODES else ""
+
+
+def _token_response_object(response):
+    """Return the JSON object of a token response.
+
+    Args:
+        response: Response of the token request.
+
+    Returns:
+        dict: The parsed body.
+
+    Raises:
+        JiraServiceAccountError: if the body is not a JSON object.
+    """
+    payload = None
+    is_json = True
+    try:
+        payload = response.json()
+    except ValueError:
+        is_json = False
+
+    # Raised outside the handler: the chained decode error can carry the whole body.
+    if not is_json:
+        raise JiraServiceAccountError(
+            f"{ATLASSIAN_TOKEN_URL} returned a body that is not JSON (HTTP {response.status_code})"
+        )
+
+    if not isinstance(payload, dict):
+        raise JiraServiceAccountError(
+            f"{ATLASSIAN_TOKEN_URL} returned a body that is not a JSON object (HTTP {response.status_code})"
+        )
+
+    return payload
+
+
+def _mint_service_account_access_token(client_id, client_secret):
+    """Exchange the Jira Cloud service-account credential for an access token.
+
+    Args:
+        client_id: OAuth 2.0 client id of the service account.
+        client_secret: OAuth 2.0 client secret of the service account.
+
+    Returns:
+        tuple: The access token, and the ``monotonic`` time it expires at.
+
+    Raises:
+        JiraServiceAccountError: if Atlassian cannot be reached, rejects the credential, or
+            answers without a usable token and expiry.
+    """
+    transport_error = None
+    try:
+        response = requests.post(
+            url=ATLASSIAN_TOKEN_URL,
+            json={
+                "grant_type": "client_credentials",
+                "client_id": client_id,
+                "client_secret": client_secret,
+            },
+            timeout=JIRA_REQUEST_TIMEOUT_SECONDS,
+            allow_redirects=False,
+        )
+    except requests.RequestException as error:
+        transport_error = error
+
+    if transport_error is not None:
+        # Raised outside the handler: a chained requests error exposes its prepared
+        # request, whose body carries the client secret.
+        raise JiraServiceAccountError(
+            f"Could not reach {ATLASSIAN_TOKEN_URL} ({type(transport_error).__name__})"
+        )
+
+    if response.status_code != 200:
+        details = _token_failure_details(response=response)
+        hint = (
+            f": check {SERVICE_ACCOUNT_CLIENT_ID_ENV} and {SERVICE_ACCOUNT_CLIENT_SECRET_ENV}"
+            if response.status_code in (400, 401, 403)
+            else ""
+        )
+        raise JiraServiceAccountError(
+            f"Could not mint a Jira Cloud access token for the service account "
+            f"(HTTP {response.status_code}{details}){hint}"
+        )
+
+    payload = _token_response_object(response=response)
+    access_token = payload.get("access_token")
+    expires_in = payload.get("expires_in")
+    if not isinstance(access_token, str) or not access_token:
+        raise JiraServiceAccountError(
+            f"{ATLASSIAN_TOKEN_URL} returned no usable access token (HTTP {response.status_code})"
+        )
+    if expires_in is None:
+        raise JiraServiceAccountError(
+            f"{ATLASSIAN_TOKEN_URL} returned no expiry (HTTP {response.status_code})"
+        )
+
+    lifetime = None
+    try:
+        lifetime = float(expires_in)
+    except (TypeError, ValueError, OverflowError):
+        lifetime = None
+
+    # Raised outside the handler, and only the type is reported: a proxy reflecting the
+    # request would otherwise put the client secret in this message.
+    if lifetime is None:
+        raise JiraServiceAccountError(
+            f"{ATLASSIAN_TOKEN_URL} returned an unusable expires_in ({type(expires_in).__name__})"
+        )
+
+    if not (isfinite(lifetime) and lifetime > 0):
+        # nan compares False against every deadline and would remint on each call; inf
+        # would keep the client cached forever.
+        raise JiraServiceAccountError(
+            f"{ATLASSIAN_TOKEN_URL} returned a non-finite or non-positive expires_in ({type(expires_in).__name__})"
+        )
+
+    if lifetime < 2 * TOKEN_REFRESH_MARGIN_SECONDS:
+        # Atlassian issues an hour. Anything much shorter means a misconfigured or hostile
+        # endpoint, and caching it would remint and rebuild a client on almost every read;
+        # refusing it is deliberate policy rather than a silent slowdown.
+        raise JiraServiceAccountError(
+            f"{ATLASSIAN_TOKEN_URL} returned an expires_in of {lifetime}s, less than twice "
+            f"the {TOKEN_REFRESH_MARGIN_SECONDS}s refresh margin"
+        )
+
+    return access_token, monotonic() + lifetime
+
+
+def _service_account_settings():
+    """Return the configured Jira Cloud service-account settings.
+
+    Returns:
+        tuple or None: client id, client secret and cloud id, or None when the triple is
+            incomplete. The caller then uses the user + API token pair when that pair is
+            configured, otherwise it fails.
+    """
+    client_id, client_secret, cloud_id = (
+        os.getenv(name) for name in SERVICE_ACCOUNT_VARIABLES
+    )
+    if not (client_id and client_secret and cloud_id):
+        return None
+
+    return client_id, client_secret, cloud_id
+
+
+def _service_account_client(settings):
+    """Return the Jira client for the service account, reusing it until its token expires.
+
+    Constructing the client sets python-jira's shared ``jira`` logger to CRITICAL, which is
+    process-wide and is the reason the gateway address cannot be logged from inside the
+    library. It is not a guarantee: transport-level loggers are separate, and a later
+    JIRA(...) with logging enabled would reset that level.
+
+    Args:
+        settings: client id, client secret and cloud id of the service account.
+
+    Returns:
+        tuple: The client, and whether it was reused from the cache.
+
+    Raises:
+        JiraServiceAccountError: if the credential cannot be exchanged for an access token.
+    """
+    client_id, client_secret, cloud_id = settings
+    cache_key = (client_id, cloud_id)
+    cached_client, token_expiry = _SERVICE_ACCOUNT_CLIENTS.get(cache_key, (None, 0.0))
+    if (
+        cached_client is not None
+        and token_expiry - TOKEN_REFRESH_MARGIN_SECONDS > monotonic()
+    ):
+        # Another JIRA(...) may have reset the shared logger since this client was built.
+        logging.getLogger("jira").setLevel(logging.CRITICAL)
+        return cached_client, True
+    access_token, token_expiry = _mint_service_account_access_token(
+        client_id=client_id,
+        client_secret=client_secret,
+    )
+    jira_connection = JIRA(
+        server=JIRA_CLOUD_GATEWAY_URL.format(cloud_id=cloud_id),
+        token_auth=access_token,
+        timeout=JIRA_REQUEST_TIMEOUT_SECONDS,
+        get_server_info=False,
+        logging=False,
+    )
+
+    superseded = _SERVICE_ACCOUNT_CLIENTS.pop(cache_key, None)
+    if superseded is not None:
+        superseded_client, _ = superseded
+        superseded_client.close()
+
+    _SERVICE_ACCOUNT_CLIENTS[cache_key] = (jira_connection, token_expiry)
+
+    return jira_connection, False
+
+
+def _forget_service_account_client(settings):
+    """Drop and close the cached client for these settings.
+
+    Args:
+        settings: client id, client secret and cloud id of the service account.
+    """
+    client_id, _, cloud_id = settings
+    cached = _SERVICE_ACCOUNT_CLIENTS.pop((client_id, cloud_id), None)
+    if cached is not None:
+        cached_client, _ = cached
+        cached_client.close()
+
+
+def _issue_status(jira_connection, jira):
+    """Return the lower-cased status of one issue.
+
+    Args:
+        jira_connection: Connected Jira client.
+        jira: Jira card ID in format: "CNV-<jira_id>".
+
+    Returns:
+        str: Lower-cased issue status.
+    """
+    return jira_connection.issue(id=jira).fields.status.name.lower()
+
+
+def _read_failure_reason(error):
+    """Return a reason for a failed read that cannot carry the gateway address.
+
+    Args:
+        error: What the read raised.
+
+    Returns:
+        str: "HTTP <status>" (or "Jira returned no HTTP status"), the transport exception
+            class name, "empty response" for an empty issue body, or "response without a
+            status" when the payload has no status field.
+    """
+    if isinstance(error, JIRAError):
+        return (
+            f"HTTP {error.status_code}"
+            if error.status_code
+            else "Jira returned no HTTP status"
+        )
+
+    if isinstance(error, requests.RequestException):
+        return type(error).__name__
+
+    if isinstance(error, NotImplementedError):
+        # jira/resources.py Resource._parse_raw rejects an empty resource with it.
+        return "empty response"
+
+    return "response without a status"
+
+
+def _read_service_account_issue(settings, jira):
+    """Read the issue status as the service account, retrying once with a fresh token.
+
+    A 401 on a reused token is recoverable, so that client is retired and the read is
+    repeated once. A 401 on a token minted for this very call is not: it would just spend
+    another exchange and another request on every Jira-gated fixture.
+
+    Args:
+        settings: client id, client secret and cloud id of the service account.
+        jira: Jira card ID in format: "CNV-<jira_id>".
+
+    Returns:
+        tuple: The status, or None and the reason the read failed.
+
+    Raises:
+        JiraServiceAccountError: if the credential cannot be exchanged for an access token.
+    """
+    attempt = 1
+    while True:
+        jira_connection, reused = _service_account_client(settings=settings)
+        try:
+            return _issue_status(jira_connection=jira_connection, jira=jira), ""
+        # NotImplementedError: jira/resources.py Resource._parse_raw rejects an empty
+        # ("{}") issue body with it.
+        except (
+            JIRAError,
+            requests.RequestException,
+            NotImplementedError,
+            AttributeError,
+        ) as error:
+            if isinstance(error, JIRAError) and error.status_code == 401:
+                # A rejected token is useless for later calls too: retire it either way.
+                _forget_service_account_client(settings=settings)
+                if attempt == 1 and reused:
+                    LOGGER.warning(
+                        f"Jira service account token rejected for {jira} (HTTP 401); "
+                        "dropping the cached client and retrying once"
+                    )
+                    attempt = 2
+                    continue
+
+            return None, _read_failure_reason(error=error)
+
+
+def _service_account_status(settings, jira):
+    """Read one issue status as the Jira Cloud service account.
+
+    The cloud id identifies the tenant in the API gateway address, so it is kept out of
+    every log line and error message: a failure names the issue key plus a reason that
+    cannot carry the gateway address - the HTTP status, the transport error class, or a
+    fixed note for an empty response.
+
+    Args:
+        settings: client id, client secret and cloud id of the service account.
+        jira: Jira card ID in format: "CNV-<jira_id>".
+
+    Returns:
+        str: Lower-cased issue status.
+
+    Raises:
+        JiraServiceAccountError: if the credential is rejected, Atlassian cannot be reached,
+            or the issue cannot be read.
+    """
+    status, failure = _read_service_account_issue(settings=settings, jira=jira)
+    if status is None:
+        # Raised outside the read handler: no exception is being handled here, so no
+        # chained context can carry the gateway address into a traceback.
+        raise JiraServiceAccountError(
+            f"Could not read {jira} with the Jira Cloud service account ({failure})"
+        )
+
+    return status
+
+
+# TODO: drop the user + API token path once CI exports the three service-account
+#  variables; pytest-jira 0.5.0 already reads them for @pytest.mark.jira.
+def _user_jira_connection():
+    """Build a Jira client from the user + API token pair.
+
+    This retiring path builds a client per call and keeps python-jira's serverInfo probe
+    and its request logging, so it is slower and noisier than the cached service-account
+    client; its site URL carries no cloud id, and the two paths are never both in use.
+
+    Returns:
+        JIRA or None: A client, or None when PYTEST_JIRA_URL, PYTEST_JIRA_TOKEN or
+            PYTEST_JIRA_USERNAME is not set.
+    """
+    url = os.getenv("PYTEST_JIRA_URL")
+    token = os.getenv("PYTEST_JIRA_TOKEN")
+    email = os.getenv("PYTEST_JIRA_USERNAME")
+    if not (token and url and email):
+        return None
+
+    return JIRA(
+        basic_auth=(email, token),
+        options={"server": url},
+        timeout=JIRA_REQUEST_TIMEOUT_SECONDS,
+    )
+
+
+def get_jira_status(jira):
+    """Return the status of a Jira issue, lower-cased.
+
+    The service account is used when all three of its variables are set, otherwise the
+    PYTEST_JIRA_URL / PYTEST_JIRA_USERNAME / PYTEST_JIRA_TOKEN pair.
+
+    Args:
+        jira: Jira card ID in format: "CNV-<jira_id>".
+
+    Returns:
+        str: Lower-cased status such as "new" or "closed".
+
+    Raises:
+        AssertionError: if neither the service account triple nor the user + API token
+            pair is configured.
+        JiraServiceAccountError: if Atlassian cannot be reached, rejects the credential,
+            answers with a token response without a usable token and expiry, or if the issue
+            cannot be read with it.
+        JIRAError: if the issue cannot be read with the user + API token pair.
+        requests.RequestException: if that read fails at the transport level.
+    """
+    settings = _service_account_settings()
+    jira_connection = None
+    if settings is None:
+        jira_connection = _user_jira_connection()
+
+    if settings is not None:
+        LOGGER.info("Reading the Jira status with the service account credential")
+        status = _service_account_status(settings=settings, jira=jira)
+    else:
+        # A partial service account is the confusing case: say which part is missing.
+        missing = _missing_service_account_variables()
+        partial_note = (
+            f" (not set: {', '.join(missing)})"
+            if len(missing) < len(SERVICE_ACCOUNT_VARIABLES)
+            else ""
+        )
+        assert jira_connection is not None, (
+            f"Please set {SERVICE_ACCOUNT_CLIENT_ID_ENV}, {SERVICE_ACCOUNT_CLIENT_SECRET_ENV} and "
+            f"{SERVICE_ACCOUNT_CLOUD_ID_ENV}{partial_note}, or PYTEST_JIRA_TOKEN, "
+            "PYTEST_JIRA_URL and PYTEST_JIRA_USERNAME environment variables"
+        )
+        status = _issue_status(jira_connection=jira_connection, jira=jira)
+
+    LOGGER.info(f"Jira {jira}: status is {status}")
+
+    return status
+
+
 def get_pods(dyn_client, namespace, label=None):
     return list(
         cluster_resource(Pod).get(
@@ -274,50 +740,6 @@ def get_pods(dyn_client, namespace, label=None):
 def wait_for_pods_deletion(pods):
     for pod in pods:
         pod.wait_deleted()
-
-
-def get_pod_container_error_status(pod):
-    pod_instance_status = pod.instance.status
-    # Check the containerStatuses and if any containers is in waiting state, return that information:
-
-    for container_status in pod_instance_status.get("containerStatuses", []):
-        waiting_container = container_status.get("state", {}).get("waiting")
-        if waiting_container:
-            return (
-                waiting_container["reason"]
-                if waiting_container.get("reason")
-                else waiting_container
-            )
-
-
-def get_not_running_pods(pods, filter_pods_by_name=None):
-    pods_not_running = []
-    for pod in pods:
-        pod_instance = pod.instance
-        if filter_pods_by_name and filter_pods_by_name in pod.name:
-            LOGGER.warning(f"Ignoring pod: {pod.name} for pod state validations.")
-            continue
-        container_status_error = get_pod_container_error_status(pod=pod)
-        if container_status_error:
-            pods_not_running.append({pod.name: container_status_error})
-        try:
-            # Waits for all pods in a given namespace to be in final healthy state(running/completed).
-            # We also need to keep track of pods marked for deletion as not running. This would ensure any
-            # pod that was spinned up in place of pod marked for deletion, reaches healthy state before end
-            # of this check
-            if pod_instance.metadata.get(
-                "deletionTimestamp"
-            ) or pod_instance.status.phase not in (
-                pod.Status.RUNNING,
-                pod.Status.SUCCEEDED,
-            ):
-                pods_not_running.append({pod.name: pod.status})
-        except (ResourceNotFoundError, NotFoundError):
-            LOGGER.warning(
-                f"Ignoring pod {pod.name} that disappeared during cluster sanity check"
-            )
-            pods_not_running.append({pod.name: "Deleted"})
-    return pods_not_running
 
 
 def wait_for_pods_running(
@@ -338,12 +760,55 @@ def wait_for_pods_running(
         TimeoutExpiredError: Raises TimeoutExpiredError if any of the pods in the given namespace are not in Running
          state
     """
+
+    def _get_pod_container_error_status(_pod):
+        pod_instance_status = _pod.instance.status
+        # Check the containerStatuses and if any containers is in waiting state, return that information:
+
+        for container_status in pod_instance_status.get("containerStatuses", []):
+            waiting_container = container_status.get("state", {}).get("waiting")
+            if waiting_container:
+                return (
+                    waiting_container["reason"]
+                    if waiting_container.get("reason")
+                    else waiting_container
+                )
+
+    def _get_not_running_pods(_filter_pods_by_name):
+        pods = list(Pod.get(dyn_client=admin_client, namespace=namespace.name))
+        pods_not_running = []
+        for pod in pods:
+            pod_instance = pod.instance
+            if _filter_pods_by_name and _filter_pods_by_name in pod.name:
+                LOGGER.warning(f"Ignoring pod: {pod.name} for pod state validations.")
+                continue
+            container_status_error = _get_pod_container_error_status(_pod=pod)
+            if container_status_error:
+                pods_not_running.append({pod.name: container_status_error})
+            try:
+                # Waits for all pods in a given namespace to be in final healthy state(running/completed).
+                # We also need to keep track of pods marked for deletion as not running. This would ensure any
+                # pod that was spinned up in place of pod marked for deletion, reaches healthy state before end
+                # of this check
+                if pod_instance.metadata.get(
+                    "deletionTimestamp"
+                ) or pod_instance.status.phase not in (
+                    pod.Status.RUNNING,
+                    pod.Status.SUCCEEDED,
+                ):
+                    pods_not_running.append({pod.name: pod.status})
+            except (ResourceNotFoundError, NotFoundError):
+                LOGGER.warning(
+                    f"Ignoring pod {pod.name} that disappeared during cluster sanity check"
+                )
+                pods_not_running.append({pod.name: "Deleted"})
+        return pods_not_running
+
     samples = TimeoutSampler(
         wait_timeout=TIMEOUT_2MIN,
-        sleep=TIMEOUT_5SEC,
-        func=get_not_running_pods,
-        pods=list(Pod.get(dyn_client=admin_client, namespace=namespace.name)),
-        filter_pods_by_name=filter_pods_by_name,
+        sleep=1,
+        func=_get_not_running_pods,
+        _filter_pods_by_name=filter_pods_by_name,
         exceptions_dict={NotFoundError: []},
     )
     sample = None
@@ -592,7 +1057,6 @@ def cluster_sanity(
     hco_namespace,
     hco_status_conditions,
     expected_hco_status,
-    csv,
     junitxml_property=None,
 ):
     if "cluster_health_check" in request.config.getoption("-m"):
@@ -673,7 +1137,6 @@ def cluster_sanity(
             filename=exceptions_filename,
             message=str(ex),
             junitxml_property=junitxml_property,
-            csv=csv,
         )
 
 
@@ -682,11 +1145,7 @@ class ResourceMismatch(Exception):
 
 
 def exit_pytest_execution(
-    message,
-    csv,
-    return_code=SANITY_TESTS_FAILURE,
-    filename=None,
-    junitxml_property=None,
+    message, return_code=SANITY_TESTS_FAILURE, filename=None, junitxml_property=None
 ):
     """Exit pytest execution
 
@@ -701,18 +1160,6 @@ def exit_pytest_execution(
     """
     data_collector_dict = get_data_collector_dict()
     base_directory = data_collector_dict["data_collector_base_directory"]
-    target_location = os.path.join(base_directory, "pytest_exit_errors")
-    # collect must-gather
-    try:
-        collect_must_gather(
-            must_gather_tmpdir=target_location,
-            must_gather_image_url=get_must_gather_image_url(csv=csv),
-        )
-    except Exception as current_exception:
-        LOGGER.warning(
-            f"Failed to collect logs cnv must-gather after cluster_sanity failure: {current_exception}"
-        )
-
     if filename:
         write_to_file(
             file_name=filename,
@@ -828,6 +1275,7 @@ def get_deployments(admin_client, namespace):
 
 
 def get_related_images_name_and_version(csv):
+    LOGGER.info(f"Get all related images names and versions from target CSV {csv.name}")
     related_images = {}
     for item in csv.instance.spec.relatedImages:
         # Example: 'registry.redhat.io/container-native-virtualization/node-maintenance-operator:v2.6.3-1'
@@ -895,6 +1343,22 @@ def get_hco_mismatch_statuses(hco_status_conditions, expected_hco_status):
             )
 
     return mismatch_statuses
+
+
+def is_jira_open(jira_id):
+    """
+    Check if jira status is open.
+    Args:
+        jira_id (string): Jira card ID in format: "CNV-<jira_id>"
+    Returns:
+        True: if jira is open
+        False: if jira is closed
+    """
+    jira_status = get_jira_status(jira=jira_id)
+    if jira_status not in JIRA_STATUS_CLOSED:
+        LOGGER.info(f"Jira {jira_id}: status is {jira_status}")
+        return True
+    return False
 
 
 def get_hyperconverged_resource(client, hco_ns_name):
@@ -1322,6 +1786,16 @@ def get_cluster_platform():
     return get_infrastructure().instance.status.platform
 
 
+def get_build_info_by_version(version, errata_status="true"):
+    query_string = f"version={version}"
+    if errata_status:
+        query_string = f"{query_string}&errata_status={errata_status}"
+    return wait_for_version_explorer_response(
+        api_end_point="GetSuccessfulBuildsByVersion",
+        query_string=query_string,
+    )
+
+
 def query_version_explorer(api_end_point, query_string):
     try:
         response = requests.get(
@@ -1349,6 +1823,13 @@ def wait_for_version_explorer_response(api_end_point, query_string):
             return sample
 
 
+def stable_channel_released_to_prod(channels):
+    return any(
+        item.get("channel") == "stable" and item.get("released_to_prod")
+        for item in channels
+    )
+
+
 def get_latest_z_stream(minor_version):
     builds = wait_for_version_explorer_response(
         api_end_point="GetReleasedBuilds",
@@ -1356,9 +1837,10 @@ def get_latest_z_stream(minor_version):
     )["builds"]
     latest_z_stream = None
     for build in builds:
-        build_version = packaging.version.parse(version=build["csv_version"])
-        if not latest_z_stream or build_version > latest_z_stream:
-            latest_z_stream = build_version
+        if stable_channel_released_to_prod(channels=build["channels"]):
+            build_version = packaging.version.parse(version=build["csv_version"])
+            if not latest_z_stream or build_version > latest_z_stream:
+                latest_z_stream = build_version
     return str(latest_z_stream) if latest_z_stream else None
 
 
@@ -1461,6 +1943,18 @@ def add_scc_to_service_account(namespace, scc_name, sa_name):
         raise AssertionError(f"Unable to add {sa_name} to {scc_name} scc")
 
 
+def delete_resources_from_namespace_by_type(resources_types, namespace):
+    for resource_type in resources_types:
+        for resource in list(cluster_resource(resource_type).get(namespace=namespace)):
+            # to handle the case of DV garbage collection
+            if (
+                resource_type is PersistentVolumeClaim
+                and DataVolume(name=resource.name, namespace=namespace).exists
+            ):
+                continue
+            resource.delete()
+
+
 def get_nodes_cpu_model(nodes):
     """
     Checks the cpu model labels on each nodes passed and returns a dictionary of nodes and supported nodes
@@ -1529,9 +2023,3 @@ def get_common_cpu_from_nodes(cluster_cpus):
     Receives a set of unique common cpus between all the schedulable nodes and returns one from the set
     """
     return next(iter(cluster_cpus)) if cluster_cpus else None
-
-
-def delete_resources_from_namespace_by_type(resources_types, namespace):
-    for resource_type in resources_types:
-        for resource in list(resource_type.get(namespace=namespace)):
-            resource.delete()

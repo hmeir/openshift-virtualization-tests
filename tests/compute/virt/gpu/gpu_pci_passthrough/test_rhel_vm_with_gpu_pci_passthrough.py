@@ -5,9 +5,9 @@ GPU PCI Passthrough with RHEL VM
 import logging
 
 import pytest
+from ocp_resources.utils import TimeoutSampler
 from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
-from timeout_sampler import TimeoutSampler
 
 from tests.compute.utils import pause_optional_migrate_unpause_and_check_connectivity
 from tests.compute.virt.gpu.utils import (

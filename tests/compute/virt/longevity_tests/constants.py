@@ -36,14 +36,14 @@ PROC_PER_OS_DICT = {
 LINUX_DV_PARAMS = [
     {
         "dv-ocs-lin": {
-            "image_path": os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL8_9_IMG),
+            "image_path": os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL8_7_IMG),
             "dv_size": Images.Rhel.DEFAULT_DV_SIZE,
             "storage_class": StorageClassNames.CEPH_RBD_VIRTUALIZATION,
         }
     },
     {
         "dv-nfs-lin": {
-            "image_path": os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL8_9_IMG),
+            "image_path": os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL8_7_IMG),
             "dv_size": Images.Rhel.DEFAULT_DV_SIZE,
             "storage_class": StorageClassNames.NFS,
         }
@@ -92,7 +92,7 @@ LINUX_VM_PARAMS = [
     {
         "linux-multi-mig-ocsdisk-vm": {
             "os_labels": {
-                "os": "rhel8.9",
+                "os": "rhel8.7",
                 "workload": Template.Workload.SERVER,
                 "flavor": Template.Flavor.TINY,
             },
@@ -102,7 +102,7 @@ LINUX_VM_PARAMS = [
     {
         "linux-multi-mig-nfsdisk-vm": {
             "os_labels": {
-                "os": "rhel8.9",
+                "os": "rhel8.7",
                 "workload": Template.Workload.SERVER,
                 "flavor": Template.Flavor.TINY,
             },
@@ -112,7 +112,7 @@ LINUX_VM_PARAMS = [
     {
         "linux-multi-mig-secret-vm": {
             "os_labels": {
-                "os": "rhel8.9",
+                "os": "rhel8.7",
                 "workload": Template.Workload.SERVER,
                 "flavor": Template.Flavor.TINY,
             },

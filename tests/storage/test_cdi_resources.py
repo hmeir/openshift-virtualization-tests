@@ -15,31 +15,26 @@ from ocp_resources.role_binding import RoleBinding
 from ocp_resources.secret import Secret
 from ocp_resources.service import Service
 from ocp_resources.service_account import ServiceAccount
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_utilities.infra import cluster_resource
 
+from tests.storage.constants import CDI_UPLOAD
 from tests.storage.utils import import_image_to_dv, upload_image_to_dv
 from utilities.constants import (
     CDI_APISERVER,
     CDI_CONFIGMAPS,
-    CDI_LABEL,
     CDI_OPERATOR,
     CDI_SECRETS,
-    CDI_UPLOAD,
-    CDI_UPLOAD_TMP_PVC,
-    SOURCE_POD,
     TIMEOUT_10MIN,
+    TIMEOUT_30SEC,
     Images,
 )
-from utilities.storage import (
-    create_dv,
-    data_volume,
-    get_images_server_url,
-    wait_for_cdi_worker_pod,
-)
+from utilities.storage import create_dv, data_volume, get_images_server_url
 
 pytestmark = pytest.mark.post_upgrade
 
 LOGGER = logging.getLogger(__name__)
+CDI_LABEL = Resource.ApiGroup.CDI_KUBEVIRT_IO
 
 
 def verify_label(cdi_resources):
@@ -174,6 +169,30 @@ def test_verify_pod_cdi_label(cdi_resources_scope_module):
     verify_label(cdi_resources=cdi_resources_scope_module)
 
 
+def wait_for_cdi_worker_pod(pod_name, storage_ns_name):
+    """pod_name can also be partial pod name"""
+    LOGGER.info("waiting for worker pod")
+    try:
+        for sample in TimeoutSampler(
+            wait_timeout=TIMEOUT_30SEC,
+            sleep=1,
+            func=lambda: list(
+                cluster_resource(Pod).get(
+                    namespace=storage_ns_name,
+                    label_selector=CDI_LABEL,
+                )
+            ),
+        ):
+            if sample:
+                if [pod for pod in sample if pod_name in pod.name]:
+                    return
+    except TimeoutExpiredError:
+        LOGGER.error(
+            f"Pod: {pod_name} with label: {CDI_LABEL} not found in namespace: {storage_ns_name}"
+        )
+        raise
+
+
 @pytest.mark.sno
 @pytest.mark.polarion("CNV-3475")
 def test_importer_pod_cdi_label(skip_upstream, namespace, https_server_certificate):
@@ -193,14 +212,14 @@ def test_importer_pod_cdi_label(skip_upstream, namespace, https_server_certifica
 @pytest.mark.sno
 @pytest.mark.polarion("CNV-3474")
 def test_uploader_pod_cdi_label(
-    unprivileged_client, namespace, storage_class_name_scope_module
+    unprivileged_client, namespace, storage_class_matrix__module__
 ):
     """
     Verify "cdi.kubevirt.io" label is included in uploader pod
     """
     with upload_image_to_dv(
         dv_name="cnv-3474",
-        storage_class=storage_class_name_scope_module,
+        storage_class=[*storage_class_matrix__module__][0],
         storage_ns_name=namespace.name,
         client=unprivileged_client,
     ):
@@ -242,13 +261,13 @@ def test_cloner_pods_cdi_label(
             status=DataVolume.Status.CLONE_IN_PROGRESS, timeout=TIMEOUT_10MIN
         )
         wait_for_cdi_worker_pod(
-            pod_name=CDI_UPLOAD_TMP_PVC
+            pod_name=f"{CDI_UPLOAD}-tmp-pvc"
             if cdv.pvc.use_populator
             else f"{CDI_UPLOAD}-dv-target",
             storage_ns_name=cdv.namespace,
         )
         wait_for_cdi_worker_pod(
-            pod_name=f"-{SOURCE_POD}",
+            pod_name="-source-pod",
             storage_ns_name=cdv.namespace,
         )
 

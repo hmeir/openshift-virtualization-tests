@@ -1,8 +1,11 @@
+import os
+
 import pytest
 from pytest_testconfig import config as py_config
 
 from tests.observability.metrics import utils
-from tests.os_params import RHEL_LATEST, RHEL_LATEST_LABELS, RHEL_LATEST_OS
+from tests.os_params import RHEL_LATEST_LABELS, RHEL_LATEST_OS
+from utilities.constants import Images
 
 pytestmark = pytest.mark.sno
 METRIC_QUERY = 'kubevirt_vmi_phase_count{{os="{os_name}", flavor="{flavor}", workload="{workload}"}}'
@@ -15,8 +18,9 @@ SUM_QUERY = f"sum({METRIC_QUERY})"
         pytest.param(
             {
                 "dv_name": RHEL_LATEST_OS,
-                "image": RHEL_LATEST["image_path"],
-                "dv_size": RHEL_LATEST["dv_size"],
+                # Cirros is used because the underlying OS is not relevant for this test
+                "image": os.path.join(Images.Cirros.DIR, Images.Cirros.QCOW2_IMG),
+                "dv_size": Images.Cirros.DEFAULT_DV_SIZE,
                 "storage_class": py_config["default_storage_class"],
             },
             {

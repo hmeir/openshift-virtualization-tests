@@ -11,21 +11,15 @@ import os
 import ssl
 
 import pytest
-from kubernetes.dynamic.exceptions import ResourceNotFoundError
 from ocp_resources.cdi import CDI
 from ocp_resources.configmap import ConfigMap
 from ocp_resources.csidriver import CSIDriver
-from ocp_resources.data_source import DataSource
+from ocp_resources.datavolume import DataVolume
 from ocp_resources.deployment import Deployment
 from ocp_resources.route import Route
 from ocp_resources.secret import Secret
-from ocp_resources.virtual_machine_cluster_instance_types import (
-    VirtualMachineClusterInstancetype,
-)
-from ocp_resources.virtual_machine_cluster_preferences import (
-    VirtualMachineClusterPreference,
-)
 from ocp_resources.virtual_machine_snapshot import VirtualMachineSnapshot
+from openshift.dynamic.exceptions import ResourceNotFoundError
 from pytest_testconfig import config as py_config
 
 from tests.storage.constants import (
@@ -38,6 +32,7 @@ from tests.storage.utils import (
     check_snapshot_indication,
     create_cirros_vm,
     get_hpp_daemonset,
+    get_storage_class_with_specified_volume_mode,
     hpp_cr_suffix,
     is_hpp_cr_legacy,
 )
@@ -46,9 +41,6 @@ from utilities.constants import (
     CDI_UPLOADPROXY,
     CNV_TESTS_CONTAINER,
     OS_FLAVOR_CIRROS,
-    OS_FLAVOR_RHEL,
-    RHEL9_PREFERENCE,
-    U1_SMALL,
     Images,
 )
 from utilities.hco import (
@@ -66,13 +58,11 @@ from utilities.storage import (
     HttpDeployment,
     create_cirros_dv_for_snapshot_dict,
     data_volume,
-    data_volume_template_with_source_ref_dict,
     downloaded_image,
     sc_volume_binding_mode_is_wffc,
     write_file,
-    write_file_via_ssh,
 )
-from utilities.virt import VirtualMachineForTests, running_vm
+from utilities.virt import VirtualMachineForTests
 
 LOGGER = logging.getLogger(__name__)
 LOCAL_PATH = f"/tmp/{Images.Cdi.QCOW2_IMG}"
@@ -362,8 +352,9 @@ def hpp_daemonset_scope_module(hco_namespace, hpp_cr_suffix_scope_module):
 
 
 @pytest.fixture()
-def skip_if_sc_volume_binding_mode_is_wffc(storage_class_name_scope_module):
-    if sc_volume_binding_mode_is_wffc(sc=storage_class_name_scope_module):
+def skip_if_sc_volume_binding_mode_is_wffc(storage_class_matrix__module__):
+    storage_class = [*storage_class_matrix__module__][0]
+    if sc_volume_binding_mode_is_wffc(sc=storage_class):
         pytest.skip(
             "Test does not support storage class with WaitForFirstConsumer binding mode"
         )
@@ -371,11 +362,6 @@ def skip_if_sc_volume_binding_mode_is_wffc(storage_class_name_scope_module):
 
 @pytest.fixture()
 def cirros_vm_name(request):
-    return request.param["vm_name"]
-
-
-@pytest.fixture()
-def rhel_vm_name(request):
     return request.param["vm_name"]
 
 
@@ -402,6 +388,19 @@ def available_hpp_storage_class(skip_test_if_no_hpp_sc, cluster_storage_classes)
     for storage_class in cluster_storage_classes:
         if storage_class.name in HPP_STORAGE_CLASSES:
             return storage_class
+
+
+@pytest.fixture(scope="session")
+def storage_class_with_filesystem_volume_mode(available_storage_classes_names):
+    yield get_storage_class_with_specified_volume_mode(
+        volume_mode=DataVolume.VolumeMode.FILE, sc_names=available_storage_classes_names
+    )
+
+
+@pytest.fixture(scope="session")
+def skip_test_if_no_filesystem_sc(storage_class_with_filesystem_volume_mode):
+    if not storage_class_with_filesystem_volume_mode:
+        pytest.skip("Skip the test: no Storage class with Filesystem volume mode")
 
 
 @pytest.fixture(scope="module")
@@ -463,36 +462,7 @@ def cirros_vm_for_snapshot(
 
 
 @pytest.fixture()
-def rhel_vm_for_snapshot(
-    admin_client,
-    namespace,
-    rhel_vm_name,
-    rhel9_data_source_scope_session,
-    snapshot_storage_class_name_scope_module,
-):
-    """Create a RHEL VM with using DataSource that supports snapshots"""
-    with cluster_resource(VirtualMachineForTests)(
-        name=rhel_vm_name,
-        namespace=namespace.name,
-        client=admin_client,
-        os_flavor=OS_FLAVOR_RHEL,
-        vm_instance_type=VirtualMachineClusterInstancetype(
-            client=admin_client, name=U1_SMALL
-        ),
-        vm_preference=VirtualMachineClusterPreference(
-            client=admin_client, name=RHEL9_PREFERENCE
-        ),
-        data_volume_template=data_volume_template_with_source_ref_dict(
-            data_source=rhel9_data_source_scope_session,
-            storage_class=snapshot_storage_class_name_scope_module,
-        ),
-    ) as vm:
-        running_vm(vm=vm)
-        yield vm
-
-
-@pytest.fixture()
-def cirros_snapshots_with_content(
+def snapshots_with_content(
     request,
     namespace,
     admin_client,
@@ -539,56 +509,6 @@ def cirros_snapshots_with_content(
         vm_snapshot.clean_up()
 
 
-@pytest.fixture()
-def snapshots_with_content(
-    request,
-    namespace,
-    admin_client,
-    rhel_vm_for_snapshot,
-):
-    """
-    Creates a requested number of snapshots with content
-    The default behavior of the fixture is creating an offline
-    snapshot unless {online_vm = True} declared in the test
-    """
-    vm_snapshots = []
-    is_online_test = request.param.get("online_vm", False)
-    for idx in range(request.param["number_of_snapshots"]):
-        index = idx + 1
-        before_snap_index = f"before-snap-{index}"
-        running_vm(vm=rhel_vm_for_snapshot)
-        write_file_via_ssh(
-            vm=rhel_vm_for_snapshot,
-            filename=f"{before_snap_index}.txt",
-            content=before_snap_index,
-        )
-        if not is_online_test:
-            rhel_vm_for_snapshot.stop(wait=True)
-        with VirtualMachineSnapshot(
-            name=f"snapshot-{rhel_vm_for_snapshot.name}-number-{index}",
-            namespace=rhel_vm_for_snapshot.namespace,
-            vm_name=rhel_vm_for_snapshot.name,
-            client=admin_client,
-            teardown=False,
-        ) as vm_snapshot:
-            vm_snapshots.append(vm_snapshot)
-            vm_snapshot.wait_snapshot_done()
-            after_snap_index = f"after-snap-{index}"
-            running_vm(vm=rhel_vm_for_snapshot)
-            write_file_via_ssh(
-                vm=rhel_vm_for_snapshot,
-                filename=f"{after_snap_index}.txt",
-                content=after_snap_index,
-            )
-            if not is_online_test:
-                rhel_vm_for_snapshot.stop(wait=True)
-    check_snapshot_indication(snapshot=vm_snapshot, is_online=is_online_test)
-    yield vm_snapshots
-
-    for vm_snapshot in vm_snapshots:
-        vm_snapshot.clean_up()
-
-
 @pytest.fixture(scope="module")
 def downloaded_cirros_image_full_path(tmpdir_factory):
     return tmpdir_factory.mktemp("wffc_upload").join(Images.Cirros.QCOW2_IMG)
@@ -604,13 +524,14 @@ def downloaded_cirros_image_scope_class(downloaded_cirros_image_full_path):
 
 @pytest.fixture()
 def multi_storage_cirros_vm(
-    request, namespace, unprivileged_client, storage_class_name_scope_function
+    request, namespace, unprivileged_client, storage_class_matrix__function__
 ):
+    storage_class = [*storage_class_matrix__function__][0]
     with create_cirros_vm(
-        storage_class=storage_class_name_scope_function,
+        storage_class=storage_class,
         namespace=namespace.name,
         client=unprivileged_client,
-        dv_name=f"{request.param['dv_name']}-{storage_class_name_scope_function}",
+        dv_name=f"{request.param['dv_name']}-{storage_class}",
         vm_name=f"{request.param['vm_name']}",
     ) as vm:
         yield vm
@@ -631,15 +552,13 @@ def storage_class_name_scope_module(storage_class_matrix__module__):
     return [*storage_class_matrix__module__][0]
 
 
+@pytest.fixture(scope="module")
+def snapshot_storage_class_name_scope_module(
+    storage_class_matrix_snapshot_matrix__module__,
+):
+    return [*storage_class_matrix_snapshot_matrix__module__][0]
+
+
 @pytest.fixture(scope="session")
 def cluster_csi_drivers_names():
     yield [csi_driver.name for csi_driver in list(cluster_resource(CSIDriver).get())]
-
-
-@pytest.fixture(scope="session")
-def rhel9_data_source_scope_session(golden_images_namespace):
-    return DataSource(
-        namespace=golden_images_namespace.name,
-        name="rhel9",
-        client=golden_images_namespace.client,
-    )

@@ -1,26 +1,18 @@
 import logging
 
 import pytest
-from ocp_resources.datavolume import DataVolume
-from ocp_resources.deployment import Deployment
 from ocp_resources.pod import Pod
 from ocp_resources.resource import ResourceEditor
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_resources.virtual_machine import VirtualMachine
 from ocp_utilities.infra import cluster_resource
-from pytest_testconfig import py_config
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
-from tests.observability.metrics.constants import (
-    CNV_VMI_STATUS_RUNNING_COUNT,
-    KUBEVIRT_VMI_MEMORY_DOMAIN_BYTE,
-    KUBEVIRT_VMI_PHASE_COUNT_STR,
-)
+from tests.observability.constants import WARNING_STR
 from tests.observability.metrics.utils import (
     KUBEVIRT_CR_ALERT_NAME,
     SINGLE_VM,
     ZERO_CPU_CORES,
     enable_swap_fedora_vm,
-    fail_if_not_zero_restartcount,
     get_mutation_component_value_from_prometheus,
     get_not_running_prometheus_pods,
     get_resource_object,
@@ -28,43 +20,15 @@ from tests.observability.metrics.utils import (
     get_vmi_memory_domain_metric_value_from_prometheus,
     get_vmi_phase_count,
     pause_unpause_dommemstat,
-    restart_cdi_worker_pod,
     run_node_command,
     run_vm_commands,
-    wait_for_metric_reset,
     wait_for_metric_vmi_request_cpu_cores_output,
-    wait_for_no_metrics_value,
 )
 from tests.utils import create_vms, wait_for_cr_labels_change
-from utilities.constants import (
-    CDI_UPLOAD_TMP_PVC,
-    CLUSTER_NETWORK_ADDONS_OPERATOR,
-    PVC,
-    SOURCE_POD,
-    TIMEOUT_2MIN,
-    TIMEOUT_10MIN,
-    TIMEOUT_30MIN,
-    VERSION_LABEL_KEY,
-    WARNING_STR,
-    Images,
-)
+from utilities.constants import TIMEOUT_2MIN, TIMEOUT_10MIN
 from utilities.hco import wait_for_hco_conditions
-from utilities.infra import (
-    create_ns,
-    get_http_image_url,
-    scale_deployment_replicas,
-    unique_name,
-)
-from utilities.storage import create_dv, wait_for_cdi_worker_pod
-from utilities.virt import (
-    VirtualMachineForTests,
-    fedora_vm_body,
-    running_vm,
-    target_vm_from_cloning_job,
-)
-
-UPLOAD_STR = "upload"
-CDI_UPLOAD_PRIME = "cdi-upload-prime"
+from utilities.infra import create_ns, unique_name
+from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 LOGGER = logging.getLogger(__name__)
 
@@ -112,12 +76,12 @@ def updated_resource_with_invalid_label(
         resource_name=request.param["name"],
     )
     labels = resource.instance.metadata.labels
-    LOGGER.info(f"Updating metadata.label.{VERSION_LABEL_KEY} for {resource_name} ")
+    LOGGER.info(f"Updating metadata.label for {resource_name} ")
     with ResourceEditor(
         patches={
             resource: {
                 "metadata": {
-                    "labels": {VERSION_LABEL_KEY: None},
+                    "labels": {"test_label": "testing_invalid_label"},
                     "namespace": hco_namespace.name,
                 },
             }
@@ -179,7 +143,7 @@ def updated_resource_multiple_times_with_invalid_label(
             patches={
                 resource: {
                     "metadata": {
-                        "labels": {VERSION_LABEL_KEY: None},
+                        "labels": {"test_label": f"testing_invalid_label_{index}"},
                     },
                 }
             }
@@ -435,7 +399,7 @@ def vmi_domain_total_memory_bytes_metric_value_from_prometheus(
     return get_vmi_memory_domain_metric_value_from_prometheus(
         prometheus=prometheus,
         vmi_name=single_metric_vm.vmi.name,
-        query=KUBEVIRT_VMI_MEMORY_DOMAIN_BYTE,
+        query="kubevirt_vmi_memory_domain_bytes_total",
     )
 
 
@@ -459,164 +423,3 @@ def vmi_domain_total_memory_in_bytes_from_vm(single_metric_vm):
         vmi_dommemstat=single_metric_vm.vmi.get_dommemstat(),
         domain_memory_string="actual",
     )
-
-
-@pytest.fixture()
-def cluster_network_addons_operator_scaled_down_and_up(
-    request, prometheus, hco_namespace
-):
-    metric_name = request.param
-    deployment = Deployment(
-        name=CLUSTER_NETWORK_ADDONS_OPERATOR, namespace=hco_namespace.name
-    )
-    initial_replicas = deployment.instance.spec.replicas
-    deployment.scale_replicas(replica_count=0)
-    deployment.wait_for_replicas(deployed=False)
-    wait_for_metric_reset(
-        prometheus=prometheus,
-        metric_name=metric_name,
-    )
-    deployment.scale_replicas(replica_count=initial_replicas)
-    deployment.wait_for_replicas(deployed=initial_replicas > 0)
-
-
-@pytest.fixture()
-def windows_dv_with_block_volume_mode(
-    namespace,
-    unprivileged_client,
-    storage_class_with_block_volume_mode,
-):
-    with create_dv(
-        dv_name="test-dv-windows-image",
-        namespace=namespace.name,
-        url=get_http_image_url(
-            image_directory=Images.Windows.RAW_DIR, image_name=Images.Windows.WIN19_RAW
-        ),
-        size=Images.Windows.DEFAULT_DV_SIZE,
-        storage_class=storage_class_with_block_volume_mode,
-        client=unprivileged_client,
-        volume_mode=DataVolume.VolumeMode.BLOCK,
-    ) as dv:
-        dv.wait_for_dv_success(timeout=TIMEOUT_30MIN)
-        yield dv
-
-
-@pytest.fixture()
-def cloned_dv_from_block_to_fs(
-    unprivileged_client,
-    windows_dv_with_block_volume_mode,
-    storage_class_with_filesystem_volume_mode,
-):
-    with create_dv(
-        source=PVC,
-        dv_name="cloned-test-dv-windows-image",
-        namespace=windows_dv_with_block_volume_mode.namespace,
-        source_pvc=windows_dv_with_block_volume_mode.name,
-        source_namespace=windows_dv_with_block_volume_mode.namespace,
-        size=windows_dv_with_block_volume_mode.size,
-        storage_class=storage_class_with_filesystem_volume_mode,
-        client=unprivileged_client,
-        volume_mode=DataVolume.VolumeMode.FILE,
-    ) as cdv:
-        cdv.wait_for_status(
-            status=DataVolume.Status.CLONE_IN_PROGRESS, timeout=TIMEOUT_2MIN
-        )
-        yield cdv
-
-
-@pytest.fixture()
-def running_cdi_worker_pod(cloned_dv_from_block_to_fs):
-    for pod_name in [CDI_UPLOAD_TMP_PVC, SOURCE_POD]:
-        wait_for_cdi_worker_pod(
-            pod_name=pod_name,
-            storage_ns_name=cloned_dv_from_block_to_fs.namespace,
-        ).wait_for_status(status=Pod.Status.RUNNING, timeout=TIMEOUT_2MIN)
-
-
-@pytest.fixture()
-def restarted_cdi_dv_clone(
-    unprivileged_client,
-    cloned_dv_from_block_to_fs,
-    running_cdi_worker_pod,
-):
-    restart_cdi_worker_pod(
-        unprivileged_client=unprivileged_client,
-        dv=cloned_dv_from_block_to_fs,
-        pod_prefix=CDI_UPLOAD_TMP_PVC,
-    )
-
-
-@pytest.fixture()
-def ready_uploaded_dv(unprivileged_client, namespace):
-    with create_dv(
-        source=UPLOAD_STR,
-        dv_name=f"{UPLOAD_STR}-dv",
-        namespace=namespace.name,
-        storage_class=py_config["default_storage_class"],
-        client=unprivileged_client,
-    ) as dv:
-        dv.wait_for_status(status=DataVolume.Status.UPLOAD_READY, timeout=TIMEOUT_2MIN)
-        yield dv
-
-
-@pytest.fixture()
-def restarted_cdi_dv_upload(unprivileged_client, ready_uploaded_dv):
-    restart_cdi_worker_pod(
-        unprivileged_client=unprivileged_client,
-        dv=ready_uploaded_dv,
-        pod_prefix=CDI_UPLOAD_PRIME,
-    )
-    ready_uploaded_dv.wait_for_status(
-        status=DataVolume.Status.UPLOAD_READY, timeout=TIMEOUT_2MIN
-    )
-
-
-@pytest.fixture()
-def zero_clone_dv_restart_count(cloned_dv_from_block_to_fs):
-    fail_if_not_zero_restartcount(dv=cloned_dv_from_block_to_fs)
-
-
-@pytest.fixture()
-def zero_upload_dv_restart_count(ready_uploaded_dv):
-    fail_if_not_zero_restartcount(dv=ready_uploaded_dv)
-
-
-@pytest.fixture(scope="class")
-def kubevirt_vmi_phase_count_metric_no_value(prometheus):
-    wait_for_no_metrics_value(
-        prometheus=prometheus, metric_name=KUBEVIRT_VMI_PHASE_COUNT_STR
-    )
-
-
-@pytest.fixture(scope="class")
-def cnv_vmi_status_running_count_metric_no_value(prometheus):
-    wait_for_no_metrics_value(
-        prometheus=prometheus, metric_name=CNV_VMI_STATUS_RUNNING_COUNT
-    )
-
-
-@pytest.fixture(scope="class")
-def validated_preference_instance_type_of_target_vm(
-    rhel_vm_with_instancetype_and_preference_for_cloning, cloning_job_scope_class
-):
-    with target_vm_from_cloning_job(cloning_job=cloning_job_scope_class) as target_vm:
-        target_vm_instance_spec = target_vm.instance.spec
-        assert (
-            rhel_vm_with_instancetype_and_preference_for_cloning.vm_instance_type.name
-            == target_vm_instance_spec.instancetype.name
-        )
-        assert (
-            rhel_vm_with_instancetype_and_preference_for_cloning.vm_preference.name
-            == target_vm_instance_spec.preference.name
-        )
-        yield target_vm
-
-
-@pytest.fixture(scope="class")
-def scaled_deployment_scope_class(request, hco_namespace):
-    with scale_deployment_replicas(
-        deployment_name=request.param["deployment_name"],
-        replica_count=request.param["replicas"],
-        namespace=hco_namespace.name,
-    ):
-        yield

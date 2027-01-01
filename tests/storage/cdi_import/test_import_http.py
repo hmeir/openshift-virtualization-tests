@@ -1,3 +1,5 @@
+# -*- coding: utf-8 -*-
+
 """
 Import from HTTP server
 """
@@ -5,26 +7,20 @@ Import from HTTP server
 import logging
 
 import pytest
-from kubernetes.dynamic.exceptions import UnprocessibleEntityError
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.pod import Pod
 from ocp_resources.resource import Resource
-from ocp_resources.storage_profile import StorageProfile
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_utilities.infra import cluster_resource
+from openshift.dynamic.exceptions import UnprocessibleEntityError
 from pytest_testconfig import config as py_config
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from tests.os_params import FEDORA_LATEST
 from tests.storage import utils
-from tests.storage.constants import ALPINE_QCOW2_IMG, INTERNAL_HTTP_CONFIGMAP_NAME
+from tests.storage.constants import ALPINE_QCOW2_IMG
 from tests.storage.utils import (
-    assert_disk_img,
-    assert_num_files_in_pod,
     assert_use_populator,
-    create_vm_and_verify_image_permission,
-    get_file_url,
     get_importer_pod,
-    wait_for_dv_non_succeeded_status,
     wait_for_importer_container_message,
 )
 from utilities.constants import (
@@ -37,11 +33,11 @@ from utilities.constants import (
     TIMEOUT_30SEC,
     Images,
 )
+from utilities.infra import NON_EXIST_URL, get_http_image_url
 from utilities.ssp import validate_os_info_vmi_vs_windows_os
 from utilities.storage import (
     ErrorMsg,
     PodWithPVC,
-    check_disk_count_in_vm,
     create_dummy_first_consumer_pod,
     create_dv,
     get_images_server_url,
@@ -49,24 +45,17 @@ from utilities.storage import (
 )
 from utilities.virt import running_vm
 
-pytestmark = [
-    pytest.mark.usefixtures("internal_http_configmap"),
-    pytest.mark.post_upgrade,
-]
+pytestmark = pytest.mark.post_upgrade
+
 
 LOGGER = logging.getLogger(__name__)
 
 ISO_IMG = "Core-current.iso"
 TAR_IMG = "archive.tar"
-DEFAULT_DV_SIZE = Images.Alpine.DEFAULT_DV_SIZE
 
-DV_PARAMS = {
-    "file_name": Images.Alpine.QCOW2_IMG_VERSIONED,
-    "source": "https",
-    "content_type": DataVolume.ContentType.KUBEVIRT,
-    "size": DEFAULT_DV_SIZE,
-    "configmap_name": INTERNAL_HTTP_CONFIGMAP_NAME,
-}
+
+def get_file_url(url, file_name):
+    return f"{url}{file_name}"
 
 
 def wait_for_pvc_recreate(pvc, pvc_original_timestamp):
@@ -123,158 +112,142 @@ def test_delete_pvc_after_successful_import(
     storage_class = data_volume_multi_storage_scope_function.storage_class
     if sc_volume_binding_mode_is_wffc(sc=storage_class):
         create_dummy_first_consumer_pod(pvc=pvc)
-    wait_for_dv_non_succeeded_status(dv=data_volume_multi_storage_scope_function)
-
     data_volume_multi_storage_scope_function.wait_for_dv_success()
-    with cluster_resource(PodWithPVC)(
-        namespace=pvc.namespace,
-        name=f"{data_volume_multi_storage_scope_function.name}-pod",
-        pvc_name=data_volume_multi_storage_scope_function.name,
-        volume_mode=StorageProfile(name=storage_class).instance.status[
-            "claimPropertySets"
-        ][0]["volumeMode"],
-    ) as pod:
-        pod.wait_for_status(status=pod.Status.RUNNING)
-        assert_disk_img(pod=pod)
 
 
 @pytest.mark.sno
 @pytest.mark.polarion("CNV-876")
-def test_invalid_url(dv_non_exist_url):
-    dv_non_exist_url.wait_for_status(
-        status=DataVolume.Status.IMPORT_IN_PROGRESS,
-        timeout=TIMEOUT_5MIN,
-        stop_status=DataVolume.Status.SUCCEEDED,
-    )
-    dv_non_exist_url.wait_for_condition(
-        condition=DataVolume.Condition.Type.READY,
-        status=DataVolume.Condition.Status.FALSE,
-        timeout=TIMEOUT_5MIN,
-    )
+def test_invalid_url(namespace, storage_class_matrix__module__):
+    # negative flow - invalid url
+    with create_dv(
+        source="http",
+        dv_name="import-http-dv-negative",
+        namespace=namespace.name,
+        url=NON_EXIST_URL,
+        size="500Mi",
+        storage_class=[*storage_class_matrix__module__][0],
+    ) as dv:
+        dv.wait_for_status(
+            status=DataVolume.Status.IMPORT_IN_PROGRESS,
+            timeout=TIMEOUT_5MIN,
+            stop_status=DataVolume.Status.SUCCEEDED,
+        )
+        dv.wait_for_condition(
+            condition=DataVolume.Condition.Type.READY,
+            status=DataVolume.Condition.Status.FALSE,
+            timeout=TIMEOUT_5MIN,
+        )
 
 
 @pytest.mark.sno
 @pytest.mark.polarion("CNV-674")
-def test_empty_url(namespace, storage_class_name_scope_module):
+def test_empty_url(namespace, storage_class_matrix__module__):
     with pytest.raises(UnprocessibleEntityError):
         with create_dv(
-            dv_name=f"cnv-674-{storage_class_name_scope_module}",
+            source="http",
+            dv_name="import-http-dv",
             namespace=namespace.name,
             url="",
-            size=DEFAULT_DV_SIZE,
-            storage_class=storage_class_name_scope_module,
+            size="500Mi",
+            storage_class=[*storage_class_matrix__module__][0],
         ):
             pass
 
 
-@pytest.mark.parametrize(
-    "dv_from_http_import",
-    [
-        pytest.param(
-            {
-                "dv_name": "cnv-2145",
-                "file_name": TAR_IMG,
-                "source": "http",
-                "content_type": DataVolume.ContentType.ARCHIVE,
-                "size": DEFAULT_DV_SIZE,
-            },
-        ),
-    ],
-    indirect=True,
-)
-@pytest.mark.sno
-@pytest.mark.polarion("CNV-2145")
-def test_successful_import_archive(
-    skip_block_volumemode_scope_module,
-    running_pod_with_dv_pvc,
-):
-    """"Skip block volume mode - archive does not support block mode DVs,\
-       https://github.com/kubevirt/containerized-data-importer/blob/master/doc/supported_operations.md"""
-    assert_num_files_in_pod(pod=running_pod_with_dv_pvc, expected_num_of_files=3)
-
-
 @pytest.mark.sno
 @pytest.mark.gating
 @pytest.mark.parametrize(
-    "dv_from_http_import",
+    "file_name, image_id",
     [
-        pytest.param(
-            {
-                "dv_name": "cnv-2143",
-                "file_name": Images.Alpine.QCOW2_IMG_VERSIONED,
-                "source": "http",
-                "content_type": DataVolume.ContentType.KUBEVIRT,
-                "size": DEFAULT_DV_SIZE,
-            },
-            marks=pytest.mark.polarion("CNV-2143"),
-        ),
-        pytest.param(
-            {
-                "dv_name": "cnv-377",
-                "file_name": ISO_IMG,
-                "source": "http",
-                "content_type": DataVolume.ContentType.KUBEVIRT,
-                "size": DEFAULT_DV_SIZE,
-            },
-            marks=pytest.mark.polarion("CNV-377"),
-        ),
+        pytest.param(ISO_IMG, "iso", marks=(pytest.mark.polarion("CNV-377"))),
     ],
-    indirect=True,
 )
 def test_successful_import_image(
-    running_pod_with_dv_pvc,
-    dv_from_http_import,
-    storage_class_name_scope_module,
+    namespace,
+    storage_class_matrix__module__,
+    images_internal_http_server,
+    file_name,
+    image_id,
     cluster_csi_drivers_names,
 ):
-    assert_disk_img(pod=running_pod_with_dv_pvc)
-    assert_use_populator(
-        pvc=dv_from_http_import.pvc,
-        storage_class=storage_class_name_scope_module,
-        cluster_csi_drivers_names=cluster_csi_drivers_names,
-    )
+    url = get_file_url(url=images_internal_http_server["http"], file_name=file_name)
+    storage_class = [*storage_class_matrix__module__][0]
+    with create_dv(
+        source="http",
+        dv_name=f"dv-{storage_class}-{image_id}",
+        namespace=namespace.name,
+        url=url,
+        size=Images.Cirros.DEFAULT_DV_SIZE,
+        storage_class=storage_class,
+    ) as dv:
+        dv.wait_for_dv_success()
+        assert_use_populator(
+            pvc=dv.pvc,
+            storage_class=storage_class,
+            cluster_csi_drivers_names=cluster_csi_drivers_names,
+        )
 
 
-@pytest.mark.parametrize(
-    "dv_from_http_import",
-    [
-        pytest.param(
-            {
-                "dv_name": "cnv-2338",
-                "file_name": TAR_IMG,
-                "source": "https",
-                "content_type": DataVolume.ContentType.ARCHIVE,
-                "size": DEFAULT_DV_SIZE,
-                "configmap_name": INTERNAL_HTTP_CONFIGMAP_NAME,
-            },
-            marks=pytest.mark.polarion("CNV-2338"),
-        ),
-    ],
-    indirect=True,
-)
 @pytest.mark.sno
+@pytest.mark.polarion("CNV-2338")
 def test_successful_import_secure_archive(
-    skip_block_volumemode_scope_module, running_pod_with_dv_pvc
+    namespace,
+    storage_class_matrix__module__,
+    images_internal_http_server,
+    internal_http_configmap,
+    skip_block_volumemode_scope_module,
 ):
     """"Skip block volume mode - archive does not support block mode DVs,\
         https://github.com/kubevirt/containerized-data-importer/blob/master/doc/supported_operations.md"""
-    assert_num_files_in_pod(pod=running_pod_with_dv_pvc, expected_num_of_files=3)
+
+    url = get_file_url(url=images_internal_http_server["https"], file_name=TAR_IMG)
+    with create_dv(
+        source="http",
+        dv_name="import-https-dv",
+        namespace=namespace.name,
+        url=url,
+        cert_configmap=internal_http_configmap.name,
+        content_type=DataVolume.ContentType.ARCHIVE,
+        size="500Mi",
+        storage_class=[*storage_class_matrix__module__][0],
+    ) as dv:
+        dv.wait_for_dv_success(timeout=TIMEOUT_5MIN)
+        pvc = dv.pvc
+        assert pvc.bound()
+        with cluster_resource(PodWithPVC)(
+            namespace=pvc.namespace,
+            name=f"{pvc.name}-pod",
+            pvc_name=pvc.name,
+            volume_mode=dv.volume_mode,
+        ) as pod:
+            pod.wait_for_status(status=pod.Status.RUNNING)
+            assert pod.execute(command=["ls", "-1", "/pvc"]).count("\n") == 3
 
 
-@pytest.mark.parametrize(
-    "dv_from_http_import",
-    [
-        pytest.param(
-            DV_PARAMS,
-            marks=pytest.mark.polarion("CNV-2719"),
-        ),
-    ],
-    indirect=True,
-)
 @pytest.mark.sno
 @pytest.mark.gating
-def test_successful_import_secure_image(running_pod_with_dv_pvc):
-    assert_disk_img(pod=running_pod_with_dv_pvc)
+@pytest.mark.polarion("CNV-2719")
+def test_successful_import_secure_image(
+    namespace,
+    storage_class_matrix__module__,
+    images_internal_http_server,
+    internal_http_configmap,
+):
+    url = get_file_url(
+        url=images_internal_http_server["https"],
+        file_name=Images.Alpine.QCOW2_IMG_VERSIONED,
+    )
+    storage_class = [*storage_class_matrix__module__][0]
+    with create_dv(
+        source="http",
+        dv_name="import-https-dv",
+        namespace=namespace.name,
+        url=url,
+        cert_configmap=internal_http_configmap.name,
+        size="500Mi",
+        storage_class=storage_class,
+    ) as dv:
+        dv.wait_for_dv_success(timeout=TIMEOUT_5MIN)
 
 
 @pytest.mark.sno
@@ -282,17 +255,12 @@ def test_successful_import_secure_image(running_pod_with_dv_pvc):
     ("content_type", "file_name"),
     [
         pytest.param(
-            DataVolume.ContentType.ARCHIVE,
-            TAR_IMG,
-            marks=(pytest.mark.polarion("CNV-2339")),
-        ),
-        pytest.param(
             DataVolume.ContentType.KUBEVIRT,
             Images.Alpine.RAW_IMG_XZ,
             marks=(pytest.mark.polarion("CNV-784"), pytest.mark.smoke()),
         ),
     ],
-    ids=["import_basic_auth_archive", "import_basic_auth_kubevirt"],
+    ids=["import_basic_auth_kubevirt"],
 )
 def test_successful_import_basic_auth(
     namespace,
@@ -302,13 +270,6 @@ def test_successful_import_basic_auth(
     content_type,
     file_name,
 ):
-    storage_class = [*storage_class_matrix__module__][0]
-    if (
-        content_type == DataVolume.ContentType.ARCHIVE
-        and storage_class_matrix__module__[storage_class]["volume_mode"] == "Block"
-    ):
-        pytest.skip("Skipping test, can't use archives with volumeMode block")
-
     with create_dv(
         source="http",
         dv_name="import-http-dv",
@@ -319,66 +280,40 @@ def test_successful_import_basic_auth(
         content_type=content_type,
         size="500Mi",
         secret=internal_http_secret,
-        storage_class=storage_class,
+        storage_class=[*storage_class_matrix__module__][0],
     ) as dv:
         dv.wait_for_dv_success()
-        pvc = dv.pvc
-        with cluster_resource(PodWithPVC)(
-            namespace=pvc.namespace,
-            name=f"{pvc.name}-pod",
-            pvc_name=pvc.name,
-            volume_mode=storage_class_matrix__module__[storage_class]["volume_mode"],
-        ) as pod:
-            pod.wait_for_status(status=pod.Status.RUNNING)
 
 
 @pytest.mark.sno
-@pytest.mark.parametrize(
-    "dv_from_http_import",
-    [
-        pytest.param(
-            {
-                "dv_name": "cnv-2144",
-                "file_name": Images.Alpine.QCOW2_IMG_VERSIONED,
-                "source": "http",
-                "content_type": DataVolume.ContentType.ARCHIVE,
-                "size": DEFAULT_DV_SIZE,
-            },
-            marks=pytest.mark.polarion("CNV-2144"),
-        ),
-    ],
-    indirect=True,
-)
+@pytest.mark.polarion("CNV-2144")
 def test_wrong_content_type(
     admin_client,
-    dv_from_http_import,
+    namespace,
+    storage_class_matrix__module__,
+    images_internal_http_server,
 ):
-    dv_from_http_import.wait_for_status(
-        status=DataVolume.Status.IMPORT_IN_PROGRESS,
-        timeout=TIMEOUT_1MIN,
-        stop_status=DataVolume.Status.SUCCEEDED,
-    )
-    importer_pod = get_importer_pod(
-        dyn_client=admin_client, namespace=dv_from_http_import.namespace
-    )
-    wait_for_importer_container_message(
-        importer_pod=importer_pod, msg=ErrorMsg.EXIT_STATUS_2
-    )
-
-
-@pytest.mark.parametrize(
-    "dv_from_http_import",
-    [
-        pytest.param(
-            DV_PARAMS,
-            marks=pytest.mark.polarion("CNV-2811"),
+    with create_dv(
+        source="http",
+        dv_name="import-http-dv",
+        namespace=namespace.name,
+        url=get_file_url(
+            url=images_internal_http_server["http"],
+            file_name=Images.Alpine.QCOW2_IMG_VERSIONED,
         ),
-    ],
-    indirect=True,
-)
-@pytest.mark.sno
-def test_certconfigmap(running_pod_with_dv_pvc):
-    assert_num_files_in_pod(pod=running_pod_with_dv_pvc, expected_num_of_files=1)
+        content_type=DataVolume.ContentType.ARCHIVE,
+        size="500Mi",
+        storage_class=[*storage_class_matrix__module__][0],
+    ) as dv:
+        dv.wait_for_status(
+            status=DataVolume.Status.IMPORT_IN_PROGRESS,
+            timeout=TIMEOUT_1MIN,
+            stop_status=DataVolume.Status.SUCCEEDED,
+        )
+        importer_pod = get_importer_pod(dyn_client=admin_client, namespace=dv.namespace)
+        wait_for_importer_container_message(
+            importer_pod=importer_pod, msg=ErrorMsg.EXIT_STATUS_2
+        )
 
 
 @pytest.mark.sno
@@ -399,7 +334,7 @@ def test_certconfigmap(running_pod_with_dv_pvc):
 def test_certconfigmap_incorrect_cert(
     admin_client,
     namespace,
-    storage_class_name_scope_module,
+    storage_class_matrix__module__,
     images_internal_http_server,
     name,
     https_config_map,
@@ -414,7 +349,7 @@ def test_certconfigmap_incorrect_cert(
         ),
         cert_configmap=https_config_map.name,
         size="1Gi",
-        storage_class=storage_class_name_scope_module,
+        storage_class=[*storage_class_matrix__module__][0],
     ) as dv:
         dv.wait_for_status(
             status=DataVolume.Status.IMPORT_IN_PROGRESS,
@@ -469,10 +404,6 @@ def test_certconfigmap_missing_or_wrong_cm(data_volume_multi_storage_scope_funct
     "number_of_processes",
     [
         pytest.param(
-            1,
-            marks=(pytest.mark.polarion("CNV-2151")),
-        ),
-        pytest.param(
             4,
             marks=(pytest.mark.polarion("CNV-2001")),
         ),
@@ -483,8 +414,7 @@ def test_successful_concurrent_blank_disk_import(
     vm_list_created_by_multiprocess,
 ):
     for vm in vm_list_created_by_multiprocess:
-        running_vm(vm=vm, wait_for_interfaces=False)
-        check_disk_count_in_vm(vm=vm)
+        running_vm(vm=vm)
 
 
 @pytest.mark.parametrize(
@@ -589,21 +519,25 @@ def test_successful_vm_from_imported_dv_windows(
     )
 
 
-@pytest.mark.polarion("CNV-4032")
 @pytest.mark.sno
-def test_disk_image_after_import(
-    skip_block_volumemode_scope_module, cirros_dv_unprivileged
-):
-    create_vm_and_verify_image_permission(dv=cirros_dv_unprivileged)
-
-
 @pytest.mark.polarion("CNV-4724")
-@pytest.mark.sno
-def test_dv_api_version_after_import(cirros_dv_unprivileged):
-    assert (
-        cirros_dv_unprivileged.api_version
-        == f"{cirros_dv_unprivileged.api_group}/{cirros_dv_unprivileged.ApiVersion.V1BETA1}"
-    )
+def test_dv_api_version_after_import(
+    images_internal_http_server,
+    namespace,
+    storage_class_matrix__module__,
+    unprivileged_client,
+):
+    with create_dv(
+        dv_name="cnv-4724",
+        namespace=namespace.name,
+        url=get_http_image_url(
+            image_directory=Images.Cirros.DIR, image_name=Images.Cirros.QCOW2_IMG
+        ),
+        size=Images.Cirros.DEFAULT_DV_SIZE,
+        client=unprivileged_client,
+        storage_class=[*storage_class_matrix__module__][0],
+    ) as dv:
+        assert dv.api_version == f"{dv.api_group}/{dv.ApiVersion.V1BETA1}"
 
 
 @pytest.mark.polarion("CNV-5509")

@@ -7,8 +7,8 @@ Network Migration - masquerade connectivity after migration
 import logging
 
 import pytest
+from ocp_resources.utils import TimeoutSampler
 from ocp_utilities.infra import cluster_resource
-from timeout_sampler import TimeoutSampler
 
 from utilities import console
 from utilities.virt import (

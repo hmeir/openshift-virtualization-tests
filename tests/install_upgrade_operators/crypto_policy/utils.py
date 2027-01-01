@@ -5,8 +5,8 @@ import deepdiff
 from benedict import benedict
 from ocp_resources.hyperconverged import HyperConverged
 from ocp_resources.resource import ResourceEditor
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from packaging.version import Version
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from tests.install_upgrade_operators.constants import (
     KEY_NAME_STR,

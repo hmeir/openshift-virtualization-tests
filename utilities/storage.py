@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 
 import kubernetes
 import requests
-from kubernetes.dynamic.exceptions import NotFoundError
 from ocp_resources.cdi import CDI
 from ocp_resources.cdi_config import CDIConfig
 from ocp_resources.data_import_cron import DataImportCron
@@ -20,28 +19,24 @@ from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.pod import Pod
 from ocp_resources.resource import NamespacedResource, ResourceEditor, get_client
 from ocp_resources.storage_class import StorageClass
-from ocp_resources.storage_profile import StorageProfile
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_resources.volume_snapshot import VolumeSnapshot
 from ocp_resources.volume_snapshot_class import VolumeSnapshotClass
 from ocp_utilities.infra import cluster_resource
+from openshift.dynamic.exceptions import NotFoundError
 from pyhelper_utils.shell import run_ssh_commands
 from pytest_testconfig import config as py_config
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 import utilities.infra
 import utilities.virt as virt_util
 from utilities import console
 from utilities.constants import (
-    CDI_LABEL,
     CNV_TEST_SERVICE_ACCOUNT,
     HOSTPATH_PROVISIONER,
     HOTPLUG_DISK_SERIAL,
-    HPP_POOL,
     HTTP_OK,
     NET_UTIL_CONTAINER_IMAGE,
-    OS_FLAVOR_CIRROS,
     OS_FLAVOR_WINDOWS,
-    TIMEOUT_1SEC,
     TIMEOUT_2MIN,
     TIMEOUT_3MIN,
     TIMEOUT_5MIN,
@@ -51,14 +46,13 @@ from utilities.constants import (
     TIMEOUT_10SEC,
     TIMEOUT_20SEC,
     TIMEOUT_30MIN,
-    TIMEOUT_30SEC,
     TIMEOUT_60MIN,
     Images,
 )
 from utilities.exceptions import UrlNotFoundError
 
 if TYPE_CHECKING:
-    from utilities.virt import VirtualMachineForTests
+    pass
 
 SECURITY_CONTEXT = "securityContext"
 HOTPLUG_VOLUME = "hotplugVolume"
@@ -68,7 +62,6 @@ RESOURCE_MANAGED_BY_DATA_IMPORT_CRON_LABEL = (
 )
 HOSTPATH_CSI = "hostpath-csi"
 HPP_CSI = "hpp-csi"
-
 
 LOGGER = logging.getLogger(__name__)
 
@@ -89,7 +82,7 @@ def create_dummy_first_consumer_pod(
     if dv:
         for sample in TimeoutSampler(
             wait_timeout=TIMEOUT_20SEC,
-            sleep=TIMEOUT_1SEC,
+            sleep=1,
             func=lambda: (
                 dv.instance.get("status").get("phase")
                 in [
@@ -502,8 +495,8 @@ def virtctl_upload_dv(
         command.append(f"--wait-secs={wait_secs}")
     if insecure:
         command.append("--insecure")
-    if volume_mode:
-        command.append(f"--volume-mode={volume_mode.lower()}")
+    if volume_mode == "Block":
+        command.append("--block-volume")
     if no_create:
         command.append("--no-create")
     if (
@@ -713,14 +706,13 @@ def data_volume_dict_modify_to_source_ref(dv, data_source):
     return dv.res
 
 
-def data_volume_template_with_source_ref_dict(data_source, storage_class=None):
-    data_source_pvc_dict_spec = data_source.source.instance.to_dict()["spec"]
+def data_volume_template_with_source_ref_dict(data_source):
+    data_source_pvc_dict_spec = data_source.pvc.instance.to_dict()["spec"]
     dv = cluster_resource(DataVolume)(
-        name=utilities.infra.unique_name(name=data_source.name),
+        name=data_source.name,
         namespace=data_source.namespace,
         size=get_dv_size_from_datasource(data_source=data_source),
-        storage_class=storage_class
-        or data_source_pvc_dict_spec.get("storageClassName"),
+        storage_class=data_source_pvc_dict_spec.get("storageClassName"),
         api_name="storage",
     )
     return data_volume_dict_modify_to_source_ref(dv=dv, data_source=data_source)
@@ -790,29 +782,13 @@ def get_hyperconverged_cdi(admin_client):
         return cdi
 
 
-def write_file(vm, filename, content, console_impl=console.Cirros, stop_vm=True):
+def write_file(vm, filename, content):
     """Start VM if not running, write a file in the VM and stop the VM"""
     if not vm.instance.spec.running:
         vm.start(wait=True)
-    with console_impl(vm=vm) as vm_console:
+    with console.Cirros(vm=vm) as vm_console:
         vm_console.sendline(f"echo '{content}' >> {filename}")
-    if stop_vm:
-        vm.stop(wait=True)
-
-
-def write_file_via_ssh(
-    vm: "VirtualMachineForTests", filename: str, content: str
-) -> None:
-    """
-    Write content to a file in VM using SSH connection.
-
-    Args:
-        vm: VirtualMachine instance with SSH connectivity
-        filename: Path to the file to write in the VM
-        content: Content to write to the file
-    """
-    cmd = shlex.split(f"echo {shlex.quote(content)} > {shlex.quote(filename)} && sync")
-    run_ssh_commands(host=vm.ssh_exec, commands=cmd)
+    vm.stop(wait=True)
 
 
 def run_command_on_cirros_vm_and_check_output(vm, command, expected_result):
@@ -821,32 +797,15 @@ def run_command_on_cirros_vm_and_check_output(vm, command, expected_result):
         vm_console.expect(expected_result, timeout=20)
 
 
-def run_command_on_vm_and_check_output(
-    vm: "VirtualMachineForTests", command: str, expected_result: str
-):
-    """Run command on a VM via SSH and verify expected result is in output.
-
-    Args:
-        vm (VirtualMachineForTests): VM to run command on.
-        command (str): Command to run.
-        expected_result (str): Expected result to check.
-
-    Raises:
-        AssertionError: If expected result is not in output.
-    """
-    cmd_output = run_ssh_commands(
-        host=vm.ssh_exec,
-        commands=shlex.split(f"bash -c {shlex.quote(command)}"),
-    )[0].strip()
-    expected_result = expected_result.strip()
-    assert (
-        expected_result in cmd_output
-    ), f"Expected '{expected_result}' in output '{cmd_output}'"
-
-
 def assert_disk_serial(vm, command=shlex.split("sudo ls /dev/disk/by-id")):
     assert (
-        HOTPLUG_DISK_SERIAL in run_ssh_commands(host=vm.ssh_exec, commands=command)[0]
+        HOTPLUG_DISK_SERIAL
+        in run_ssh_commands(
+            host=vm.ssh_exec,
+            commands=command,
+            wait_timeout=TIMEOUT_2MIN,
+            sleep=TIMEOUT_5SEC,
+        )[0]
     ), f"hotplug disk serial id {HOTPLUG_DISK_SERIAL} is not in VM"
 
 
@@ -862,7 +821,7 @@ def assert_hotplugvolume_nonexist_optional_restart(vm, restart=False):
 def wait_for_vm_volume_ready(vm):
     sampler = TimeoutSampler(
         wait_timeout=TIMEOUT_2MIN,
-        sleep=TIMEOUT_1SEC,
+        sleep=1,
         func=lambda: vm.vmi.instance,
     )
     for sample in sampler:
@@ -989,18 +948,13 @@ def create_cirros_dv_for_snapshot_dict(
     return dv.res
 
 
-def get_hostpath_provisioner():
-    hostpath_provisioner = cluster_resource(HostPathProvisioner)(
-        name=HOSTPATH_PROVISIONER
-    )
-    return hostpath_provisioner.exists
-
-
 def check_disk_count_in_vm(vm):
     LOGGER.info("Check disk count.")
     out = run_ssh_commands(
         host=vm.ssh_exec,
         commands=[shlex.split("lsblk | grep disk | grep -v SWAP| wc -l")],
+        wait_timeout=TIMEOUT_2MIN,
+        sleep=TIMEOUT_5SEC,
     )[0].strip()
     assert out == str(
         len(vm.instance.spec.template.spec.domain.devices.disks)
@@ -1048,189 +1002,23 @@ def add_dv_to_vm(vm, dv_name=None, template_dv=None):
     ResourceEditor(patches={vm: patch}).update()
 
 
-def create_hpp_storage_class(
-    storage_class_name,
-):
-    storage_class = cluster_resource(HppCsiStorageClass)(
-        name=storage_class_name,
+def get_hostpath_provisioner():
+    hostpath_provisioner = cluster_resource(HostPathProvisioner)(
+        name=HOSTPATH_PROVISIONER
     )
-    storage_class.deploy()
-
-
-class HPPWithStoragePool(HostPathProvisioner):
-    def __init__(self, name, backend_storage_class_name, volume_size, teardown=False):
-        super().__init__(name=name, teardown=teardown)
-        self.backend_storage_class_name = backend_storage_class_name
-        self.volume_size = volume_size
-
-    def to_dict(self):
-        super().to_dict()
-        self.res.update(
-            {
-                "spec": {
-                    "imagePullPolicy": "IfNotPresent",
-                    "storagePools": [
-                        {
-                            "name": HppCsiStorageClass.StoragePool.HOSTPATH_CSI_BASIC,
-                            "path": f"/var/{HppCsiStorageClass.StoragePool.HOSTPATH_CSI_BASIC}",
-                        },
-                        {
-                            "name": HppCsiStorageClass.StoragePool.HOSTPATH_CSI_PVC_BLOCK,
-                            "pvcTemplate": {
-                                "volumeMode": "Block",
-                                "storageClassName": self.backend_storage_class_name,
-                                "accessModes": ["ReadWriteOnce"],
-                                "resources": {
-                                    "requests": {"storage": self.volume_size},
-                                },
-                            },
-                            "path": f"/var/{HppCsiStorageClass.StoragePool.HOSTPATH_CSI_PVC_BLOCK}",
-                        },
-                    ],
-                    "workload": {
-                        "nodeSelector": {"kubernetes.io/os": "linux"},
-                    },
-                }
-            }
-        )
-
-
-def wait_for_hpp_pool_pods_to_be_running(client, schedulable_nodes):
-    LOGGER.info(f"Wait for {HPP_POOL} pods to be Running")
-    for hpp_pool_pods in wait_for_hpp_pods(client=client, pod_prefix=HPP_POOL):
-        if len(hpp_pool_pods) == len(schedulable_nodes):
-            for pod in hpp_pool_pods:
-                pod.wait_for_status(status=pod.Status.RUNNING, timeout=TIMEOUT_2MIN)
-            break
-
-
-def verify_hpp_pool_pvcs_are_bound(schedulable_nodes, hco_namespace):
-    LOGGER.info(f"Wait for {HPP_POOL} PVCs to be Bound")
-    pvcs = utilities.infra.get_resources_by_name_prefix(
-        prefix=HPP_POOL,
-        namespace=hco_namespace.name,
-        api_resource_name=PersistentVolumeClaim,
-    )
-    num_of_pvcs = len(pvcs)
-    num_of_schedulable_nodes = len(schedulable_nodes)
-    assert num_of_pvcs == num_of_schedulable_nodes, (
-        f"There are {num_of_pvcs} {HPP_POOL} PVCs, but expected to be {num_of_schedulable_nodes}."
-        f"Existing PVC: {[pvc.name for pvc in pvcs]}"
-    )
-    for pvc in pvcs:
-        pvc.wait_for_status(status=pvc.Status.BOUND, timeout=TIMEOUT_5MIN)
-
-
-def wait_for_hpp_pods(client, pod_prefix):
-    return TimeoutSampler(
-        wait_timeout=TIMEOUT_2MIN,
-        sleep=3,
-        func=utilities.infra.get_pod_by_name_prefix,
-        dyn_client=client,
-        namespace=py_config["hco_namespace"],
-        pod_prefix=f"{pod_prefix}-",
-        get_all=True,
-    )
-
-
-def verify_hpp_pool_health(admin_client, schedulable_nodes, hco_namespace):
-    wait_for_hpp_pool_pods_to_be_running(
-        client=admin_client, schedulable_nodes=schedulable_nodes
-    )
-    # Check there are as many 'hpp-pool-' PVCs as schedulable_nodes, and they are Bound
-    verify_hpp_pool_pvcs_are_bound(
-        schedulable_nodes=schedulable_nodes, hco_namespace=hco_namespace
-    )
-
-
-def wait_for_cdi_worker_pod(pod_name, storage_ns_name):
-    try:
-        for sample in TimeoutSampler(
-            wait_timeout=TIMEOUT_30SEC,
-            sleep=TIMEOUT_1SEC,
-            func=lambda: list(
-                cluster_resource(Pod).get(
-                    namespace=storage_ns_name,
-                    label_selector=CDI_LABEL,
-                )
-            ),
-        ):
-            if sample:
-                pods = [pod for pod in sample if pod_name in pod.name]
-                if pods:
-                    return pods[0]
-    except TimeoutExpiredError:
-        LOGGER.error(
-            f"Pod: {pod_name} with label: {CDI_LABEL} not found in namespace: {storage_ns_name}"
-        )
-        raise
-
-
-def get_storage_class_with_specified_volume_mode(volume_mode, sc_names):
-    sc_with_volume_mode = f"Storage class with volume mode '{volume_mode}'"
-    for storage_class_name in sc_names:
-        for claim_property_set in cluster_resource(StorageProfile)(
-            name=storage_class_name
-        ).instance.status["claimPropertySets"]:
-            if claim_property_set["volumeMode"] == volume_mode:
-                LOGGER.info(f"{sc_with_volume_mode}: '{storage_class_name}'")
-                return storage_class_name
-    LOGGER.error(f"No {sc_with_volume_mode} among {sc_names}")
-
-
-def wait_for_dv_expected_restart_count(dv, expected_result):
-    try:
-        for sample in TimeoutSampler(
-            wait_timeout=TIMEOUT_3MIN,
-            sleep=TIMEOUT_20SEC,
-            func=lambda: dv.instance.get("status", {}).get("restartCount"),
-        ):
-            if sample and sample >= expected_result:
-                return
-    except TimeoutExpiredError:
-        LOGGER.error(
-            f"error while restarting dv: {dv.name} ,expected restartCount: {expected_result}, "
-            f"actual restartCount: {sample}"
-        )
-        raise
-
-
-@contextmanager
-def create_vm_from_dv(
-    dv,
-    vm_name="cirros-vm",
-    image=None,
-    start=True,
-    os_flavor=OS_FLAVOR_CIRROS,
-    node_selector=None,
-    cpu_model=None,
-    memory_requests=Images.Cirros.DEFAULT_MEMORY_SIZE,
-):
-    with cluster_resource(virt_util.VirtualMachineForTests)(
-        name=vm_name,
-        namespace=dv.namespace,
-        data_volume=dv,
-        image=image,
-        node_selector=node_selector,
-        cpu_model=cpu_model,
-        memory_requests=memory_requests,
-        os_flavor=os_flavor,
-    ) as vm:
-        if start:
-            virt_util.running_vm(vm=vm, wait_for_interfaces=False)
-        yield vm
+    return hostpath_provisioner.exists
 
 
 @contextmanager
 def update_default_sc(default, storage_class):
-    is_default = str(default).lower()
     with ResourceEditor(
         patches={
             storage_class: {
                 "metadata": {
                     "annotations": {
-                        StorageClass.Annotations.IS_DEFAULT_CLASS: is_default,
-                        StorageClass.Annotations.IS_DEFAULT_VIRT_CLASS: is_default,
+                        "storageclass.kubernetes.io/is-default-class": str(
+                            default
+                        ).lower()
                     },
                     "name": storage_class.name,
                 },
@@ -1260,6 +1048,15 @@ def verify_dv_and_pvc_does_not_exist(name, namespace, timeout=TIMEOUT_10MIN):
 
 
 def wait_for_volume_snapshot_ready_to_use(namespace, name):
+    """Wait until the specified VolumeSnapshot exists and is ready to use.
+
+    Args:
+        namespace (str): Namespace name.
+        name (str): The name of the VolumeSnapshot to wait for.
+
+    Raises:
+        TimeoutError: If the VolumeSnapshot does not reach `readyToUse` within the timeout period.
+    """
     ready_to_use_status = "readyToUse"
     LOGGER.info(
         f"Wait for VolumeSnapshot '{name}' in '{namespace}' to be '{ready_to_use_status}'"
@@ -1276,6 +1073,9 @@ def wait_for_volume_snapshot_ready_to_use(namespace, name):
             is True,
         ):
             if sample:
+                LOGGER.info(
+                    f"VolumeSnapshot '{name}' in namespace '{namespace}' reached '{ready_to_use_status}'"
+                )
                 return volume_snapshot
     except TimeoutExpiredError:
         fail_msg = (
@@ -1311,7 +1111,7 @@ def wait_for_succeeded_dv(namespace, dv_name):
 
 def get_data_sources_managed_by_data_import_cron(namespace):
     return list(
-        DataSource.get(
+        cluster_resource(DataSource).get(
             namespace=namespace,
             label_selector=RESOURCE_MANAGED_BY_DATA_IMPORT_CRON_LABEL,
         )
@@ -1320,17 +1120,24 @@ def get_data_sources_managed_by_data_import_cron(namespace):
 
 def re_import_boot_sources(admin_client, namespace):
     """
-    Delete DataVolumes, VolumeSnapshots, and DataImportCrons from a namespace,
+    Delete PVCs/DataVolumes, VolumeSnapshots, and DataImportCrons from a namespace,
     in order to re-import the common boot sources.
+
     Args:
         admin_client (:obj: `DynamicClient`): admin client.
         namespace (str): namespace name.
     """
     try:
         utilities.infra.delete_resources_from_namespace_by_type(
-            resources_types=[DataVolume, VolumeSnapshot, DataImportCron],
+            resources_types=[
+                PersistentVolumeClaim,
+                DataVolume,
+                VolumeSnapshot,
+                DataImportCron,
+            ],
             namespace=namespace,
         )
+
         for data_source in get_data_sources_managed_by_data_import_cron(
             namespace=namespace
         ):
@@ -1348,45 +1155,14 @@ def re_import_boot_sources(admin_client, namespace):
                 consecutive_checks_count=6,
                 resource_name=data_source.name,
             )
-    except (TimeoutExpiredError, Exception) as exception:
+    except (TimeoutExpiredError, Exception) as e:
         fail_message = (
             "Failed to re-import boot sources, exiting the pytest execution"
-            if isinstance(exception, TimeoutExpiredError)
-            else str(exception)
+            if isinstance(e, TimeoutExpiredError)
+            else str(e)
         )
         LOGGER.error(fail_message)
-        return True
-
-
-@contextmanager
-def remove_default_storage_classes(cluster_storage_classes):
-    sc_resources = []
-    for sc in cluster_storage_classes:
-        sc_annotations = sc.instance.metadata.get("annotations", {})
-        if (
-            sc_annotations.get(StorageClass.Annotations.IS_DEFAULT_VIRT_CLASS) == "true"
-            or sc_annotations.get(StorageClass.Annotations.IS_DEFAULT_CLASS) == "true"
-        ):
-            sc_resources.append(
-                ResourceEditor(
-                    patches={
-                        sc: {
-                            "metadata": {
-                                "annotations": {
-                                    StorageClass.Annotations.IS_DEFAULT_CLASS: "false",
-                                    StorageClass.Annotations.IS_DEFAULT_VIRT_CLASS: "false",
-                                },
-                                "name": sc.name,
-                            }
-                        }
-                    }
-                )
-            )
-    for editor in sc_resources:
-        editor.update(backup_resources=True)
-    yield
-    for editor in sc_resources:
-        editor.restore()
+        return e
 
 
 def validate_file_exists_in_url(url):

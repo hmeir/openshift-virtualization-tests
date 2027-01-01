@@ -120,8 +120,8 @@ class TestCustomTemplates:
             template_type="commonTemplate",
         )
         assert not common_templates, (
-            f"{error_message_base}, hco.status did not get updated to "
-            f"remove commonTemplates: {common_templates}"
+            f"{error_message_base}, hco.status did not get updated to"
+            f" remove commonTemplates: {common_templates}"
         )
 
         assert len(ssp_spec_templates_scope_function) == 1, (

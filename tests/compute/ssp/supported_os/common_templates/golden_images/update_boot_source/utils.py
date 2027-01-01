@@ -6,7 +6,6 @@ from ocp_resources.template import Template
 from tests.compute.ssp.supported_os.common_templates.golden_images.update_boot_source.constants import (
     DEFAULT_FEDORA_REGISTRY_URL,
 )
-from utilities.constants import WILDCARD_CRON_EXPRESSION
 from utilities.virt import VirtualMachineForTestsFromTemplate, running_vm
 
 LOGGER = logging.getLogger(__name__)
@@ -25,7 +24,7 @@ def generate_data_import_cron_dict(
         "spec": {
             "retentionPolicy": "None",
             "managedDataSource": managed_data_source_name or "custom-data-source",
-            "schedule": WILDCARD_CRON_EXPRESSION,
+            "schedule": "* * * * *",
             "template": {
                 "spec": {
                     "source": {

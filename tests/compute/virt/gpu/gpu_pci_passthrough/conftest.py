@@ -3,18 +3,16 @@ GPU PCI Passthrough VM
 """
 
 import pytest
-from ocp_resources.kubevirt import KubeVirt
 from ocp_resources.resource import ResourceEditor
 
-from tests.compute.virt.gpu.utils import wait_for_manager_pods_deployed
-from tests.utils import get_gpu_nodes
+from tests.compute.virt.gpu.utils import get_gpu_nodes, wait_for_manager_pods_deployed
 from utilities.constants import (
     GPU_DEVICE_ID,
     GPU_DEVICE_NAME,
     KERNEL_DRIVER,
     NVIDIA_VFIO_MANAGER_DS,
 )
-from utilities.hco import ResourceEditorValidateHCOReconcile
+from utilities.hco import ResourceEditorValidateHCOReconcile, wait_for_hco_conditions
 from utilities.infra import label_nodes
 
 
@@ -74,9 +72,11 @@ def hco_cr_with_permitted_hostdevices(
                 }
             }
         },
-        list_resource_reconcile=[KubeVirt],
-        wait_for_reconcile_post_update=True,
     ):
+        wait_for_hco_conditions(
+            admin_client=admin_client,
+            hco_namespace=hco_namespace,
+        )
         yield
 
 

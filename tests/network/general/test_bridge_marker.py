@@ -3,8 +3,8 @@
 from contextlib import contextmanager
 
 import pytest
+from ocp_resources.utils import TimeoutExpiredError
 from ocp_utilities.infra import cluster_resource
-from timeout_sampler import TimeoutExpiredError
 
 from utilities.constants import LINUX_BRIDGE, TIMEOUT_2MIN, TIMEOUT_30SEC
 from utilities.network import network_device, network_nad

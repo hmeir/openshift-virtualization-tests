@@ -21,9 +21,9 @@ from utilities.virt import VirtualMachineForTests
 @pytest.fixture()
 def vmexport_from_vmsnapshot(
     unprivileged_client,
-    cirros_snapshots_with_content,
+    snapshots_with_content,
 ):
-    snapshot = cirros_snapshots_with_content[0]
+    snapshot = snapshots_with_content[0]
     with cluster_resource(VirtualMachineExport)(
         name="vmexport-from-snapshot",
         namespace=snapshot.namespace,
