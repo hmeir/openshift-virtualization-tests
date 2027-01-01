@@ -2,7 +2,7 @@ import pytest
 
 from tests.network.connectivity.utils import create_running_vm
 from utilities.constants import LINUX_BRIDGE, OVS_BRIDGE
-from utilities.infra import get_node_selector_dict, name_prefix
+from utilities.infra import name_prefix
 from utilities.network import network_device, network_nad
 
 
@@ -42,7 +42,7 @@ def nncp_linux_bridge_device_worker_1_source(
         interface_type=LINUX_BRIDGE,
         nncp_name=f"linux-bridge-{name_prefix(worker_node1.name)}",
         interface_name=bridge_device_name,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         ports=[nodes_available_nics[worker_node1.name][-1]],
     ) as br:
         yield br
@@ -58,7 +58,7 @@ def nncp_ovs_bridge_device_worker_1_source(
         interface_type=OVS_BRIDGE,
         nncp_name=f"ovs-bridge-{name_prefix(worker_node1.name)}",
         interface_name=bridge_device_name,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         ports=[nodes_available_nics[worker_node1.name][-1]],
     ) as br:
         yield br
@@ -74,7 +74,7 @@ def nncp_linux_bridge_device_worker_2_destination(
         interface_type=LINUX_BRIDGE,
         nncp_name=f"linux-bridge-{name_prefix(worker_node2.name)}",
         interface_name=bridge_device_name,
-        node_selector=get_node_selector_dict(node_selector=worker_node2.hostname),
+        node_selector=worker_node2.hostname,
         ports=[nodes_available_nics[worker_node2.name][-1]],
     ) as br:
         yield br
@@ -90,7 +90,7 @@ def nncp_ovs_bridge_device_worker_2_destination(
         interface_type=OVS_BRIDGE,
         nncp_name=f"ovs-bridge-{name_prefix(worker_node2.name)}",
         interface_name=bridge_device_name,
-        node_selector=get_node_selector_dict(node_selector=worker_node2.hostname),
+        node_selector=worker_node2.hostname,
         ports=[nodes_available_nics[worker_node2.name][-1]],
     ) as br:
         yield br
@@ -255,7 +255,7 @@ def vm_linux_bridge_attached_vma_source(
     yield from create_running_vm(
         name=f"vma-{LINUX_BRIDGE}",
         end_ip_octet=1,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1,
         network_names=network_names,
         dual_stack_network_data=dual_stack_network_data,
         client=unprivileged_client,
@@ -282,7 +282,7 @@ def vm_ovs_bridge_attached_vma_source(
     yield from create_running_vm(
         name=f"vma-{OVS_BRIDGE}",
         end_ip_octet=1,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1,
         network_names=network_names,
         dual_stack_network_data=dual_stack_network_data,
         client=unprivileged_client,
@@ -309,7 +309,7 @@ def vm_linux_bridge_attached_vmb_destination(
     yield from create_running_vm(
         name=f"vmb-{LINUX_BRIDGE}",
         end_ip_octet=2,
-        node_selector=get_node_selector_dict(node_selector=worker_node2.hostname),
+        node_selector=worker_node2,
         network_names=network_names,
         dual_stack_network_data=dual_stack_network_data,
         client=unprivileged_client,
@@ -336,7 +336,7 @@ def vm_ovs_bridge_attached_vmb_destination(
     yield from create_running_vm(
         name=f"vmb-{OVS_BRIDGE}",
         end_ip_octet=2,
-        node_selector=get_node_selector_dict(node_selector=worker_node2.hostname),
+        node_selector=worker_node2,
         network_names=network_names,
         dual_stack_network_data=dual_stack_network_data,
         client=unprivileged_client,

@@ -18,10 +18,10 @@ import shortuuid
 from kubernetes.dynamic.exceptions import ConflictError
 from ocp_resources.resource import get_client
 from ocp_resources.storage_class import StorageClass
+from packaging.version import Version
 from pytest_testconfig import config as py_config
 
 import utilities.infra
-from utilities.bitwarden import get_cnv_tests_secret_by_name
 from utilities.constants import QUARANTINED, TIMEOUT_1MIN, TIMEOUT_5MIN, StorageClassNames
 from utilities.data_collector import (
     collect_default_cnv_must_gather_with_vm_gather,
@@ -60,12 +60,11 @@ EXCLUDE_MARKER_FROM_TIER2_MARKER = [
     "scale",
     "longevity",
     "ovs_brcnv",
-    "node_remediation",
 ]
 
 TEAM_MARKERS = {
     "chaos": ["chaos", "deprecated_api"],
-    "virt": ["virt", "deprecated_api"],
+    "compute": ["compute", "deprecated_api"],
     "network": ["network", "deprecated_api"],
     "storage": ["storage", "deprecated_api"],
     "iuo": ["install_upgrade_operators", "deprecated_api"],
@@ -89,9 +88,10 @@ def pytest_addoption(parser):
     scale_group = parser.getgroup(name="Scale")
     session_group = parser.getgroup(name="Session")
     # Upgrade addoption
-    install_upgrade_group.addoption("--upgrade", choices=["cnv", "ocp"], help="Run OCP or CNV upgrade tests")
     install_upgrade_group.addoption(
-        "--upgrade_custom", choices=["cnv", "ocp"], help="Run OCP or CNV upgrade tests with custom lanes"
+        "--upgrade",
+        choices=["cnv", "ocp", "eus"],
+        help="Run OCP or CNV or EUS upgrade tests",
     )
 
     # CNV upgrade options
@@ -115,6 +115,11 @@ def pytest_addoption(parser):
         "--ocp-image",
         help="OCP image to upgrade to. Images can be found under "
         "https://openshift-release.apps.ci.l2s4.p1.openshiftapps.com/",
+    )
+    # EUS Upgrade options
+    install_upgrade_group.addoption(
+        "--eus-ocp-images",
+        help="Comma-separated OCP images to use for EUS-to-EUS upgrade.",
     )
     install_upgrade_group.addoption(
         "--upgrade-skip-default-sc-setup",
@@ -186,6 +191,12 @@ def pytest_addoption(parser):
         help="Skip cluster_sanity check",
         action="store_true",
     )
+    cluster_sanity_group.addoption(
+        "--cluster-sanity-skip-hco-check",
+        help="Skip HCO status conditions check in cluster_sanity fixture",
+        action="store_true",
+    )
+
     # Log collector group
     data_collector_group.addoption(
         "--data-collector",
@@ -232,19 +243,31 @@ def pytest_cmdline_main(config):
     # Make pytest tmp dir unique for current session
     config.option.basetemp = f"{config.option.basetemp}-{config.option.session_id}"
 
-    if config.getoption("upgrade") == "ocp" and not config.getoption("ocp_image"):
+    upgrade_option = config.getoption("upgrade")
+    if upgrade_option == "ocp" and not config.getoption("ocp_image"):
         raise ValueError("Running with --upgrade ocp: Missing --ocp-image")
 
-    if config.getoption("upgrade") == "cnv":
+    if upgrade_option in ("cnv", "eus"):
         if not config.getoption("cnv_version"):
             raise ValueError("Missing --cnv-version")
         if not config.getoption("cnv_image"):
-            if config.getoption("cnv_source") != "production":
+            if upgrade_option == "eus" or config.getoption("cnv_source") != "production":
                 raise ValueError("Missing --cnv-image")
+
+    if upgrade_option == "eus" and not config.option.collectonly:
+        cnv_version = config.getoption("cnv_version")
+        if Version(version=cnv_version).minor % 2:
+            raise ValueError(f"EUS target version {cnv_version} must have an even minor version")
+        eus_ocp_images = config.getoption("eus_ocp_images")
+        if not (eus_ocp_images and len(eus_ocp_images.split(",")) == 2):
+            raise ValueError(
+                f"Two OCP images are needed for EUS-to-EUS upgrade with --eus-ocp-images."
+                f" Provided images: {eus_ocp_images}"
+            )
 
     # Default value is set as this value is used to set test name in
     # tests.upgrade_params.UPGRADE_TEST_DEPENDENCY_NODE_ID which is needed for pytest dependency marker
-    py_config["upgraded_product"] = config.getoption("--upgrade") or config.getoption("--upgrade_custom") or "cnv"
+    py_config["upgraded_product"] = upgrade_option or "cnv"
     py_config["cnv_source"] = config.getoption("--cnv-source")
     py_config["cnv_subscription_channel"] = config.getoption("--cnv-channel")
 
@@ -256,7 +279,7 @@ def pytest_cmdline_main(config):
     if rhel_os_violation or windows_os_violation or fedora_os_violation or centos_os_violation:
         raise ValueError("os matrix and latest os options are mutually exclusive.")
 
-    if config.getoption("upgrade") == "cnv" and config.getoption("cnv_source") and not config.getoption("cnv_version"):
+    if upgrade_option == "cnv" and config.getoption("cnv_source") and not config.getoption("cnv_version"):
         raise ValueError("Running with --cnv-source: Missing --cnv-version")
 
 
@@ -292,28 +315,71 @@ def mark_tests_by_team(item):
             item.add_marker(marker=team)
 
 
-def filter_upgrade_tests(items, config, upgrade_markers):
+def filter_upgrade_tests(items, config):
     upgrade_tests, non_upgrade_tests = [], []
-
     for item in items:
-        if set(upgrade_markers).intersection(set(item.keywords)):
+        if "upgrade" in item.keywords:
             upgrade_tests.append(item)
         else:
             non_upgrade_tests.append(item)
 
-    if any(config.getoption(f"--{marker}") for marker in upgrade_markers):
+    if config.getoption("--upgrade"):
         # If performing OCP upgrade, remove tests marked with pytest.mark.cnv_upgrade.
         # If performing CNV upgrade, remove test marked with pytest.mark.ocp_upgrade,
         # and determine if we are running the cnv upgrade test for production source or for stage/osbs.
         cnv_source = config.getoption("--cnv-source")
 
         upgrade_tests, discard = remove_upgrade_tests_based_on_config(
-            cnv_source=cnv_source,
-            upgrade_tests=upgrade_tests,
+            cnv_source=cnv_source, upgrade_tests=upgrade_tests
         )
+
         return upgrade_tests, [*non_upgrade_tests, *discard]
 
     return non_upgrade_tests, upgrade_tests
+
+
+def remove_upgrade_tests_based_on_config(cnv_source, upgrade_tests):
+    """
+    Filter the correct upgrade tests to execute based on config, since only one lane can be chosen.
+
+    Args:
+        cnv_source(str): cnv source option.
+        upgrade_tests(list): list of upgrade tests.
+
+    Returns:
+        tuple: (keep - list of tests to execute, discard - list of tests to discard)
+    """
+    ocp_upgrade_test = None
+    cnv_upgrade_test_with_prod_src = None
+    cnv_upgrade_test_no_prod_src = None
+    eus_upgrade_test = None
+    cnv_upgrade_tests = []
+
+    for test in upgrade_tests:
+        if "ocp_upgrade" in test.keywords:
+            ocp_upgrade_test = test
+        elif "eus_upgrade" in test.keywords:
+            eus_upgrade_test = test
+        elif "cnv_upgrade" in test.keywords:
+            cnv_upgrade_tests.append(test)
+            if "production_source" in test.name:
+                cnv_upgrade_test_with_prod_src = test
+            else:
+                cnv_upgrade_test_no_prod_src = test
+
+    if py_config["upgraded_product"] == "cnv":
+        discard = [
+            cnv_upgrade_test_no_prod_src if cnv_source == "production" else cnv_upgrade_test_with_prod_src,
+            ocp_upgrade_test,
+            eus_upgrade_test,
+        ]
+    elif py_config["upgraded_product"] == "ocp":
+        discard = [*cnv_upgrade_tests, eus_upgrade_test]
+    else:
+        discard = [*cnv_upgrade_tests, ocp_upgrade_test]
+
+    keep = [test for test in upgrade_tests if test not in discard]
+    return keep, discard
 
 
 def filter_deprecated_api_tests(items, config):
@@ -330,33 +396,6 @@ def filter_deprecated_api_tests(items, config):
         config.hook.pytest_deselected(items=deprecated_api_tests)
         return items_to_return
     return items
-
-
-def remove_upgrade_tests_based_on_config(cnv_source, upgrade_tests):
-    (
-        ocp_upgrade_test,
-        cnv_upgrade_test_with_prod_src,
-        cnv_upgrade_test_no_prod_src,
-    ) = (None, None, None)
-    cnv_upgrade_tests = []
-    for test in upgrade_tests:
-        if "ocp_upgrade" in test.keywords:
-            ocp_upgrade_test = test
-        elif "cnv_upgrade" in test.keywords:
-            cnv_upgrade_tests.append(test)
-            if "production_source" in test.name:
-                cnv_upgrade_test_with_prod_src = test
-            else:
-                cnv_upgrade_test_no_prod_src = test
-    if py_config["upgraded_product"] == "cnv":
-        discard = [
-            cnv_upgrade_test_no_prod_src if cnv_source == "production" else cnv_upgrade_test_with_prod_src,
-            ocp_upgrade_test,
-        ]
-    else:
-        discard = cnv_upgrade_tests
-    keep = [test for test in upgrade_tests if test not in discard]
-    return keep, discard
 
 
 def pytest_configure(config):
@@ -416,15 +455,8 @@ def pytest_collection_modifyitems(session, config, items):
 
         mark_tests_by_team(item=item)
 
-    #  Collect only 'upgrade_custom' tests when running pytest with --upgrade_custom
-    if config.getoption("--upgrade_custom"):
-        keep, discard = filter_upgrade_tests(items=items, config=config, upgrade_markers=["upgrade_custom"])
     #  Collect only 'upgrade' tests when running pytest with --upgrade
-    elif config.getoption("--upgrade"):
-        keep, discard = filter_upgrade_tests(items=items, config=config, upgrade_markers=["upgrade"])
-    #  For non-upgrade tests we should exclude both markers: 'upgrade' and 'upgrade_custom'
-    else:
-        keep, discard = filter_upgrade_tests(items=items, config=config, upgrade_markers=["upgrade", "upgrade_custom"])
+    keep, discard = filter_upgrade_tests(items=items, config=config)
     items[:] = keep
     config.hook.pytest_deselected(items=discard)
     items[:] = filter_deprecated_api_tests(items=items, config=config)
@@ -601,7 +633,8 @@ def pytest_sessionstart(session):
         py_config[key] = items_list
 
     config_default_storage_class(session=session)
-    # Set py_config["servers"] and py_config["os_login_param"]
+
+    # Set py_config["servers"]
     # Send --tc=server_url:<url> to override servers URL
     if not skip_if_pytest_flags_exists(pytest_config=session.config):
         py_config["server_url"] = py_config["server_url"] or get_artifactory_server_url(
@@ -610,8 +643,6 @@ def pytest_sessionstart(session):
         py_config["servers"] = {
             name: _server.format(server=py_config["server_url"]) for name, _server in py_config["servers"].items()
         }
-        py_config["os_login_param"] = get_cnv_tests_secret_by_name(secret_name="os_login")
-
     # must be at the end to make sure we create it only after all pytest_sessionstart checks pass.
     if not skip_if_pytest_flags_exists(pytest_config=session.config):
         stop_if_run_in_progress()

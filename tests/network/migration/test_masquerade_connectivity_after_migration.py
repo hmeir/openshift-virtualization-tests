@@ -9,6 +9,7 @@ import logging
 import pytest
 from timeout_sampler import TimeoutSampler
 
+from utilities import console
 from utilities.virt import (
     VirtualMachineForTests,
     fedora_vm_body,
@@ -80,6 +81,7 @@ def migrated_vmi(running_vm_for_migration):
 def vm_console_connection_ready(running_vm_for_migration):
     wait_for_console(
         vm=running_vm_for_migration,
+        console_impl=console.Fedora,
     )
 
 
@@ -107,6 +109,7 @@ def test_connectivity_after_migration(
     static_vm_ip = running_vm_static.vmi.interfaces[0]["ipAddress"]
 
     vm_console_run_commands(
+        console_impl=console.Fedora,
         vm=running_vm_for_migration,
         commands=[f"ping {static_vm_ip} -c 10 -w 10"],
         timeout=10,

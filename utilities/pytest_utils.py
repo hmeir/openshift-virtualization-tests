@@ -7,12 +7,11 @@ import shutil
 import socket
 import sys
 
-from ocp_resources.config_map import ConfigMap
+from ocp_resources.configmap import ConfigMap
 from ocp_resources.namespace import Namespace
 from ocp_resources.resource import ResourceEditor
 from pytest_testconfig import config as py_config
 
-from utilities.bitwarden import get_cnv_tests_secret_by_name
 from utilities.constants import (
     CNV_TEST_RUN_IN_PROGRESS,
     CNV_TEST_RUN_IN_PROGRESS_NS,
@@ -66,7 +65,7 @@ def get_matrix_params(pytest_config, matrix_name):
             raise ValueError(missing_matrix_error)
 
         # When running --collect-only or --setup-plan we cannot execute functions from pytest_matrix_utils
-        if skip_if_pytest_flags_exists(pytest_config=pytest_config):
+        if skip_if_pytest_flags_exists(pytest_config=pytest_config, skip_upstream=True):
             _matrix_params = _base_matrix_params
 
         else:
@@ -155,7 +154,6 @@ def stop_if_run_in_progress():
             message=f"cnv-tests run already in progress: \n{run_in_progress.instance.data}"
             f"\nAfter verifying no one else is performing tests against the cluster, run:"
             f"\n'oc delete configmap -n {run_in_progress.namespace} {run_in_progress.name}'",
-            return_code=100,
         )
 
 
@@ -191,18 +189,23 @@ def get_current_running_data(session):
     }
 
 
-def skip_if_pytest_flags_exists(pytest_config):
+def skip_if_pytest_flags_exists(pytest_config, skip_upstream=False):
     """
     In some cases we want to skip some operation when pytest got executed with some flags
     Used in dynamic fixtures and in check if run already in progress.
 
     Args:
         pytest_config (_pytest.config.Config): Pytest config object
+        skip_upstream (bool): If True, skip if py_config if contains "upstream"
 
     Returns:
         bool: True if skip is needed, otherwise False
     """
-    return pytest_config.getoption("--collect-only") or pytest_config.getoption("--setup-plan")
+    return (
+        pytest_config.getoption("--collect-only")
+        or pytest_config.getoption("--setup-plan")
+        or (py_config["distribution"] == "upstream" if skip_upstream else False)
+    )
 
 
 def get_artifactory_server_url(cluster_host_url):
@@ -211,12 +214,19 @@ def get_artifactory_server_url(cluster_host_url):
     if artifactory_server:
         LOGGER.warning(f"Using user requested ARTIFACTORY_SERVER environment variable: {artifactory_server}")
         return artifactory_server
-    else:
-        servers = get_cnv_tests_secret_by_name(secret_name="artifactory_servers")
-        matching_server = [servers[domain_key] for domain_key in servers if domain_key in cluster_host_url]
-        if matching_server:
-            artifactory_server = matching_server[0]
-        else:
-            artifactory_server = get_cnv_tests_secret_by_name(secret_name="default_artifactory_server")["server"]
-    LOGGER.info(f"Using artifactory server: {artifactory_server}")
-    return artifactory_server
+    default_artifactory_server = "cnv-qe-artifactory.apps.int.prod-stable-spoke1-dc-iad2.itup.redhat.com"
+    ibmc_artifactory_server = "ibmc.artifactory.cnv-qe.rhood.us"
+    servers = {
+        "rhos-psi.cnv-qe.rhood.us": default_artifactory_server,
+        "ibmc.cnv-qe.rhood.us": ibmc_artifactory_server,
+        "ibmc-upi.cnv-qe.rhood.us": ibmc_artifactory_server,
+        "qe.azure.devcluster.openshift.com": ibmc_artifactory_server,
+        "cnv-ci.rhood.us": ibmc_artifactory_server,
+        "cnv-qe.rhood.us": ibmc_artifactory_server,
+        "lab.eng.tlv2.redhat.com": default_artifactory_server,
+    }
+    matching_server = [servers[domain_key] for domain_key in servers if domain_key in cluster_host_url]
+    if matching_server:
+        return matching_server[0]
+    LOGGER.info(f"No server was found for {cluster_host_url}, using default server {default_artifactory_server}")
+    return default_artifactory_server

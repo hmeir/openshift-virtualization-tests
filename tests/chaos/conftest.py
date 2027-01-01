@@ -3,8 +3,12 @@ import multiprocessing
 import random
 
 import pytest
+from kubernetes.dynamic.exceptions import ResourceNotFoundError
+from ocp_resources.daemonset import DaemonSet
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.deployment import Deployment
+from ocp_resources.infrastructure import Infrastructure
+from ocp_resources.virtual_machine_instance import VirtualMachineInstance
 from pytest_testconfig import py_config
 
 from tests.chaos.constants import CHAOS_LABEL, CHAOS_LABEL_KEY, HOST_LABEL
@@ -36,6 +40,7 @@ from utilities.infra import (
     create_ns,
     get_artifactory_config_map,
     get_artifactory_secret,
+    get_infrastructure,
     get_nodes_with_label,
     get_pod_by_name_prefix,
     get_utility_pods_from_nodes,
@@ -186,8 +191,30 @@ def rebooting_master_node(
 
 @pytest.fixture()
 def pod_deleting_process(request, admin_client):
+    def _get_resources_to_recover(_resource, _namespace, _pod_prefix):
+        resources = [
+            resource
+            for resource in _resource.get(namespace=_namespace)
+            if _pod_prefix in resource.name or _resource == VirtualMachineInstance
+        ]
+        if not resources:
+            raise ResourceNotFoundError(f"No {_resource}s were found in the {_namespace} namespace.")
+        return resources
+
+    def _pod_deleting_process_recover(_resource, _namespace, _pod_prefix):
+        # This function will make sure that the pods for the affected deployment/daemonset/VMI recover after the test.
+        resources = _get_resources_to_recover(_resource=_resource, _namespace=_namespace, _pod_prefix=_pod_prefix)
+        for resource in resources:
+            if resource.kind == DaemonSet.kind:
+                resource.wait_until_deployed()
+            elif resource.kind == Deployment.kind:
+                resource.wait_for_replicas()
+            elif resource.kind == VirtualMachineInstance.kind:
+                resource.wait_until_running()
+
     pod_prefix = request.param["pod_prefix"]
     namespace_name = request.param["namespace_name"]
+
     pod_deleting_process = create_pod_deleting_process(
         dyn_client=admin_client,
         pod_prefix=pod_prefix,
@@ -200,10 +227,10 @@ def pod_deleting_process(request, admin_client):
     yield pod_deleting_process
     terminate_process(process=pod_deleting_process)
 
-    pod_deleting_process_recover(
-        resource=request.param["resource"],
-        namespace=namespace_name,
-        pod_prefix=pod_prefix,
+    _pod_deleting_process_recover(
+        _resource=request.param["resource"],
+        _namespace=namespace_name,
+        _pod_prefix=pod_prefix,
     )
 
 
@@ -316,6 +343,7 @@ def label_migration_target_node_for_chaos(workers, vm_with_nginx_service):
 
 @pytest.fixture()
 def utility_daemonset_for_chaos_tests(
+    is_upstream_distribution,
     generated_pulled_secret,
     cnv_tests_utilities_service_account,
 ):
@@ -325,6 +353,7 @@ def utility_daemonset_for_chaos_tests(
     is to run stress-ng commands on the hosts.
     """
     yield from utility_daemonset_for_custom_tests(
+        is_upstream_distribution=is_upstream_distribution,
         generated_pulled_secret=generated_pulled_secret,
         cnv_tests_utilities_service_account=cnv_tests_utilities_service_account,
         label=CHAOS_LABEL_KEY,
@@ -365,6 +394,17 @@ def artifactory_config_map_chaos_namespace_scope_module(chaos_namespace):
     yield artifactory_config_map
     if artifactory_config_map.exists:
         artifactory_config_map.clean_up()
+
+
+@pytest.fixture(scope="session")
+def is_aws_cluster():
+    return get_infrastructure().instance.platform == Infrastructure.Type.AWS
+
+
+@pytest.fixture(scope="session")
+def skip_on_aws_cluster(is_aws_cluster):
+    if is_aws_cluster:
+        pytest.skip("This test is skipped on an AWS cluster")
 
 
 @pytest.fixture(scope="class")

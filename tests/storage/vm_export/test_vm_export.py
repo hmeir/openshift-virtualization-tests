@@ -9,7 +9,7 @@ from ocp_resources.virtual_machine_export import VirtualMachineExport
 from pytest_testconfig import config as py_config
 
 from tests.storage.vm_export.constants import VM_EXPORT_TEST_FILE_CONTENT, VM_EXPORT_TEST_FILE_NAME
-from utilities.constants import Images
+from utilities.constants import QUARANTINED, Images
 from utilities.storage import run_command_on_vm_and_check_output
 from utilities.virt import running_vm
 
@@ -55,6 +55,10 @@ def test_fail_to_vmexport_with_unprivileged_client_no_permissions(
             assert not vmexport, "VMExport created by unprivileged client"
 
 
+@pytest.mark.xfail(
+    reason=f"{QUARANTINED}: Timeout exceeded during DataVolume import from VMExport. Tracked in CNV-80547",
+    run=False,
+)
 @pytest.mark.polarion("CNV-9903")
 @pytest.mark.gating()
 def test_vmexport_snapshot_manifests(

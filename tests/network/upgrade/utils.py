@@ -4,14 +4,13 @@ from ocp_resources.node_network_state import NodeNetworkState
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from utilities.constants import TIMEOUT_1MIN, TIMEOUT_5SEC
-from utilities.infra import get_node_selector_name
 
 LOGGER = logging.getLogger(__name__)
 
 
 def assert_bridge_and_vms_on_same_node(vm_a, vm_b, bridge):
     for vm in [vm_a, vm_b]:
-        assert vm.vmi.node.name == get_node_selector_name(node_selector=bridge.node_selector)
+        assert vm.vmi.node.name == bridge.node_selector
 
 
 def assert_node_is_marked_by_bridge(bridge_nad, vm):
@@ -27,9 +26,7 @@ def assert_nmstate_bridge_creation(bridge):
     sampler = TimeoutSampler(
         wait_timeout=TIMEOUT_1MIN,
         sleep=TIMEOUT_5SEC,
-        func=lambda: NodeNetworkState(name=get_node_selector_name(node_selector=bridge.node_selector)).get_interface(
-            name=bridge_name
-        ),
+        func=lambda: NodeNetworkState(name=bridge.node_selector).get_interface(name=bridge_name),
     )
     try:
         for sample in sampler:

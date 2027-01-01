@@ -83,6 +83,7 @@ def create_vm_from_clone_dv_template(
     indirect=True,
 )
 def test_successful_clone_of_large_image(
+    skip_upstream,
     admin_client,
     namespace,
     data_volume_multi_storage_scope_function,
@@ -128,6 +129,7 @@ def test_successful_clone_of_large_image(
     indirect=True,
 )
 def test_successful_vm_restart_with_cloned_dv(
+    skip_upstream,
     namespace,
     data_volume_multi_storage_scope_function,
 ):
@@ -160,6 +162,8 @@ def test_successful_vm_restart_with_cloned_dv(
                 "vm_name": f"vm-win-{py_config['latest_windows_os_dict']['os_version']}",
                 "template_labels": py_config["latest_windows_os_dict"]["template_labels"],
                 "os_version": py_config["latest_windows_os_dict"]["os_version"],
+                "username": py_config["windows_username"],
+                "password": py_config["windows_password"],
                 "ssh": True,
             },
             marks=pytest.mark.polarion("CNV-3638"),
@@ -168,6 +172,7 @@ def test_successful_vm_restart_with_cloned_dv(
     indirect=["data_volume_multi_storage_scope_function"],
 )
 def test_successful_vm_from_cloned_dv_windows(
+    skip_upstream,
     unprivileged_client,
     data_volume_multi_storage_scope_function,
     vm_params,
@@ -254,6 +259,7 @@ def test_disk_image_after_clone(
     indirect=True,
 )
 def test_successful_snapshot_clone(
+    skip_upstream,
     data_volume_snapshot_capable_storage_scope_function,
     cluster_csi_drivers_names,
 ):

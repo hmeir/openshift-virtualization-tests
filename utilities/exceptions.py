@@ -72,15 +72,6 @@ class StorageSanityError(Exception):
         return self.err_str
 
 
-class ServicePortNotFoundError(Exception):
-    def __init__(self, port_number, service_name):
-        self.port_number = port_number
-        self.service_name = service_name
-
-    def __str__(self):
-        return f"Port {self.port_number} was not found in service {self.service_name}"
-
-
 class UrlNotFoundError(Exception):
     def __init__(self, url_request):
         self.url_request = url_request

@@ -11,12 +11,12 @@ import pytest
 from tests.storage.hpp.utils import (
     DV_NAME,
     HCO_NODE_PLACEMENT,
+    NODE,
     NODE_SELECTOR,
     TYPE,
     VM_NAME,
     edit_hpp_with_node_selector,
 )
-from utilities.constants import NODE_STR
 from utilities.storage import check_disk_count_in_vm
 
 LOGGER = logging.getLogger(__name__)
@@ -35,19 +35,19 @@ pytestmark = pytest.mark.usefixtures("skip_test_if_no_hpp_sc")
         pytest.param(
             {TYPE: NODE_SELECTOR},
             HCO_NODE_PLACEMENT,
-            {DV_NAME: "dv-5711", VM_NAME: "vm-5711", NODE_STR: None},
+            {DV_NAME: "dv-5711", VM_NAME: "vm-5711", NODE: None},
             marks=pytest.mark.polarion("CNV-5711"),
         ),
         pytest.param(
             {TYPE: "affinity"},
             HCO_NODE_PLACEMENT,
-            {DV_NAME: "dv-5712", VM_NAME: "vm-5712", NODE_STR: None},
+            {DV_NAME: "dv-5712", VM_NAME: "vm-5712", NODE: None},
             marks=pytest.mark.polarion("CNV-5712"),
         ),
         pytest.param(
             {TYPE: "tolerations"},
             HCO_NODE_PLACEMENT,
-            {DV_NAME: "dv-5713", VM_NAME: "vm-5713", NODE_STR: None},
+            {DV_NAME: "dv-5713", VM_NAME: "vm-5713", NODE: None},
             marks=pytest.mark.polarion("CNV-5713"),
         ),
     ],

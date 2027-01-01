@@ -22,12 +22,6 @@ storage_class_matrix = [
             "default": True,
         }
     },
-    {
-        StorageClassNames.IO2_CSI: {
-            "volume_mode": DataVolume.VolumeMode.BLOCK,
-            "access_mode": DataVolume.AccessMode.RWX,
-        }
-    },
 ]
 
 for _dir in dir():

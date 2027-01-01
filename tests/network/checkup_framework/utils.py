@@ -3,7 +3,7 @@ import logging
 import re
 
 from kubernetes.dynamic.exceptions import ResourceNotFoundError
-from ocp_resources.config_map import ConfigMap
+from ocp_resources.configmap import ConfigMap
 from ocp_resources.job import Job
 from ocp_resources.role import Role
 from ocp_resources.role_binding import RoleBinding

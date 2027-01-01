@@ -16,7 +16,7 @@ from utilities.constants import (
     TIMEOUT_1MIN,
     TIMEOUT_5SEC,
 )
-from utilities.infra import get_node_selector_dict, get_pod_by_name_prefix, name_prefix
+from utilities.infra import get_pod_by_name_prefix, name_prefix
 from utilities.network import (
     assert_ping_successful,
     compose_cloud_init_data_dict,
@@ -49,7 +49,7 @@ def nmstate_linux_bridge_device_worker_1(skip_if_no_multinic_nodes, nodes_availa
         interface_type=LINUX_BRIDGE,
         nncp_name=f"restart-nmstate-{name_prefix(worker_node1.name)}",
         interface_name=BRIDGE_NAME,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         ports=[nodes_available_nics[worker_node1.name][-1]],
     ) as br_dev:
         yield br_dev
@@ -61,7 +61,7 @@ def nmstate_linux_bridge_device_worker_2(skip_if_no_multinic_nodes, nodes_availa
         interface_type=LINUX_BRIDGE,
         nncp_name=f"restart-nmstate-{name_prefix(worker_node2.name)}",
         interface_name=BRIDGE_NAME,
-        node_selector=get_node_selector_dict(node_selector=worker_node2.hostname),
+        node_selector=worker_node2.hostname,
         ports=[nodes_available_nics[worker_node2.name][-1]],
     ) as br_dev:
         yield br_dev
@@ -108,7 +108,7 @@ def nmstate_linux_bridge_attached_vma(
         body=fedora_vm_body(name=name),
         networks=networks,
         interfaces=networks.keys(),
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         cloud_init_data=cloud_init_data,
         client=unprivileged_client,
     ) as vm:
@@ -142,7 +142,7 @@ def nmstate_linux_bridge_attached_vmb(
         body=fedora_vm_body(name=name),
         networks=networks,
         interfaces=networks.keys(),
-        node_selector=get_node_selector_dict(node_selector=worker_node2.hostname),
+        node_selector=worker_node2.hostname,
         cloud_init_data=cloud_init_data,
         client=unprivileged_client,
     ) as vm:
@@ -241,7 +241,6 @@ def modified_nncp(
 
 class TestConnectivityAfterNmstateChanged:
     @pytest.mark.post_upgrade
-    @pytest.mark.ipv4
     @pytest.mark.polarion("CNV-5780")
     def test_nmstate_restart_and_check_connectivity(
         self,
@@ -277,7 +276,6 @@ class TestConnectivityAfterNmstateChanged:
                 count="60",
             )
 
-    @pytest.mark.ipv4
     @pytest.mark.polarion("CNV-7746")
     def test_ssh_alive_after_restart_nmstate_handler(
         self,
@@ -293,7 +291,6 @@ class TestConnectivityAfterNmstateChanged:
         assert_ssh_alive(ssh_vm=nmstate_linux_bridge_attached_running_vmb, src_ip=vma_src_ip)
 
     @pytest.mark.gating
-    @pytest.mark.ipv4
     @pytest.mark.polarion("CNV-5839")
     def test_connectivity_after_nncp_change(
         self,

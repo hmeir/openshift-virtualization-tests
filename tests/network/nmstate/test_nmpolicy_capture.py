@@ -9,7 +9,7 @@ from ocp_resources.node_network_state import NodeNetworkState
 from timeout_sampler import TimeoutExpiredError
 
 from utilities.constants import IPV4_STR, IPV6_STR, TIMEOUT_9MIN
-from utilities.infra import get_node_selector_dict, label_nodes
+from utilities.infra import label_nodes
 from utilities.network import (
     IFACE_ABSENT_STATE,
     IFACE_UP_STATE,
@@ -130,7 +130,7 @@ def static_primary_interface(worker_node):
 
         with EthernetNetworkConfigurationPolicy(
             name=f"static-ip-{worker_node.name}",
-            node_selector=get_node_selector_dict(node_selector=worker_node.name),
+            node_selector=worker_node.name,
             ipv4_dhcp=False,
             ipv4_enable=True,
             ipv6_enable=True,
@@ -150,7 +150,7 @@ def static_primary_interface(worker_node):
 
         with EthernetNetworkConfigurationPolicy(
             name=f"dynamic-ip-{worker_node.name}",
-            node_selector=get_node_selector_dict(node_selector=worker_node.name),
+            node_selector=worker_node.name,
             ipv4_dhcp=ipv4_config["dhcp"],
             ipv4_auto_dns=ipv4_config["auto-dns"],
             ipv4_enable=ipv4_config["enabled"],
@@ -257,7 +257,7 @@ def bad_syntax_br(static_primary_interface_worker_1):
         set_ipv4="{{ capture.primary-nic.wrong.0.ipv4 }}",
         set_ipv6="{{ capture.primary-nic.interfaces.0.ipv6 }}",
         teardown=False,
-        node_selector=get_node_selector_dict(node_selector=static_primary_interface_worker_1["node"].name),
+        node_selector=static_primary_interface_worker_1["node"].name,
     )
     yield bad_br
     bad_br.delete()
@@ -284,7 +284,6 @@ class TestNmpolicy:
             )
 
     @pytest.mark.xfail()
-    @pytest.mark.ipv4
     @pytest.mark.polarion("CNV-7740")
     def test_nmpolicy_connectivity_ipv4(self, capture_bridge):
         """Test bridge deployment behind default interface doesn't affect node connectivity"""

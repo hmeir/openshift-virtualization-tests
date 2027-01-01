@@ -12,6 +12,7 @@ class TestInstanceTypesAndPreferencesCollected:
             pytest.param(
                 {
                     "name": "basic",
+                    "preferred_cpu_topology_value": 1,
                     "memory_requests": "2Gi",
                 },
                 {

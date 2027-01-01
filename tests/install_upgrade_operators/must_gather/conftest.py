@@ -6,12 +6,12 @@ import shlex
 import pytest
 import yaml
 from kubernetes.dynamic.exceptions import ResourceNotFoundError
-from ocp_resources.config_map import ConfigMap
+from ocp_resources.configmap import ConfigMap
 from ocp_resources.custom_resource_definition import CustomResourceDefinition
 from ocp_resources.pod import Pod
 from ocp_resources.resource import Resource
-from ocp_resources.virtual_machine_instancetype import VirtualMachineInstancetype
-from ocp_resources.virtual_machine_preference import VirtualMachinePreference
+from ocp_resources.virtual_machine_instance_types import VirtualMachineInstancetype
+from ocp_resources.virtual_machine_preferences import VirtualMachinePreference
 
 from tests.install_upgrade_operators.constants import FILE_SUFFIX, SECTION_TITLE
 from tests.install_upgrade_operators.must_gather.utils import (
@@ -27,7 +27,6 @@ from utilities.hco import ResourceEditorValidateHCOReconcile
 from utilities.infra import (
     ExecCommandOnPod,
     create_ns,
-    get_node_selector_dict,
 )
 from utilities.must_gather import collect_must_gather, run_must_gather
 from utilities.network import network_device, network_nad, wait_for_node_marked_by_bridge
@@ -161,7 +160,7 @@ def must_gather_bridge(worker_node1):
         interface_type=LINUX_BRIDGE,
         nncp_name="must-gather-br",
         interface_name="mg-br1",
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
     ) as br:
         yield br
 
@@ -599,8 +598,7 @@ def collected_vm_details_must_gather_from_vm_node(
     yield collect_must_gather(
         must_gather_tmpdir=target_path,
         must_gather_image_url=must_gather_image_url,
-        node_name=must_gather_vm.vmi.node.name,
-        flag_names="vms_details",
+        flag_names=f"node-name={must_gather_vm.vmi.node.name},vms_details",
     )
     clean_up_collected_must_gather(failed=(request.session.testsfailed - before_fail_count), target_path=target_path)
 

@@ -8,7 +8,7 @@ def foo_matrix(matrix):
 from ocp_resources.resource import get_client
 from ocp_resources.storage_class import StorageClass
 
-from utilities.storage import is_snapshot_supported_by_sc, sc_volume_binding_mode_is_wffc
+from utilities.storage import is_snapshot_supported_by_sc
 
 
 def snapshot_matrix(matrix):
@@ -51,13 +51,5 @@ def hpp_matrix(matrix):
 
     for storage_class in matrix:
         if StorageClass(name=[*storage_class][0]).instance.provisioner in hpp_sc_provisioners:
-            matrix_to_return.append(storage_class)
-    return matrix_to_return
-
-
-def wffc_matrix(matrix):
-    matrix_to_return = []
-    for storage_class in matrix:
-        if sc_volume_binding_mode_is_wffc(sc=[*storage_class][0]):
             matrix_to_return.append(storage_class)
     return matrix_to_return

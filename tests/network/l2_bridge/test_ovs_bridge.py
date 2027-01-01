@@ -5,7 +5,6 @@ import pytest
 from tests.network.constants import BRCNV
 from tests.network.utils import vm_for_brcnv_tests
 from utilities.constants import OVS_BRIDGE
-from utilities.infra import get_node_selector_dict
 from utilities.network import (
     assert_ping_successful,
     compose_cloud_init_data_dict,
@@ -67,7 +66,7 @@ def brcnv_vmb_with_vlan_1(
         unprivileged_client=unprivileged_client,
         nads=[brcnv_ovs_nad_vlan_1],
         address_suffix=2,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
     )
 
 
@@ -85,7 +84,7 @@ def brcnv_vmc_with_vlans_1_2(
         unprivileged_client=unprivileged_client,
         nads=[brcnv_ovs_nad_vlan_1, brcnv_ovs_nad_vlan_2],
         address_suffix=3,
-        node_selector=get_node_selector_dict(node_selector=worker_node2.hostname),
+        node_selector=worker_node2.hostname,
     )
 
 
@@ -113,7 +112,7 @@ def vma_with_ovs_based_l2(
         body=fedora_vm_body(name=vm_name),
         networks=networks,
         interfaces=networks.keys(),
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         cloud_init_data=cloud_init_data,
         client=unprivileged_client,
     ) as vm:
@@ -150,7 +149,7 @@ def vmb_with_ovs_based_l2(
         body=fedora_vm_body(name=vm_name),
         networks=networks,
         interfaces=networks.keys(),
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         cloud_init_data=cloud_init_data,
         client=unprivileged_client,
     ) as vm:
@@ -163,7 +162,6 @@ def running_vmb_with_ovs_based_l2(vmb_with_ovs_based_l2):
     return running_vm(vm=vmb_with_ovs_based_l2, wait_for_cloud_init=True)
 
 
-@pytest.mark.ipv4
 @pytest.mark.polarion("CNV-5636")
 def test_ovs_bridge_sanity(
     hyperconverged_ovs_annotations_enabled_scope_session,
@@ -176,7 +174,6 @@ def test_ovs_bridge_sanity(
 
 
 @pytest.mark.ovs_brcnv
-@pytest.mark.ipv4
 @pytest.mark.polarion("CNV-9038")
 def test_vlan_1_over_bridge_with_primary_and_secondary_ifaces(
     brcnv_ovs_nad_vlan_1,
@@ -190,7 +187,6 @@ def test_vlan_1_over_bridge_with_primary_and_secondary_ifaces(
 
 
 @pytest.mark.ovs_brcnv
-@pytest.mark.ipv4
 @pytest.mark.polarion("CNV-8597")
 def test_cnv_bridge_vlan_1_connectivity_same_node(
     brcnv_ovs_nad_vlan_1,
@@ -205,7 +201,6 @@ def test_cnv_bridge_vlan_1_connectivity_same_node(
 
 @pytest.mark.ovs_brcnv
 class TestBRCNVSeperateNodes:
-    @pytest.mark.ipv4
     @pytest.mark.polarion("CNV-8602")
     def test_cnv_bridge_vlan_1_connectivity_different_nodes(
         self,
@@ -218,7 +213,6 @@ class TestBRCNVSeperateNodes:
             dst_ip=get_vmi_ip_v4_by_name(vm=brcnv_vmc_with_vlans_1_2, name=brcnv_ovs_nad_vlan_1.name),
         )
 
-    @pytest.mark.ipv4
     @pytest.mark.polarion("CNV-8603")
     def test_cnv_bridge_negative_vlans_1_2_connectivity_different_nodes(
         self,

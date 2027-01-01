@@ -10,7 +10,7 @@ from timeout_sampler import TimeoutSampler
 
 from tests.network.utils import wait_for_address_on_iface
 from utilities.constants import TIMEOUT_10MIN
-from utilities.infra import ExecCommandOnPod, get_node_selector_dict
+from utilities.infra import ExecCommandOnPod
 from utilities.network import BondNodeNetworkConfigurationPolicy, assert_ping_successful
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
@@ -27,7 +27,7 @@ def lbodi_vma(worker_node1, namespace, unprivileged_client):
     with VirtualMachineForTests(
         namespace=namespace.name,
         name=name,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         client=unprivileged_client,
         body=fedora_vm_body(name=name),
     ) as vm:
@@ -41,7 +41,7 @@ def lbodi_vmb(worker_node2, namespace, unprivileged_client):
     with VirtualMachineForTests(
         namespace=namespace.name,
         name=name,
-        node_selector=get_node_selector_dict(node_selector=worker_node2.hostname),
+        node_selector=worker_node2.hostname,
         client=unprivileged_client,
         body=fedora_vm_body(name=name),
     ) as vm:
@@ -77,7 +77,7 @@ def lbodi_bond(
         name=f"lbodi-bond{bond_idx}nncp",
         bond_name=f"lbodi-bond{bond_idx}",
         bond_ports=[primary_port, nodes_available_nics[worker_node1.name][-1]],
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         ipv4_dhcp=True,
         ipv4_enable=True,
         primary_bond_port=primary_port,
@@ -98,7 +98,6 @@ def lbodi_pod_with_bond(workers_utility_pods, lbodi_bond):
 
 @pytest.mark.destructive
 class TestBondConnectivityWithNodesDefaultInterface:
-    @pytest.mark.ipv4
     @pytest.mark.polarion("CNV-3432")
     def test_bond_config(
         self,

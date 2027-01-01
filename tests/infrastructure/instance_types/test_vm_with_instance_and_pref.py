@@ -2,7 +2,7 @@ import pytest
 from ocp_resources.controller_revision import ControllerRevision
 from ocp_resources.resource import ResourceEditor
 
-from tests.infrastructure.instance_types.constants import UPDATED_MEMORY_2Gi, UPDATED_MEMORY_3Gi
+from utilities.constants import Images
 from utilities.virt import running_vm
 
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno, pytest.mark.gating]
@@ -101,15 +101,14 @@ def validate_revision_name_update(vm_for_test, old_revision_name, updated_memory
         pytest.param(
             {
                 "name": "basic",
-                "memory_requests": "1.5Gi",
+                "preferred_cpu_topology_value": 1,
+                "memory_requests": Images.Rhel.DEFAULT_MEMORY_SIZE,
             },
             {
                 "name": "basic-vm-preference",
                 "clock_timezone": CLOCK_TIMEZONE,
                 "clock_utc_seconds_offset": CLOCK_UTC_OFFSET,
                 "clock_preferred_timer": CLOCK_TIMER,
-                "cpu_topology": "spread",
-                "cpu_spread_options": {"across": "SocketCoresThreads", "ratio": 2},
             },
         ),
     ],
@@ -154,7 +153,7 @@ class TestVmWithInstanceTypeAndPref:
         "updated_memory",
         [
             pytest.param(
-                {"updated_memory": UPDATED_MEMORY_2Gi},
+                {"updated_memory": "2Gi"},
                 marks=pytest.mark.polarion("CNV-9898"),
             )
         ],
@@ -179,7 +178,7 @@ class TestVmWithInstanceTypeAndPref:
         "updated_memory",
         [
             pytest.param(
-                {"updated_memory": UPDATED_MEMORY_3Gi},
+                {"updated_memory": "3Gi"},
                 marks=pytest.mark.polarion("CNV-9911"),
             )
         ],

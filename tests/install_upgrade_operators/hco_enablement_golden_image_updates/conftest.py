@@ -4,7 +4,6 @@ from ocp_resources.pod import Pod
 from ocp_utilities.infra import get_pods_by_name_prefix
 
 from tests.install_upgrade_operators.hco_enablement_golden_image_updates.utils import (
-    CUSTOM_TEMPLATE,
     HCO_CR_DATA_IMPORT_SCHEDULE_KEY,
     get_modifed_common_template_names,
     get_random_minutes_hours_fields_from_data_import_schedule,
@@ -94,7 +93,7 @@ def default_custom_templates_scope_session(
 ):
     return get_templates_by_type_from_hco_status(
         hco_status_templates=hyperconverged_status_templates_scope_session,
-        template_type=CUSTOM_TEMPLATE,
+        template_type="customTemplate",
     )
 
 

@@ -8,7 +8,7 @@ from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 
 from tests.storage.memory_dump.utils import wait_for_memory_dump_status_completed
 from utilities.constants import TIMEOUT_2MIN, Images
-from utilities.storage import PodWithPVC, get_containers_for_pods_with_pvc, virtctl_memory_dump
+from utilities.storage import PodWithPVC, virtctl_memory_dump
 from utilities.virt import running_vm, vm_instance_from_template
 
 
@@ -70,9 +70,7 @@ def consumer_pod_for_verifying_windows_memory_dump(namespace, windows_vm_for_mem
         namespace=namespace.name,
         name="consumer-pod",
         pvc_name=pvc_for_windows_memory_dump.name,
-        containers=get_containers_for_pods_with_pvc(
-            volume_mode=DataVolume.VolumeMode.FILE, pvc_name=pvc_for_windows_memory_dump.name
-        ),
+        volume_mode=DataVolume.VolumeMode.FILE,
     ) as pod:
         pod.wait_for_status(status=pod.Status.RUNNING, timeout=TIMEOUT_2MIN)
 

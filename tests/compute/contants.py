@@ -1,0 +1,4 @@
+DISK_SERIAL = "D23YZ9W6WA5DJ489"
+RHSM_SECRET_NAME = "rhsm-secret"
+
+REGEDIT_PROC_NAME = "regedit.exe"

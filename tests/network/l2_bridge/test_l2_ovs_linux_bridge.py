@@ -89,7 +89,6 @@ class TestL2LinuxBridge:
             if str(address) in IPNetwork(f"{DHCP_IP_RANGE_START}/24"):
                 return True
 
-    @pytest.mark.ipv4
     @pytest.mark.polarion("CNV-2284")
     def test_custom_eth_type(
         self,

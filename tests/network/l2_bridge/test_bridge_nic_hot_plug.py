@@ -488,7 +488,6 @@ class TestHotPlugInterfaceToVmWithOnlyPrimaryInterface:
         for interface in multiple_hot_plugged_interfaces:
             wait_for_interface_hot_plug_completion(vmi=running_vm_for_nic_hot_plug.vmi, interface_name=interface)
 
-    @pytest.mark.ipv4
     @pytest.mark.polarion("CNV-10130")
     @pytest.mark.post_upgrade
     @pytest.mark.dependency(
@@ -510,7 +509,6 @@ class TestHotPlugInterfaceToVmWithOnlyPrimaryInterface:
             ),
         )
 
-    @pytest.mark.ipv4
     @pytest.mark.polarion("CNV-10131")
     @pytest.mark.dependency(
         name="test_basic_connectivity_of_hot_plugged_interface_after_second_migration",
@@ -563,7 +561,6 @@ class TestHotPlugInterfaceToVmWithOnlyPrimaryInterface:
         # This test is executed to verify such bug (2224104) doesn't happen again.
         assert mac_addresses_after_restart == mac_addresses_before_restart
 
-    @pytest.mark.ipv4
     @pytest.mark.polarion("CNV-10135")
     def test_connectivity_of_hot_plugged_jumbo_interface(
         self,
@@ -610,7 +607,6 @@ class TestHotPlugInterfaceToVmWithOnlyPrimaryInterface:
             f"of hot-plugged interface was not released upon VM deletion."
         )
 
-    @pytest.mark.ipv4
     @pytest.mark.polarion("CNV-10647")
     def test_connectivity_of_hot_plugged_sriov_interface(
         self,
@@ -643,7 +639,6 @@ class TestHotPlugInterfaceToVmWithSecondaryInterface:
             ),
         ],
     )
-    @pytest.mark.ipv4
     def test_basic_connectivity_vm_with_secondary_and_hot_plugged_interfaces(
         self,
         running_vm_with_secondary_and_hot_plugged_interfaces,
@@ -678,7 +673,6 @@ class TestHotPlugInterfaceToVmWithSecondaryInterface:
                 interface_name=hot_unplugged_additional_interface,
             )
 
-    @pytest.mark.ipv4
     @pytest.mark.polarion("CNV-10148")
     @pytest.mark.post_upgrade
     @pytest.mark.dependency(

@@ -1,5 +1,5 @@
 from ocp_resources.virtual_machine import VirtualMachine
-from timeout_sampler import retry
+from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from utilities.constants import TIMEOUT_2MIN, TIMEOUT_5SEC
 
@@ -12,25 +12,31 @@ class MemoryDumpPhaseRemovedError(Exception):
     pass
 
 
-@retry(
-    wait_timeout=TIMEOUT_2MIN,
-    sleep=TIMEOUT_5SEC,
-    exceptions_dict={MemoryDumpPhaseCompletedError: []},
-)
-def wait_for_memory_dump_status_completed(vm: VirtualMachine) -> bool:
-    vm_memory_dump_phase = vm.instance.status.get("memoryDumpRequest", {}).get("phase")
-    if vm_memory_dump_phase == VirtualMachine.Status.COMPLETED:
-        return True
-    raise MemoryDumpPhaseCompletedError(f"VM {vm.name} memoryDumpRequest.phase is {vm_memory_dump_phase}")
+def wait_for_memory_dump_status_completed(vm):
+    sampler = TimeoutSampler(
+        wait_timeout=TIMEOUT_2MIN,
+        sleep=TIMEOUT_5SEC,
+        func=lambda: vm.instance.status.get("memoryDumpRequest", {}).get("phase"),
+    )
+    sample = None
+    try:
+        for sample in sampler:
+            if sample == VirtualMachine.Status.COMPLETED:
+                return
+    except TimeoutExpiredError:
+        raise MemoryDumpPhaseCompletedError(f"VM {vm.name} memoryDumpRequest.phase is {sample}")
 
 
-@retry(
-    wait_timeout=TIMEOUT_2MIN,
-    sleep=TIMEOUT_5SEC,
-    exceptions_dict={MemoryDumpPhaseRemovedError: []},
-)
-def wait_for_memory_dump_status_removed(vm: VirtualMachine) -> bool:
-    vm_memory_dump_request = vm.instance.status.memoryDumpRequest
-    if vm_memory_dump_request is None:
-        return True
-    raise MemoryDumpPhaseRemovedError(f"VM {vm.name} status.memoryDumpRequest is {vm_memory_dump_request}")
+def wait_for_memory_dump_status_removed(vm):
+    sampler = TimeoutSampler(
+        wait_timeout=TIMEOUT_2MIN,
+        sleep=TIMEOUT_5SEC,
+        func=lambda: vm.instance.status.memoryDumpRequest,
+    )
+    sample = None
+    try:
+        for sample in sampler:
+            if sample is None:
+                return
+    except TimeoutExpiredError:
+        raise MemoryDumpPhaseRemovedError(f"VM {vm.name} status.memoryDumpRequest is {sample}")

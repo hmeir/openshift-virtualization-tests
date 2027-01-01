@@ -40,6 +40,7 @@ DV_NAME = "dv_name"
 VM_NAME = "vm_name"
 HPP_KEY = "hpp-key"
 HPP_VAL = "hpp-val1"
+NODE = "node"
 NODE_SELECTOR = "node_selector"
 
 HCO_NODE_PLACEMENT = {

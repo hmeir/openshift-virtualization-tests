@@ -7,7 +7,6 @@ from collections import OrderedDict
 import pytest
 
 from tests.network.utils import assert_no_ping
-from utilities.infra import get_node_selector_dict
 from utilities.network import (
     assert_ping_successful,
     cloud_init_network_data,
@@ -42,7 +41,7 @@ def jumbo_frame_bridge_device_worker_1(
         interface_type=bridge_device_matrix__class__,
         nncp_name="jumbo-frame-bridge-nncp-1",
         interface_name=jumbo_frame_bridge_device_name,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         ports=[nodes_available_nics[worker_node1.name][-1]],
         mtu=cluster_hardware_mtu,
     ) as br:
@@ -61,7 +60,7 @@ def jumbo_frame_bridge_device_worker_2(
         interface_type=bridge_device_matrix__class__,
         nncp_name="jumbo-frame-bridge-nncp-2",
         interface_name=jumbo_frame_bridge_device_name,
-        node_selector=get_node_selector_dict(node_selector=worker_node2.hostname),
+        node_selector=worker_node2.hostname,
         ports=[nodes_available_nics[worker_node2.name][-1]],
         mtu=cluster_hardware_mtu,
     ) as br:
@@ -101,7 +100,7 @@ def bridge_attached_vma(worker_node1, namespace, unprivileged_client, br1test_br
         body=fedora_vm_body(name=name),
         networks=networks,
         interfaces=networks.keys(),
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         cloud_init_data=cloud_init_data,
         client=unprivileged_client,
     ) as vm:
@@ -123,7 +122,7 @@ def bridge_attached_vmb(worker_node2, namespace, unprivileged_client, br1test_br
         body=fedora_vm_body(name=name),
         networks=networks,
         interfaces=networks.keys(),
-        node_selector=get_node_selector_dict(node_selector=worker_node2.hostname),
+        node_selector=worker_node2.hostname,
         cloud_init_data=cloud_init_data,
         client=unprivileged_client,
     ) as vm:
@@ -132,7 +131,6 @@ def bridge_attached_vmb(worker_node2, namespace, unprivileged_client, br1test_br
 
 
 class TestJumboFrameBridge:
-    @pytest.mark.ipv4
     @pytest.mark.polarion("CNV-2685")
     def test_connectivity_over_linux_bridge_large_mtu(
         self,
@@ -152,7 +150,6 @@ class TestJumboFrameBridge:
             packet_size=br1test_bridge_nad.mtu - ip_header - icmp_header,
         )
 
-    @pytest.mark.ipv4
     @pytest.mark.polarion("CNV-3788")
     def test_negative_mtu_linux_bridge(
         self,

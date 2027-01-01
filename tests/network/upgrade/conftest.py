@@ -6,7 +6,7 @@ from utilities.constants import (
     KMP_VM_ASSIGNMENT_LABEL,
     LINUX_BRIDGE,
 )
-from utilities.infra import create_ns, get_node_selector_dict
+from utilities.infra import create_ns
 from utilities.network import cloud_init, network_nad
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
@@ -44,7 +44,7 @@ def vma_upgrade_mac_spoof(worker_node1, unprivileged_client, upgrade_linux_macsp
         client=unprivileged_client,
         cloud_init_data=cloud_init(ip_address="10.200.0.1"),
         body=fedora_vm_body(name=name),
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         running=True,
         eviction_strategy=ES_NONE,
     ) as vm:
@@ -62,7 +62,7 @@ def vmb_upgrade_mac_spoof(worker_node1, unprivileged_client, upgrade_linux_macsp
         client=unprivileged_client,
         cloud_init_data=cloud_init(ip_address="10.200.0.2"),
         body=fedora_vm_body(name=name),
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         running=True,
         eviction_strategy=ES_NONE,
     ) as vm:

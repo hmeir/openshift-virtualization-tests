@@ -10,7 +10,7 @@ from pyhelper_utils.exceptions import CommandExecFailed
 from pyhelper_utils.shell import run_ssh_commands
 
 from utilities.constants import PORT_80
-from utilities.infra import create_ns, get_node_selector_dict
+from utilities.infra import create_ns
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 PORT_81 = 81
@@ -81,7 +81,7 @@ def network_policy_vma(namespace_1, worker_node1, unprivileged_client):
         namespace=namespace_1.name,
         name=name,
         body=fedora_vm_body(name=name),
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         client=unprivileged_client,
     ) as vm:
         vm.start(wait=True)
@@ -94,7 +94,7 @@ def network_policy_vmb(namespace_2, worker_node1, unprivileged_client):
     with VirtualMachineForTests(
         namespace=namespace_2.name,
         name=name,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         client=unprivileged_client,
         body=fedora_vm_body(name=name),
     ) as vm:

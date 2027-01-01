@@ -79,12 +79,7 @@ def api_server(admin_client):
 
 
 @pytest.fixture()
-def updated_api_server_crypto_policy(
-    admin_client,
-    hco_namespace,
-    cnv_crypto_policy_matrix__function__,
-    api_server,
-):
+def updated_api_server_crypto_policy(admin_client, hco_namespace, cnv_crypto_policy_matrix__function__, api_server):
     tls_security_spec = CRYPTO_POLICY_SPEC_DICT.get(cnv_crypto_policy_matrix__function__)
     assert tls_security_spec, f"{cnv_crypto_policy_matrix__function__} needs to be added to {CRYPTO_POLICY_SPEC_DICT}"
     with update_apiserver_crypto_policy(
@@ -104,11 +99,11 @@ def services_to_check_connectivity(hco_namespace):
         "virt-api",
         "ssp-operator-service",
         "ssp-operator-metrics",
-        "virt-template-validator",
         "kubemacpool-service",
         "cdi-api",
         "hostpath-provisioner-operator-service",
     ]
+    LOGGER.info(f"Services for connectivity check : {services_name_list}")
     for service_name in services_name_list:
         service = Service(name=service_name, namespace=hco_namespace.name)
         services_list.append(service) if service.exists else missing_services.append(service_name)

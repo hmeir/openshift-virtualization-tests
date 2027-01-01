@@ -17,7 +17,6 @@ LOGGER = logging.getLogger(__name__)
 
 @pytest.mark.sno
 @pytest.mark.upgrade
-@pytest.mark.upgrade_custom
 class TestUpgrade:
     @pytest.mark.ocp_upgrade
     @pytest.mark.polarion("CNV-8381")

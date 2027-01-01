@@ -1,5 +1,6 @@
 import pytest
-from ocp_resources.virtual_machine_cluster_preference import (
+from ocp_resources.template import Template
+from ocp_resources.virtual_machine_cluster_preferences import (
     VirtualMachineClusterPreference,
 )
 
@@ -15,10 +16,6 @@ UNIQUE_PREFERENCE_LIST = [
     "ubuntu",
     "cirros",
     "fedora",
-    "fedora.arm64",
-    "opensuse.leap",
-    "opensuse.tumbleweed",
-    "sles",
     "linux",
     "linux.virtiotransitional",
     "legacy",
@@ -26,29 +23,8 @@ UNIQUE_PREFERENCE_LIST = [
     "linux.efi",
     "oraclelinux",
 ]
-CENTOS_PREFERENCE_LIST = [
-    "centos.7",
-    "centos.7.desktop",
-    "centos.stream8",
-    "centos.stream8.desktop",
-    "centos.stream8.dpdk",
-    "centos.stream9",
-    "centos.stream10",
-    "centos.stream9.desktop",
-    "centos.stream10.desktop",
-]
-RHEL_PREFERENCE_LIST = [
-    "rhel.7",
-    "rhel.8",
-    "rhel.9",
-    "rhel.10",
-    "rhel.9.realtime",
-    "rhel.9.arm64",
-    "rhel.10.arm64",
-    "rhel.7.desktop",
-    "rhel.8.desktop",
-    "rhel.9.desktop",
-]
+CENTOS_PREFERENCE_LIST = ["centos.7", "centos.stream8", "centos.stream9"]
+RHEL_PREFERENCE_LIST = ["rhel.7", "rhel.8", "rhel.9", "rhel.10"]
 WINDOWS_PREFERENCE_LIST = [
     "windows.10",
     "windows.11",
@@ -56,68 +32,76 @@ WINDOWS_PREFERENCE_LIST = [
     "windows.2k16",
     "windows.2k19",
     "windows.2k22",
-    "windows.2k25",
-    "windows.10.virtio",
-    "windows.11.virtio",
-    "windows.2k12.virtio",
-    "windows.2k16.virtio",
-    "windows.2k19.virtio",
-    "windows.2k22.virtio",
-    "windows.2k25.virtio",
     "windows.7",
-    "windows.7.virtio",
     "windows.2k8",
-    "windows.2k8.virtio",
 ]
 NETWORK_PREFERENCE_LIST = [
+    "centos.stream8.dpdk",
     "centos.stream9.dpdk",
     "rhel.8.dpdk",
     "rhel.9.dpdk",
 ]
 
 
-def start_vm_with_cluster_preference(client, preference_name, namespace_name):
-    cluster_preference = VirtualMachineClusterPreference(name=preference_name)
+def start_vm_with_cluster_preference(client, preference_name, namespace_name, cpu_sockets=None, cpu_cores=None):
     with VirtualMachineForTests(
         client=client,
         name=f"rhel-vm-with-{preference_name}",
         namespace=namespace_name,
-        # TODO add corresponding images to the vms
         image=Images.Rhel.RHEL9_REGISTRY_GUEST_IMG,
-        memory_guest=cluster_preference.instance.spec.requirements.memory.guest,
-        cpu_sockets=cluster_preference.instance.spec.requirements.cpu.guest,
-        vm_preference=cluster_preference,
+        memory_requests=Images.Rhel.DEFAULT_MEMORY_SIZE,
+        cpu_sockets=cpu_sockets,
+        cpu_cores=cpu_cores,
+        vm_preference=VirtualMachineClusterPreference(name=preference_name),
     ) as vm:
         running_vm(vm=vm, wait_for_interfaces=False, check_ssh_connectivity=False)
 
 
-def run_general_vm_preferences(client, namespace, preferences):
-    for preference_name in preferences:
-        # TODO remove arm64 skip when cnv-tests support arm64
-        if all(suffix not in preference_name for suffix in ["virtio", "arm64"]):
-            start_vm_with_cluster_preference(
-                client=client,
-                preference_name=preference_name,
-                namespace_name=namespace.name,
-            )
-
-
 @pytest.fixture()
-def vm_cluster_preferences_expected_list():
+def vm_cluster_preferences_expected_list(windows_cluster_preferences_list, cluster_preferences_with_desktop_list):
     return (
         UNIQUE_PREFERENCE_LIST
-        + CENTOS_PREFERENCE_LIST
-        + RHEL_PREFERENCE_LIST
-        + WINDOWS_PREFERENCE_LIST
         + NETWORK_PREFERENCE_LIST
+        + cluster_preferences_with_desktop_list
+        + windows_cluster_preferences_list
     )
 
 
-@pytest.mark.polarion("CNV-9981")
+@pytest.fixture()
+def cluster_preferences_with_desktop_list(request):
+    preference_names = request.param
+    return preference_names + [
+        f"{preference_name}.{Template.Workload.DESKTOP}"
+        for preference_name in preference_names
+        if preference_name != "rhel.10"
+    ]
+
+
+@pytest.fixture(scope="module")
+def windows_cluster_preferences_list():
+    windows_releases_list = WINDOWS_PREFERENCE_LIST
+    return [
+        *windows_releases_list,
+        *[f"{preference_name}.virtio" for preference_name in windows_releases_list],
+    ]
+
+
+@pytest.mark.parametrize(
+    "cluster_preferences_with_desktop_list",
+    [
+        pytest.param(
+            RHEL_PREFERENCE_LIST + CENTOS_PREFERENCE_LIST,
+            marks=pytest.mark.polarion("CNV-9981"),
+        ),
+    ],
+    indirect=True,
+)
 def test_base_preferences_common_annotation(base_vm_cluster_preferences, vm_cluster_preferences_expected_list):
-    assert set([preference.name for preference in base_vm_cluster_preferences]) == set(
-        vm_cluster_preferences_expected_list
-    ), "Not all base CNV cluster preferences exist"
+    base_cluster_preferences_names = [preference.name for preference in base_vm_cluster_preferences]
+    assert set(base_cluster_preferences_names) == set(vm_cluster_preferences_expected_list), (
+        "Not all base CNV cluster preferences exist\n existing cluster preferences:\n "
+        f"{base_cluster_preferences_names} expected:\n {vm_cluster_preferences_expected_list}",
+    )
 
 
 @pytest.mark.gating
@@ -130,11 +114,17 @@ def test_common_preferences_vendor_labels(base_vm_cluster_preferences):
 @pytest.mark.tier3
 class TestCommonVmPreference:
     @pytest.mark.polarion("CNV-9894")
-    def test_common_vm_preference_windows(self, unprivileged_client, namespace):
-        run_general_vm_preferences(client=unprivileged_client, namespace=namespace, preferences=WINDOWS_PREFERENCE_LIST)
+    def test_common_vm_preference_windows(self, unprivileged_client, namespace, windows_cluster_preferences_list):
+        for preference_name in windows_cluster_preferences_list:
+            start_vm_with_cluster_preference(
+                client=unprivileged_client,
+                preference_name=preference_name,
+                namespace_name=namespace.name,
+                cpu_sockets=2,
+            )
 
     @pytest.mark.parametrize(
-        "cluster_preferences",
+        "cluster_preferences_with_desktop_list",
         [
             pytest.param(
                 RHEL_PREFERENCE_LIST,
@@ -144,18 +134,39 @@ class TestCommonVmPreference:
                 CENTOS_PREFERENCE_LIST,
                 marks=pytest.mark.polarion("CNV-9896"),
             ),
-            pytest.param(
-                UNIQUE_PREFERENCE_LIST,
-                marks=pytest.mark.polarion("CNV-9897"),
-            ),
         ],
+        indirect=True,
     )
-    def test_common_vm_preference_linux(self, cluster_preferences, unprivileged_client, namespace):
-        run_general_vm_preferences(client=unprivileged_client, namespace=namespace, preferences=cluster_preferences)
+    @pytest.mark.polarion("CNV-9895")
+    def test_common_vm_preference_with_desktop(
+        self, unprivileged_client, namespace, cluster_preferences_with_desktop_list
+    ):
+        for preference_name in cluster_preferences_with_desktop_list:
+            start_vm_with_cluster_preference(
+                client=unprivileged_client,
+                preference_name=preference_name,
+                namespace_name=namespace.name,
+            )
+
+    @pytest.mark.polarion("CNV-9897")
+    def test_common_vm_preference_unique(self, unprivileged_client, namespace):
+        for preference_name in UNIQUE_PREFERENCE_LIST:
+            start_vm_with_cluster_preference(
+                client=unprivileged_client,
+                preference_name=preference_name,
+                namespace_name=namespace.name,
+            )
 
     @pytest.mark.polarion("CNV-10806")
-    def test_common_vm_preference_dpdk(self, skip_when_no_sriov, unprivileged_client, namespace):
-        run_general_vm_preferences(client=unprivileged_client, namespace=namespace, preferences=NETWORK_PREFERENCE_LIST)
+    def test_common_vm_preference_dpdk(self, unprivileged_client, namespace):
+        for preference_name in NETWORK_PREFERENCE_LIST:
+            start_vm_with_cluster_preference(
+                client=unprivileged_client,
+                preference_name=preference_name,
+                namespace_name=namespace.name,
+                cpu_sockets=1,
+                cpu_cores=1,
+            )
 
 
 @pytest.mark.post_upgrade

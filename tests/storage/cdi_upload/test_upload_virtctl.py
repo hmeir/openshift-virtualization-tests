@@ -26,7 +26,7 @@ from utilities.storage import (
     check_upload_virtctl_result,
     create_dummy_first_consumer_pod,
     create_dv,
-    get_downloaded_artifact,
+    downloaded_image,
     sc_is_hpp_with_immediate_volume_binding,
     sc_volume_binding_mode_is_wffc,
     virtctl_upload_dv,
@@ -59,7 +59,7 @@ def skip_no_reencrypt_route(upload_proxy_route):
 @pytest.mark.polarion("CNV-2192")
 def test_successful_virtctl_upload_no_url(namespace, tmpdir):
     local_name = f"{tmpdir}/{Images.Cdi.QCOW2_IMG}"
-    get_downloaded_artifact(remote_name=f"{Images.Cdi.DIR}/{Images.Cdi.QCOW2_IMG}", local_name=local_name)
+    downloaded_image(remote_name=f"{Images.Cdi.DIR}/{Images.Cdi.QCOW2_IMG}", local_name=local_name)
     pvc_name = "cnv-2192"
     with virtctl_upload_dv(
         namespace=namespace.name,
@@ -87,7 +87,7 @@ def test_successful_virtctl_upload_no_route(
         route.instance
 
     local_name = f"{tmpdir}/{Images.Cdi.QCOW2_IMG}"
-    get_downloaded_artifact(remote_name=f"{Images.Cdi.DIR}/{Images.Cdi.QCOW2_IMG}", local_name=local_name)
+    downloaded_image(remote_name=f"{Images.Cdi.DIR}/{Images.Cdi.QCOW2_IMG}", local_name=local_name)
     pvc_name = "cnv-2191"
     with virtctl_upload_dv(
         namespace=namespace.name,
@@ -115,7 +115,7 @@ def test_image_upload_with_overridden_url(
 ):
     pvc_name = "cnv-2217"
     local_name = f"{tmpdir}/{Images.Cdi.QCOW2_IMG}"
-    get_downloaded_artifact(remote_name=f"{Images.Cdi.DIR}/{Images.Cdi.QCOW2_IMG}", local_name=local_name)
+    downloaded_image(remote_name=f"{Images.Cdi.DIR}/{Images.Cdi.QCOW2_IMG}", local_name=local_name)
     with virtctl_upload_dv(
         namespace=namespace.name,
         name=pvc_name,
@@ -138,7 +138,7 @@ def test_virtctl_image_upload_with_ca(
     namespace,
 ):
     local_path = f"{tmpdir}/{Images.Cdi.QCOW2_IMG}"
-    get_downloaded_artifact(remote_name=f"{Images.Cdi.DIR}/{Images.Cdi.QCOW2_IMG}", local_name=local_path)
+    downloaded_image(remote_name=f"{Images.Cdi.DIR}/{Images.Cdi.QCOW2_IMG}", local_name=local_path)
     pvc_name = "cnv-3031"
     with virtctl_upload_dv(
         namespace=namespace.name,
@@ -425,6 +425,8 @@ def test_virtctl_image_upload_dv_with_exist_pvc(
                 "template_labels": py_config["latest_windows_os_dict"]["template_labels"],
                 "ssh": True,
                 "os_version": py_config["latest_windows_os_dict"]["os_version"],
+                "username": py_config["windows_username"],
+                "password": py_config["windows_password"],
             },
             marks=(pytest.mark.polarion("CNV-3410")),
         ),
@@ -433,6 +435,7 @@ def test_virtctl_image_upload_dv_with_exist_pvc(
 )
 def test_successful_vm_from_uploaded_dv_windows(
     skip_if_sc_volume_binding_mode_is_wffc,
+    skip_upstream,
     uploaded_dv,
     unprivileged_client,
     vm_params,

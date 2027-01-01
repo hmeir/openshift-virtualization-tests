@@ -10,9 +10,11 @@ import subprocess
 import time
 
 import pytest
+from kubernetes.dynamic.exceptions import ResourceNotFoundError
 from ocp_resources.cdi import CDI
-from ocp_resources.config_map import ConfigMap
+from ocp_resources.configmap import ConfigMap
 from ocp_resources.datavolume import DataVolume
+from ocp_resources.namespace import Namespace
 from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.resource import Resource, ResourceEditor
 from ocp_resources.secret import Secret
@@ -33,7 +35,7 @@ from utilities.storage import (
     check_disk_count_in_vm,
     check_upload_virtctl_result,
     create_dv,
-    get_downloaded_artifact,
+    downloaded_image,
     virtctl_upload_dv,
 )
 from utilities.virt import running_vm
@@ -91,6 +93,14 @@ def valid_cdi_certificates(secrets):
                 current_time = datetime.datetime.now().strftime(RFC3339_FORMAT)
                 current_timestamp = time.mktime(time.strptime(current_time, RFC3339_FORMAT))
                 assert start_timestamp <= current_timestamp <= end_timestamp, f"Certificate of {cdi_secret} expired"
+
+
+@pytest.fixture(scope="session")
+def kube_system_namespace():
+    kube_system_ns = Namespace(name="kube-system")
+    if kube_system_ns.exists:
+        return kube_system_ns
+    raise ResourceNotFoundError(f"{kube_system_ns.name} namespace not found")
 
 
 @pytest.fixture()
@@ -305,7 +315,7 @@ def updated_certconfig_in_hco_cr(hyperconverged_resource_scope_function, certifi
 @pytest.fixture()
 def downloaded_cirros_image(tmpdir):
     local_path = f"{tmpdir}/{Images.Cdi.QCOW2_IMG}"
-    get_downloaded_artifact(remote_name=f"{Images.Cdi.DIR}/{Images.Cdi.QCOW2_IMG}", local_name=local_path)
+    downloaded_image(remote_name=f"{Images.Cdi.DIR}/{Images.Cdi.QCOW2_IMG}", local_name=local_path)
     return local_path
 
 

@@ -7,6 +7,7 @@ HA VM reboot and provisioning scenario tests.
 import logging
 
 import pytest
+from ocp_resources.machine import Machine
 from ocp_resources.machine_health_check import MachineHealthCheck
 from ocp_resources.template import Template
 from pytest_testconfig import config as py_config
@@ -33,13 +34,21 @@ DV_DICT = {
 }
 
 
+@pytest.fixture(scope="module")
+def machine(worker_node1):
+    return Machine(
+        name=worker_node1.machine_name,
+        namespace=py_config["machine_api_namespace"],
+    )
+
+
 @pytest.fixture()
-def machine_health_check_reboot(worker_machine1):
+def machine_health_check_reboot(machine):
     with MachineHealthCheck(
         name="ha-vm-mhc",
-        namespace=worker_machine1.namespace,
-        cluster_name=worker_machine1.cluster_name,
-        machineset_name=worker_machine1.machineset_name,
+        namespace=machine.namespace,
+        cluster_name=machine.cluster_name,
+        machineset_name=machine.machineset_name,
         unhealthy_timeout="60s",
         reboot_strategy=True,
     ) as mhc:

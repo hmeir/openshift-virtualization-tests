@@ -1,44 +1,21 @@
 import http
 import logging
-import re
-import shlex
-import tarfile
-from contextlib import contextmanager
-from io import BytesIO
 
-import bitmath
 import requests
-import xmltodict
 from bs4 import BeautifulSoup
 from kubernetes.dynamic.exceptions import ResourceNotFoundError
-from ocp_resources.kubevirt import KubeVirt
-from ocp_resources.resource import ResourceEditor
-from ocp_resources.template import Template
-from ocp_resources.virtual_machine_instance_migration import VirtualMachineInstanceMigration
-from pyhelper_utils.shell import run_ssh_commands
+from ocp_resources.virtual_machine_cluster_instance_types import (
+    VirtualMachineClusterInstancetype,
+)
+from ocp_resources.virtual_machine_cluster_preferences import (
+    VirtualMachineClusterPreference,
+)
+from ocp_resources.virtual_machine_instance_types import VirtualMachineInstancetype
+from ocp_resources.virtual_machine_preferences import VirtualMachinePreference
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
-from utilities.constants import (
-    DISK_SERIAL,
-    RHSM_SECRET_NAME,
-    TIMEOUT_1SEC,
-    TIMEOUT_5SEC,
-    TIMEOUT_10MIN,
-    TIMEOUT_10SEC,
-    TIMEOUT_30MIN,
-)
-from utilities.hco import ResourceEditorValidateHCOReconcile, update_hco_annotations
-from utilities.infra import ExecCommandOnPod, get_artifactory_header
-from utilities.virt import (
-    VirtualMachineForTests,
-    VirtualMachineForTestsFromTemplate,
-    fedora_vm_body,
-    get_created_migration_job,
-    prepare_cloud_init_user_data,
-    wait_for_migration_finished,
-    wait_for_ssh_connectivity,
-    wait_for_updated_kv_value,
-)
+from utilities.constants import TIMEOUT_5SEC, TIMEOUT_10MIN
+from utilities.virt import VirtualMachineForTests, fedora_vm_body
 
 NUM_TEST_VMS = 3
 NOT_PUBLISHED_MESSAGE = (
@@ -46,6 +23,221 @@ NOT_PUBLISHED_MESSAGE = (
     "OpenShift Container Platform version"
 )
 LOGGER = logging.getLogger(__name__)
+
+
+class InstanceTypeCommonFunctionClass:
+    """Class for functions sharing the same functions of cluster/instanceType"""
+
+    def __init__(self):
+        if type(self) is InstanceTypeCommonFunctionClass:
+            raise NotImplementedError(
+                "InstanceTypeCommonFunctionClass is an abstract class and cannot be instantiated directly, You can use "
+                "it by creating the VirtualMachineInstanceTypeForTest/VirtualMachineClusterInstanceTypeForTest class"
+            )
+
+    def to_dict(self):
+        # Will call Resource/NamespacedResource function depending on the inherited class:
+        # VirtualMachineInstanceTypeForTest/VirtualMachineClusterInstanceTypeForTest
+        super().to_dict()
+        instance_type_spec = {
+            "cpu": {"guest": self.preferred_cpu_topology_value},
+            "memory": {"guest": self.memory_requests},
+        }
+        self.add_optional_spec(instance_type_spec=instance_type_spec)
+        self.res["spec"] = instance_type_spec
+
+    def add_optional_spec(self, instance_type_spec):
+        if self.dedicated_cpu_placement is not None:
+            instance_type_spec["cpu"]["dedicatedCPUPlacement"] = self.dedicated_cpu_placement
+        if self.cpu_model:
+            instance_type_spec["cpu"]["model"] = self.cpu_model
+        if self.cpu_isolate_emulator_thread is not None:
+            instance_type_spec["cpu"]["isolateEmulatorThread"] = self.cpu_isolate_emulator_thread
+        if self.cpu_numa:
+            instance_type_spec["cpu"]["numa"] = self.cpu_numa
+        if self.cpu_realtime:
+            instance_type_spec["cpu"]["realtime"] = self.cpu_realtime
+        if self.gpus_list:
+            instance_type_spec["gpus"] = self.gpus_list
+        if self.host_devices_list:
+            instance_type_spec["hostDevices"] = self.host_devices_list
+        if self.io_thread_policy:
+            instance_type_spec["ioThreadsPolicy"] = self.io_thread_policy
+        if self.launch_security:
+            instance_type_spec["launchSecurity"] = self.launch_security
+        if self.memory_huge_pages:
+            instance_type_spec["memory"]["hugepages"] = self.memory_huge_pages
+
+
+class VirtualMachineInstanceTypeForTest(InstanceTypeCommonFunctionClass, VirtualMachineInstancetype):
+    def __init__(
+        self,
+        name,
+        namespace,
+        preferred_cpu_topology_value,
+        memory_requests,
+        client=None,
+        teardown=True,
+        yaml_file=None,
+        dedicated_cpu_placement=None,
+        cpu_model=None,
+        cpu_isolate_emulator_thread=None,
+        cpu_numa=None,
+        cpu_realtime=None,
+        gpus_list=None,
+        host_devices_list=None,
+        io_thread_policy=None,
+        launch_security=None,
+        memory_huge_pages=None,
+        **kwargs,
+    ):
+        """
+        Virtual machine instance type creation
+
+        Args:
+            name (str): VM name
+            namespace (str): Namespace name
+            preferred_cpu_topology_value(int): value of cpu field defined in preferredCpuTopology
+            memory_requests(str): memory defined in the resources and request spec
+            client (DynamicClient, optional): admin client or unprivileged client
+            teardown (bool, default: True)
+            yaml_file (str, optional): yaml file for the resource
+            dedicated_cpu_placement(bool, optional): deploy VMI on a node with enough dedicated pCPUs and pin the vCPUs
+            cpu_model(str, optional): CPU model used by the VMI
+            cpu_isolate_emulator_thread(bool, optional): dedicated pCPU will be allocated for the VMI
+            to place the emulator thread on it
+            cpu_numa(dict, optional): settings for the guest NUMA topology
+            cpu_realtime(dict, optional): instructs the virt-launcher to tune the VMI for lower latency
+            gpus_list(list, optional): defines any GPU devices associated with the instancetype
+            host_devices_list(list, optional): defines any HostDevices associated with the instancetype
+            io_thread_policy(str, optional): IOThreadsPolicy to be used by the instancetype
+            launch_security(dict, optional): LaunchSecurity to be used by the instancetype
+            memory_huge_pages(str, optional): hugepage size, for x86_64 architecture valid values are 1Gi and 2Mi
+        """
+        self.preferred_cpu_topology_value = preferred_cpu_topology_value
+        self.memory_requests = memory_requests
+        self.dedicated_cpu_placement = dedicated_cpu_placement
+        self.cpu_model = cpu_model
+        self.cpu_isolate_emulator_thread = cpu_isolate_emulator_thread
+        self.cpu_numa = cpu_numa
+        self.cpu_realtime = cpu_realtime
+        self.gpus_list = gpus_list
+        self.host_devices_list = host_devices_list
+        self.io_thread_policy = io_thread_policy
+        self.launch_security = launch_security
+        self.memory_huge_pages = memory_huge_pages
+        super(VirtualMachineInstancetype, self).__init__(
+            name=name,
+            namespace=namespace,
+            client=client,
+            teardown=teardown,
+            yaml_file=yaml_file,
+            **kwargs,
+        )
+
+
+class VirtualMachinePreferenceCommonFunctionClass:
+    def __init__(self):
+        if isinstance(self, VirtualMachinePreferenceCommonFunctionClass):
+            raise NotImplementedError(
+                "VirtualMachinePreferenceCommonFunctionClass is an abstract class and cannot be instantiated directly, "
+                "You can use it by creating the "
+                "VirtualMachinePreferenceForTest/VirtualMachineClusterPreferenceForTest class"
+            )
+
+    def to_dict(self):
+        # Will call Resource/NamespacedResource function depending on the inherited class:
+        # VirtualMachinePreferenceForTest/VirtualMachineClusterPreferenceForTest
+        super().to_dict()
+        if not self.yaml_file:
+            vm_preference_spec = {}
+            self.add_optional_spec(vm_preference_spec=vm_preference_spec)
+            self.res["spec"] = vm_preference_spec
+
+    def add_optional_spec(self, vm_preference_spec):
+        if self.clock_timezone or self.clock_utc_seconds_offset:
+            vm_preference_spec["clock"] = {
+                "preferredClockOffset": {
+                    "timezone": self.clock_timezone,
+                    "utc": {"offsetSeconds": self.clock_utc_seconds_offset},
+                }
+            }
+        if self.clock_preferred_timer:
+            vm_preference_spec.setdefault("clock", {})["preferredTimer"] = self.clock_preferred_timer
+        if self.cpu_topology:
+            vm_preference_spec["cpu"] = {"preferredCPUTopology": self.cpu_topology}
+        if self.devices:
+            vm_preference_spec["devices"] = self.devices
+        if self.features:
+            vm_preference_spec["features"] = self.features
+        if self.firmware:
+            vm_preference_spec["firmware"] = self.firmware
+        if self.machine_type:
+            vm_preference_spec["machine"] = {"preferredMachineType": self.machine_type}
+        if self.storage_class:
+            vm_preference_spec["volumes"] = {"preferredStorageClassName": self.storage_class}
+        if self.termination_grace_period:
+            vm_preference_spec["preferredTerminationGracePeriodSeconds"] = self.termination_grace_period
+
+
+class VirtualMachinePreferenceForTest(VirtualMachinePreferenceCommonFunctionClass, VirtualMachinePreference):
+    def __init__(
+        self,
+        name,
+        namespace,
+        client=None,
+        teardown=True,
+        yaml_file=None,
+        clock_timezone=None,
+        clock_utc_seconds_offset=None,
+        clock_preferred_timer=None,
+        cpu_topology=None,
+        devices=None,
+        features=None,
+        firmware=None,
+        machine_type=None,
+        storage_class=None,
+        termination_grace_period=None,
+        **kwargs,
+    ):
+        """
+        Virtual machine preference creation
+
+        Args:
+            name (str): VM name
+            namespace (str): Namespace name
+            client (:obj:`DynamicClient`, optional): admin client or unprivileged client
+            teardown (bool, default: True)
+            yaml_file (str, optional): yaml file for the resource
+            clock_timezone (str, optional): preferred time zone
+            clock_utc_seconds_offset (int, optional): preferred offset in seconds relative to UTC
+            clock_preferred_timer (dict, optional): preferences of timers attached to the vmi
+            cpu_topology (str, optional): preferred CPU topology
+            devices (dict, optional): preferences associated with the Devices attribute of a VMI DomainSpec
+            features (dict, optional): preferences associated with the Features attribute of a VMI DomainSpec
+            firmware (dict, optional): preferences associated with the Firmware attribute of a VMI DomainSpec
+            machine_type (str, optional): preferred machine type to use
+            storage_class (str, optional): preferred storage class name to use
+            termination_grace_period (int, optional): seconds to wait until VMI is force terminated after stopping
+        """
+        self.clock_timezone = clock_timezone
+        self.clock_utc_seconds_offset = clock_utc_seconds_offset
+        self.clock_preferred_timer = clock_preferred_timer
+        self.cpu_topology = cpu_topology
+        self.devices = devices
+        self.features = features
+        self.firmware = firmware
+        self.machine_type = machine_type
+        self.storage_class = storage_class
+        self.termination_grace_period = termination_grace_period
+        super(VirtualMachinePreference, self).__init__(
+            name=name,
+            namespace=namespace,
+            client=client,
+            teardown=teardown,
+            yaml_file=yaml_file,
+            **kwargs,
+        )
 
 
 def create_vms(
@@ -118,6 +310,124 @@ def wait_for_cr_labels_change(expected_value, component, timeout=TIMEOUT_10MIN):
         raise
 
 
+class VirtualMachineClusterInstanceTypeForTest(InstanceTypeCommonFunctionClass, VirtualMachineClusterInstancetype):
+    def __init__(
+        self,
+        name,
+        preferred_cpu_topology_value,
+        memory_requests,
+        client=None,
+        teardown=True,
+        yaml_file=None,
+        dedicated_cpu_placement=None,
+        cpu_model=None,
+        cpu_isolate_emulator_thread=None,
+        cpu_numa=None,
+        cpu_realtime=None,
+        gpus_list=None,
+        host_devices_list=None,
+        io_thread_policy=None,
+        launch_security=None,
+        memory_huge_pages=None,
+        **kwargs,
+    ):
+        """
+        Virtual machine cluster instance type creation
+        Args:
+            name (str): VM name
+            preferred_cpu_topology_value(int): value of cpu field defined in preferredCpuTopology
+            memory_requests(str): memory defined in the resources and request spec
+            client (DynamicClient, optional): admin client or unprivileged client
+            teardown (bool, default: True)
+            yaml_file (str, optional): yaml file for the resource
+            dedicated_cpu_placement(bool, optional): deploy VMI on a node with enough dedicated pCPUs and pin the vCPUs
+            cpu_model(str, optional): CPU model used by the VMI
+            cpu_isolate_emulator_thread(bool, optional): dedicated pCPU will be allocated for the VMI
+            to place the emulator thread on it
+            cpu_numa(dict, optional): settings for the guest NUMA topology
+            cpu_realtime(dict, optional): instructs the virt-launcher to tune the VMI for lower latency
+            gpus_list(list, optional): defines any GPU devices associated with the instancetype
+            host_devices_list(list, optional): defines any HostDevices associated with the instancetype
+            io_thread_policy(str, optional): IOThreadsPolicy to be used by the instancetype
+            launch_security(dict, optional): LaunchSecurity to be used by the instancetype
+            memory_huge_pages(str, optional): hugepage size, for x86_64 architecture valid values are 1Gi and 2Mi
+        """
+        self.preferred_cpu_topology_value = preferred_cpu_topology_value
+        self.memory_requests = memory_requests
+        self.dedicated_cpu_placement = dedicated_cpu_placement
+        self.cpu_model = cpu_model
+        self.cpu_isolate_emulator_thread = cpu_isolate_emulator_thread
+        self.cpu_numa = cpu_numa
+        self.cpu_realtime = cpu_realtime
+        self.gpus_list = gpus_list
+        self.host_devices_list = host_devices_list
+        self.io_thread_policy = io_thread_policy
+        self.launch_security = launch_security
+        self.memory_huge_pages = memory_huge_pages
+        super(VirtualMachineClusterInstancetype, self).__init__(
+            name=name,
+            client=client,
+            teardown=teardown,
+            yaml_file=yaml_file,
+            **kwargs,
+        )
+
+
+class VirtualMachineClusterPreferenceForTest(
+    VirtualMachinePreferenceCommonFunctionClass, VirtualMachineClusterPreference
+):
+    def __init__(
+        self,
+        name,
+        client=None,
+        teardown=True,
+        yaml_file=None,
+        clock_timezone=None,
+        clock_utc_seconds_offset=None,
+        clock_preferred_timer=None,
+        cpu_topology=None,
+        devices=None,
+        features=None,
+        firmware=None,
+        machine_type=None,
+        storage_class=None,
+        termination_grace_period=None,
+        **kwargs,
+    ):
+        """
+        Virtual machine cluster preference creation
+
+        Args:
+            name (str): VM name
+            client (:obj:`DynamicClient`, optional): admin client or unprivileged client
+            teardown (bool, default: True)
+            yaml_file (str, optional): yaml file for the resource
+            clock_timezone (str, optional): preferred time zone
+            clock_utc_seconds_offset (int, optional): preferred offset in seconds relative to UTC
+            clock_preferred_timer (dict, optional): preferences of timers attached to the vmi
+            cpu_topology (str, optional): preferred CPU topology
+            devices (dict, optional): preferences associated with the Devices attribute of a VMI DomainSpec
+            features (dict, optional): preferences associated with the Features attribute of a VMI DomainSpec
+            firmware (dict, optional): preferences associated with the Firmware attribute of a VMI DomainSpec
+            machine_type (str, optional): preferred machine type to use
+            storage_class (str, optional): preferred storage class name to use
+            termination_grace_period (int, optional): seconds to wait until VMI is force terminated after stopping
+        """
+        self.clock_timezone = clock_timezone
+        self.clock_utc_seconds_offset = clock_utc_seconds_offset
+        self.clock_preferred_timer = clock_preferred_timer
+        self.cpu_topology = cpu_topology
+        self.devices = devices
+        self.features = features
+        self.firmware = firmware
+        self.machine_type = machine_type
+        self.storage_class = storage_class
+        self.termination_grace_period = termination_grace_period
+        super(VirtualMachineClusterPreference, self).__init__(
+            name=name, client=client, teardown=teardown, yaml_file=yaml_file, **kwargs
+        )
+
+
 def validate_runbook_url_exists(url, alert_name=None, production=False):
     response = requests.get(url, allow_redirects=False)
     LOGGER.info(response)
@@ -153,381 +463,3 @@ def get_image_name_from_csv(image_string, csv_related_images):
             return image["name"]
 
     raise ResourceNotFoundError(f"no image with the string {image_string} was found in the csv_dict")
-
-
-def hotplug_resource_and_wait_hotplug_migration_finish(vm, client, sockets=None, memory_guest=None):
-    assert sockets or memory_guest, "No resource for update provided!!!"
-    assert not (sockets and memory_guest), "Hotpluging both cpu and memory at once is not supported!"
-
-    hotplug_resource(vm=vm, sockets=sockets, memory_guest=memory_guest)
-    vmim = get_created_migration_job(vm=vm, client=client)
-    wait_for_migration_finished(vm=vm, migration=vmim, timeout=TIMEOUT_30MIN if "windows" in vm.name else TIMEOUT_10MIN)
-    wait_for_ssh_connectivity(vm=vm)
-
-    vmi_spec_domain = vm.vmi.instance.spec.domain
-    if sockets:
-        assert (
-            vmi_spec_domain.cpu.sockets == sockets
-        ), f"Hotplug CPU not added to VMI spec! VMI spec {vmi_spec_domain.cpu}"
-    if memory_guest:
-        assert (
-            vmi_spec_domain.memory.guest == memory_guest
-        ), f"Hotplug memory not added to VMI spec! VMI spec: {vmi_spec_domain.memory}"
-
-
-def hotplug_resource(vm, sockets=None, memory_guest=None):
-    patch = {
-        vm: {
-            "spec": {
-                "template": {
-                    "spec": {
-                        "domain": {"cpu": {"sockets": sockets}} if sockets else {"memory": {"guest": memory_guest}}
-                    }
-                }
-            }
-        }
-    }
-    ResourceEditor(patches=patch).update()
-
-
-def clean_up_migration_jobs(client, vm):
-    for migration_job in VirtualMachineInstanceMigration.get(dyn_client=client, namespace=vm.namespace):
-        migration_job.clean_up()
-
-
-def get_os_cpu_count(vm):
-    if "windows" in vm.name:
-        cmd = shlex.split("echo %NUMBER_OF_PROCESSORS%")
-    else:
-        cmd = shlex.split("nproc --all")
-    return int(run_ssh_commands(host=vm.ssh_exec, commands=cmd)[0].strip())
-
-
-def get_os_memory_value(vm):
-    if "windows" in vm.name:
-        cmd = shlex.split("wmic ComputerSystem get TotalPhysicalMemory")
-        wmic_total_mem = run_ssh_commands(host=vm.ssh_exec, commands=cmd)[0].strip().split()[1]
-        return f"{round(float(bitmath.Bit(int(wmic_total_mem)).to_Gib()))}Gi"
-    else:
-        cmd = shlex.split("awk \"'{print$2/1024/1024;exit}'\" /proc/meminfo")
-        meminfo = run_ssh_commands(host=vm.ssh_exec, commands=cmd)[0].strip()
-        return f"{round(float(meminfo))}Gi"
-
-
-def assert_guest_os_cpu_count(vm, spec_cpu_amount):
-    guest_os_cpu_amount = get_os_cpu_count(vm=vm)
-    assert (
-        guest_os_cpu_amount == spec_cpu_amount
-    ), f"Wrong amount of CPUs! Guest: {guest_os_cpu_amount}; VMI: {spec_cpu_amount}"
-
-
-def assert_guest_os_memory_amount(vm, spec_memory_amount):
-    guest_os_memory_amount = get_os_memory_value(vm=vm)
-    assert (
-        guest_os_memory_amount == spec_memory_amount
-    ), f"Wrong amount of memory! Guest: {guest_os_memory_amount}; VMI: {spec_memory_amount}"
-
-
-def assert_restart_required_codition(vm, expected_message):
-    def _get_restart_required_codition(vm):
-        return [condition for condition in vm.instance.status.conditions if condition.type == "RestartRequired"][0]
-
-    sampler = TimeoutSampler(
-        wait_timeout=TIMEOUT_10SEC,
-        sleep=TIMEOUT_1SEC,
-        func=_get_restart_required_codition,
-        vm=vm,
-    )
-    try:
-        for sample in sampler:
-            if sample and sample.message == expected_message:
-                return
-    except TimeoutExpiredError:
-        LOGGER.error("No RestartRequired condition found on VM!")
-        raise
-
-
-@contextmanager
-def update_cluster_cpu_model(admin_client, hco_namespace, hco_resource, cpu_model):
-    with update_hco_annotations(
-        resource=hco_resource,
-        path="cpuModel",
-        value=cpu_model,
-    ):
-        wait_for_updated_kv_value(
-            admin_client=admin_client,
-            hco_namespace=hco_namespace,
-            path=["cpuModel"],
-            value=cpu_model,
-            timeout=30,
-        )
-        yield
-
-
-def get_vm_cpu_list(vm):
-    vcpuinfo = vm.vmi.virt_launcher_pod.execute(command=shlex.split(f"virsh vcpuinfo {vm.namespace}_{vm.name}"))
-
-    return [cpu.split()[1] for cpu in vcpuinfo.split("\n") if re.search(r"^CPU:", cpu)]
-
-
-def get_numa_node_cpu_dict(vm):
-    """
-    Extract NUMA nodes from libvirt
-
-    Args:
-        vm (VirtualMachine): VM
-
-    Returns:
-        dict with numa id as key and cpu list as value.
-        Example:
-            {'<numa_node_id>': [cpu_list]}
-    """
-    out = vm.vmi.virt_launcher_pod.execute(command=shlex.split("virsh capabilities"))
-    numa = xmltodict.parse(out)["capabilities"]["host"]["cache"]["bank"]
-
-    return {elem["@id"]: elem["@cpus"].split(",") for elem in numa}
-
-
-def get_numa_cpu_allocation(vm_cpus, numa_nodes):
-    """
-    Find NUMA node # where VM CPUs are allocated.
-    """
-
-    def _parse_ranges_to_list(ranges):
-        cpus = []
-        for elem in ranges:
-            if "-" in elem:
-                start, end = elem.split("-")
-                cpus.extend([str(num) for num in range(int(start), int(end) + 1)])
-            else:
-                cpus.append(elem)
-        return cpus
-
-    for node in numa_nodes.keys():
-        if all(cpu in _parse_ranges_to_list(ranges=numa_nodes[node]) for cpu in vm_cpus):
-            return node
-
-
-def get_sriov_pci_address(vm):
-    """
-    Get PCI address of SRIOV device in virsh.
-
-    Args:
-        vm (VirtualMachine): VM object
-
-    Returns:
-        list: PCI address(es) of SRIOV device
-        Example:
-            ['0000:3b:0a.2']
-    """
-    sriov_pci_addresses = []
-    hostdev_devices = vm.vmi.xml_dict["domain"]["devices"]["hostdev"]
-    for device in hostdev_devices:
-        addr = device["source"]["address"]
-        sriov_pci_addresses.append(
-            f'{addr["@domain"][2:]}:{addr["@bus"][2:]}:{addr["@slot"][2:]}.{addr["@function"][2:]}'
-        )
-
-    return sriov_pci_addresses
-
-
-def get_numa_sriov_allocation(vm, utility_pods):
-    """
-    Find NUMA node number where SR-IOV device is allocated.
-    """
-    sriov_alocation_list = []
-    sriov_addresses = get_sriov_pci_address(vm=vm)
-    for address in sriov_addresses:
-        sriov_alocation_list.append(
-            ExecCommandOnPod(utility_pods=utility_pods, node=vm.vmi.node)
-            .exec(command=f"cat /sys/bus/pci/devices/{address}/numa_node")
-            .strip()
-        )
-
-    return sriov_alocation_list
-
-
-def validate_dedicated_emulatorthread(vm):
-    cpu = vm.instance.spec.template.spec.domain.cpu
-    template_flavor_expected_cpu_count = cpu.threads * cpu.cores * cpu.sockets
-    nproc_output = int(
-        re.match(
-            r"(\d+)",
-            run_ssh_commands(
-                host=vm.ssh_exec,
-                commands=["nproc"],
-            )[0],
-        ).group(1)
-    )
-    assert (
-        nproc_output == template_flavor_expected_cpu_count
-    ), f"Guest CPU count {nproc_output} is not as expected, {template_flavor_expected_cpu_count}"
-    LOGGER.info("Verify VM XML - Isolate Emulator Thread.")
-    cputune = vm.vmi.xml_dict["domain"]["cputune"]
-    emulatorpin_cpuset = cputune["emulatorpin"]["@cpuset"]
-    if template_flavor_expected_cpu_count == 1:
-        vcpupin_cpuset = cputune["vcpupin"]["@cpuset"]
-        # When isolateEmulatorThread is set to True,
-        # Ensure that KubeVirt will allocate one additional dedicated CPU,
-        # exclusively for the emulator thread.
-        assert emulatorpin_cpuset != vcpupin_cpuset, assert_msg(emulatorpin=emulatorpin_cpuset, vcpupin=vcpupin_cpuset)
-    else:
-        vcpupin_cpuset = [pcpu_id["@cpuset"] for pcpu_id in cputune["vcpupin"]]
-        assert emulatorpin_cpuset not in vcpupin_cpuset, assert_msg(
-            emulatorpin=emulatorpin_cpuset, vcpupin=vcpupin_cpuset
-        )
-
-
-def validate_iothreads_emulatorthread_on_same_pcpu(vm):
-    LOGGER.info(f"Verify IO Thread Policy in VM {vm.name} domain XML.")
-    cputune = vm.vmi.xml_dict["domain"]["cputune"]
-    emulatorpin_cpuset = cputune["emulatorpin"]["@cpuset"]
-    iothreadpin_cpuset = cputune["iothreadpin"]["@cpuset"]
-    # When dedicatedCPUPlacement is True, isolateEmulatorThread is True,
-    # dedicatedIOThread is True and ioThreadsPolicy is set "auto".
-    # Ensure that KubeVirt will allocate ioThreads to the same
-    # physical cpu of the QEMU Emulator Thread.
-    assert iothreadpin_cpuset == emulatorpin_cpuset, (
-        f"If isolateEmulatorThread=True and also ioThreadsPolicy is 'auto',"
-        f"KubeVirt should allocate same physical cpu."
-        f"Expected: iothreadspin cpuset {iothreadpin_cpuset} equals emulatorpin cpuset {emulatorpin_cpuset}."
-    )
-
-
-def assert_msg(emulatorpin, vcpupin):
-    return (
-        f"If isolateEmulatorThread=True, KubeVirt shouldn't allocate same pcpu "
-        f"for both vcpupin {vcpupin} and emulatorpin {emulatorpin}"
-    )
-
-
-def assert_virt_launcher_pod_cpu_manager_node_selector(virt_launcher_pod):
-    assert virt_launcher_pod.spec.nodeSelector.cpumanager, "NUMA Pod doesn't have cpumanager node selector"
-
-
-def assert_numa_cpu_allocation(vm_cpus, numa_nodes):
-    assert get_numa_cpu_allocation(
-        vm_cpus=vm_cpus, numa_nodes=numa_nodes
-    ), f"Not all vCPUs are pinned in one numa node! VM vCPUS {vm_cpus}, NUMA node CPU lists {numa_nodes}"
-
-
-def assert_cpus_and_sriov_on_same_node(vm, utility_pods):
-    cpu_alloc = get_numa_cpu_allocation(
-        vm_cpus=get_vm_cpu_list(vm=vm),
-        numa_nodes=get_numa_node_cpu_dict(vm=vm),
-    )
-    sriov_alloc = get_numa_sriov_allocation(vm=vm, utility_pods=utility_pods)
-
-    assert set(cpu_alloc) == set(
-        sriov_alloc
-    ), f"SR-IOV and CPUs are on different NUMA nodes! CPUs allocated to node {cpu_alloc}, SR-IOV to node {sriov_alloc}"
-
-
-def get_parameters_from_template(template, parameter_subset):
-    """Returns a dict with matching template parameters.
-
-    Args:
-        template (Template): Template
-        parameter_subset (str): Parameter name subset; may apply to a number of parameters
-
-    Returns:
-        dict: {parameter name: parameter value}
-    """
-    return {
-        parameter["name"]: parameter["value"]
-        for parameter in template.instance.parameters
-        if parameter_subset in parameter["name"]
-    }
-
-
-def download_and_extract_tar(tarfile_url, dest_path):
-    """Download and Extract the tar file."""
-    artifactory_header = get_artifactory_header()
-    request = requests.get(tarfile_url, verify=False, headers=artifactory_header)
-    thetarfile = tarfile.open(fileobj=BytesIO(request.content), mode="r|xz")
-    thetarfile.extractall(path=dest_path)
-
-
-@contextmanager
-def update_hco_with_persistent_storage_config(hco_cr, storage_class):
-    with ResourceEditorValidateHCOReconcile(
-        patches={hco_cr: {"spec": {"vmStateStorageClass": storage_class}}},
-        list_resource_reconcile=[KubeVirt],
-        wait_for_reconcile_post_update=True,
-    ):
-        yield
-
-
-def generate_attached_rhsm_secret_dict():
-    return {
-        "volume_name": "rhsm-secret-vol",
-        "serial": DISK_SERIAL,
-        "secret_name": RHSM_SECRET_NAME,
-    }
-
-
-def generate_rhsm_cloud_init_data():
-    bootcmds = [
-        f"mkdir /mnt/{RHSM_SECRET_NAME}",
-        f'mount /dev/$(lsblk --nodeps -no name,serial | grep {DISK_SERIAL} | cut -f1 -d" ") /mnt/{RHSM_SECRET_NAME}',
-        "subscription-manager config --rhsm.auto_enable_yum_plugins=0",
-    ]
-
-    return prepare_cloud_init_user_data(section="bootcmd", data=bootcmds)
-
-
-def register_vm_to_rhsm(vm):
-    LOGGER.info("Register the VM with RedHat Subscription Manager")
-
-    run_ssh_commands(
-        host=vm.ssh_exec,
-        commands=shlex.split(
-            "sudo subscription-manager register "
-            "--serverurl=subscription.rhsm.stage.redhat.com:443/subscription "
-            "--baseurl=https://cdn.stage.redhat.com "
-            f"--username=`sudo cat /mnt/{RHSM_SECRET_NAME}/username` "
-            f"--password=`sudo cat /mnt/{RHSM_SECRET_NAME}/password` "
-            "--auto-attach"
-        ),
-    )
-
-
-def vm_object_from_template(
-    unprivileged_client,
-    namespace,
-    data_source_object,
-    request=None,
-    os_matrix=None,
-):
-    """Instantiate a VM object
-
-    The call to this function is triggered by calling either
-    golden_image_vm_object_from_template_multi_storage_scope_function or
-    golden_image_vm_object_from_template_multi_storage_scope_class.
-    """
-
-    param_dict = request.param if request else {}
-
-    if os_matrix:
-        os_matrix_key = [*os_matrix][0]
-        vm_name = os_matrix_key
-        labels = Template.generate_template_labels(**os_matrix[os_matrix_key]["template_labels"])
-
-    else:
-        vm_name = request.param["vm_name"].replace(".", "-").lower()
-        labels = Template.generate_template_labels(**request.param["template_labels"])
-
-    return VirtualMachineForTestsFromTemplate(
-        name=vm_name,
-        namespace=namespace.name,
-        client=unprivileged_client,
-        data_source=data_source_object,
-        labels=labels,
-        vm_dict=param_dict.get("vm_dict"),
-        cpu_threads=param_dict.get("cpu_threads"),
-        memory_requests=param_dict.get("memory_requests"),
-        memory_guest=param_dict.get("memory_guest"),
-        network_model=param_dict.get("network_model"),
-        network_multiqueue=param_dict.get("network_multiqueue"),
-        ssh=param_dict.get("ssh", True),
-    )

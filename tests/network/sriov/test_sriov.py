@@ -22,7 +22,6 @@ pytestmark = pytest.mark.usefixtures("skip_when_no_sriov")
 )
 class TestPingConnectivity:
     @pytest.mark.post_upgrade
-    @pytest.mark.ipv4
     @pytest.mark.polarion("CNV-3963")
     def test_sriov_basic_connectivity(
         self,
@@ -37,7 +36,6 @@ class TestPingConnectivity:
             dst_ip=get_vmi_ip_v4_by_name(vm=running_sriov_vm2, name=sriov_network.name),
         )
 
-    @pytest.mark.ipv4
     @pytest.mark.polarion("CNV-4505")
     def test_sriov_custom_mtu_connectivity(
         self,
@@ -54,7 +52,6 @@ class TestPingConnectivity:
             packet_size=MTU_9000,
         )
 
-    @pytest.mark.ipv4
     @pytest.mark.polarion("CNV-3958")
     def test_sriov_basic_connectivity_vlan(
         self,
@@ -69,7 +66,6 @@ class TestPingConnectivity:
             dst_ip=get_vmi_ip_v4_by_name(vm=running_sriov_vm4, name=sriov_network_vlan.name),
         )
 
-    @pytest.mark.ipv4
     @pytest.mark.polarion("CNV-4713")
     def test_sriov_no_connectivity_no_vlan_to_vlan(
         self,
@@ -98,7 +94,6 @@ class TestPingConnectivity:
 
 
 class TestSriovLiveMigration:
-    @pytest.mark.ipv4
     @pytest.mark.polarion("CNV-6455")
     def test_sriov_migration(
         self,

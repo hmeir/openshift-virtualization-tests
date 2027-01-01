@@ -1,6 +1,6 @@
 import pytest
 from ocp_resources.cluster_role_binding import ClusterRoleBinding
-from ocp_resources.config_map import ConfigMap
+from ocp_resources.configmap import ConfigMap
 from ocp_resources.data_import_cron import DataImportCron
 from ocp_resources.data_source import DataSource
 from ocp_resources.job import Job

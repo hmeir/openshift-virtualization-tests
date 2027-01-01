@@ -1,22 +1,13 @@
-import logging
 import os
 import shlex
 
 from pyhelper_utils.shell import run_command
 
-from utilities.constants import TIMEOUT_15MIN, TIMEOUT_20MIN
-
-LOGGER = logging.getLogger(__name__)
+from utilities.constants import TIMEOUT_15MIN
 
 
 def run_must_gather(
-    image_url="",
-    target_base_dir="",
-    script_name="",
-    node_name="",
-    flag_names="",
-    timeout=f"{TIMEOUT_15MIN}s",
-    since=None,
+    image_url="", target_base_dir="", script_name="", flag_names="", timeout=f"{TIMEOUT_15MIN}s", since=None
 ):
     """
     Run must gather command with an option to create target directory.
@@ -26,7 +17,6 @@ def run_must_gather(
             If not specified, OpenShift's default must-gather image will be used.
         target_base_dir (str, optional): path to base directory
         script_name (str, optional): must-gather script name or path
-        node_name (str, optional): node name to run the must gather pod on.
         flag_names (str, optional): comma separated list of must-gather flags
             Examples: "oc adm must-gather --image=quay.io/kubevirt/must-gather -- /usr/bin/gather --default"
 
@@ -42,28 +32,17 @@ def run_must_gather(
         base_command += f" --dest-dir={target_base_dir}"
     if image_url:
         base_command += f" --image={image_url}"
-    if node_name:
-        base_command += f" --node-name={node_name}"
+    if script_name:
+        base_command += f" -- {script_name}"
     if since:
         base_command += f" --since={since}"
     if timeout:
         base_command += f" --timeout={timeout}"
-    if script_name:
-        base_command += f" -- {script_name}"
     # flag_name must be the last argument
     if flag_names:
         flag_string = "".join([f" --{flag_name}" for flag_name in flag_names.split(",")])
         base_command += f" {flag_string}"
-    did_succeed, output, error = run_command(
-        command=shlex.split(base_command),
-        check=False,
-        timeout=TIMEOUT_20MIN,
-        log_errors=False,
-    )
-    if not did_succeed and error:
-        log_func = LOGGER.warning if "Warning" in error else LOGGER.error
-        log_func(f"must-gather raised the following error: {error}")
-    return output
+    return run_command(command=shlex.split(base_command), check=False)[1]
 
 
 def get_must_gather_output_file(path):
@@ -82,7 +61,6 @@ def collect_must_gather(
     must_gather_tmpdir,
     must_gather_image_url,
     script_name="/usr/bin/gather",
-    node_name="",
     flag_names="",
     timeout="",
 ):
@@ -93,7 +71,6 @@ def collect_must_gather(
         must_gather_tmpdir (str): tmp dir for must gather data
         must_gather_image_url (str): image url for must gather command
         script_name (str): must-gather script name or path
-        node_name (str, optional): node name to run the debug pods on.
         flag_names (str, optional): comma separated list of must-gather flags
         timeout (str, optional): runs the debug pods for specified duration
 
@@ -104,7 +81,6 @@ def collect_must_gather(
         image_url=must_gather_image_url,
         target_base_dir=must_gather_tmpdir,
         script_name=script_name,
-        node_name=node_name,
         flag_names=flag_names,
         timeout=timeout,
     )

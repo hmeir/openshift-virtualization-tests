@@ -28,7 +28,7 @@ def create_running_vm(
         body=fedora_vm_body(name=name),
         networks=networks,
         interfaces=networks.keys(),
-        node_selector=node_selector,
+        node_selector=node_selector.hostname,
         cloud_init_data=compose_cloud_init_data_dict(
             network_data={
                 "ethernets": {f"eth{i + 1}": {"addresses": [f"10.200.{i}.{end_ip_octet}/24"]} for i in range(0, 3)}

@@ -2,7 +2,7 @@ import logging
 
 import pytest
 from kubernetes.dynamic.exceptions import BadRequestError
-from ocp_resources.config_map import ConfigMap
+from ocp_resources.configmap import ConfigMap
 from ocp_resources.hyperconverged import HyperConverged
 from ocp_resources.secret import Secret
 from pytest_testconfig import config as py_config

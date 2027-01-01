@@ -4,7 +4,7 @@ from ocp_resources.resource import ResourceEditor
 
 from utilities.constants import KMP_VM_ASSIGNMENT_LABEL, LINUX_BRIDGE
 from utilities.hco import ResourceEditorValidateHCOReconcile
-from utilities.infra import create_ns, get_node_selector_dict, name_prefix
+from utilities.infra import create_ns, name_prefix
 from utilities.network import network_device, network_nad
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
@@ -27,7 +27,7 @@ def kubemacpool_bridge_device_worker_1(
         interface_type=LINUX_BRIDGE,
         nncp_name=f"kubemacpool-{name_prefix(worker_node1.name)}",
         interface_name=kubemacpool_bridge_device_name,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         ports=[nodes_available_nics[worker_node1.name][-1]],
     ) as dev:
         yield dev
@@ -44,7 +44,7 @@ def kubemacpool_bridge_device_worker_2(
         interface_type=LINUX_BRIDGE,
         nncp_name=f"kubemacpool-{name_prefix(worker_node2.name)}",
         interface_name=kubemacpool_bridge_device_name,
-        node_selector=get_node_selector_dict(node_selector=worker_node2.hostname),
+        node_selector=worker_node2.hostname,
         ports=[nodes_available_nics[worker_node2.name][-1]],
     ) as dev:
         yield dev
@@ -193,7 +193,7 @@ def vm_a(
         name="vm-fedora-a",
         iface_config=requested_network_config,
         namespace=namespace,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         client=unprivileged_client,
         mac_pool=mac_pool,
     )
@@ -215,7 +215,7 @@ def vm_b(
         name="vm-fedora-b",
         iface_config=requested_network_config,
         namespace=namespace,
-        node_selector=get_node_selector_dict(node_selector=worker_node2.hostname),
+        node_selector=worker_node2.hostname,
         client=unprivileged_client,
         mac_pool=mac_pool,
     )

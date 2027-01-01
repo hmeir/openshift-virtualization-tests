@@ -10,7 +10,7 @@ from ocp_resources.datavolume import DataVolume
 from utilities.constants import TIMEOUT_1MIN, Images
 from utilities.storage import (
     check_upload_virtctl_result,
-    get_downloaded_artifact,
+    downloaded_image,
     virtctl_upload_dv,
 )
 
@@ -23,7 +23,7 @@ def upload_file_path(request, tmpdir):
     remote_image_dir = params.get("remote_image_dir", Images.Cirros.DIR)
     remote_image_name = params.get("remote_image_name", Images.Cirros.QCOW2_IMG)
     local_name = f"{tmpdir}/{remote_image_name}"
-    get_downloaded_artifact(
+    downloaded_image(
         remote_name=f"{remote_image_dir}/{remote_image_name}",
         local_name=local_name,
     )
@@ -33,7 +33,7 @@ def upload_file_path(request, tmpdir):
 @pytest.fixture()
 def download_specified_image(request, tmpdir_factory):
     local_path = tmpdir_factory.mktemp("cdi_upload").join(request.param.get("image_file"))
-    get_downloaded_artifact(remote_name=request.param.get("image_path"), local_name=local_path)
+    downloaded_image(remote_name=request.param.get("image_path"), local_name=local_path)
     return local_path
 
 
@@ -47,7 +47,7 @@ def uploaded_dv(
     image_file = request.param.get("image_file")
     dv_name = image_file.split(".")[0].replace("_", "-").lower()
     local_path = f"{tmpdir}/{image_file}"
-    get_downloaded_artifact(remote_name=request.param.get("remote_name"), local_name=local_path)
+    downloaded_image(remote_name=request.param.get("remote_name"), local_name=local_path)
     with virtctl_upload_dv(
         namespace=namespace.name,
         name=dv_name,

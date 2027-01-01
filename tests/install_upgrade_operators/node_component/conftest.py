@@ -29,7 +29,6 @@ from utilities.hco import add_labels_to_nodes, apply_np_changes, wait_for_hco_co
 from utilities.infra import (
     get_daemonset_by_name,
     get_deployment_by_name,
-    get_node_selector_dict,
     get_subscription,
 )
 from utilities.virt import (
@@ -258,7 +257,7 @@ def vm_placement_vm_work3(
     with VirtualMachineForTests(
         namespace=namespace.name,
         name=name,
-        node_selector=get_node_selector_dict(node_selector=nodes_labeled["work3"][0]),
+        node_selector=nodes_labeled["work3"][0],
         body=fedora_vm_body(name=name),
         client=unprivileged_client,
         teardown=False,

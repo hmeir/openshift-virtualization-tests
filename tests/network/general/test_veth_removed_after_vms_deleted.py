@@ -10,7 +10,6 @@ import pytest
 from timeout_sampler import TimeoutSampler
 
 from utilities.constants import LINUX_BRIDGE, TIMEOUT_3MIN
-from utilities.infra import get_node_selector_dict
 from utilities.network import network_device, network_nad
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
@@ -61,7 +60,7 @@ def remove_veth_bridge_device(worker_node1, remove_veth_br1test_nad):
         interface_type=LINUX_BRIDGE,
         nncp_name="veth-removed",
         interface_name=remove_veth_br1test_nad.bridge_name,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
     ) as dev:
         yield dev
 
@@ -77,7 +76,7 @@ def remove_veth_bridge_attached_vma(namespace, unprivileged_client, worker_node1
         interfaces=sorted(networks.keys()),
         client=unprivileged_client,
         body=fedora_vm_body(name=name),
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         teardown=False,
         ssh=False,
     ) as vm:

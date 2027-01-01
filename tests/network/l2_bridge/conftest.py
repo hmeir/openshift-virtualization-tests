@@ -12,7 +12,7 @@ from tests.network.utils import (
     DHCP_SERVICE_RESTART,
     update_cloud_init_extra_user_data,
 )
-from utilities.infra import get_node_selector_dict, name_prefix
+from utilities.infra import name_prefix
 from utilities.network import (
     cloud_init_network_data,
     network_device,
@@ -56,7 +56,7 @@ def l2_bridge_device_worker_1(
         interface_type=bridge_device_matrix__class__,
         nncp_name=f"l2-bridge-{name_prefix(worker_node1.name)}",
         interface_name=l2_bridge_device_name,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         ports=[nodes_available_nics[worker_node1.name][-1]],
     ) as br:
         yield br
@@ -73,7 +73,7 @@ def l2_bridge_device_worker_2(
         interface_type=bridge_device_matrix__class__,
         nncp_name=f"l2-bridge-{name_prefix(worker_node2.name)}",
         interface_name=l2_bridge_device_name,
-        node_selector=get_node_selector_dict(node_selector=worker_node2.hostname),
+        node_selector=worker_node2.hostname,
         ports=[nodes_available_nics[worker_node2.name][-1]],
     ) as br:
         yield br
@@ -320,7 +320,7 @@ def l2_bridge_running_vm_a(namespace, worker_node1, l2_bridge_all_nads, unprivil
         mpls_dest_tag=VMB_MPLS_ROUTE_TAG,
         mpls_route_next_hop="10.200.4.2",
         client=unprivileged_client,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
     ) as vm:
         running_vm(vm=vm, wait_for_cloud_init=True)
         yield vm
@@ -345,7 +345,7 @@ def l2_bridge_running_vm_b(namespace, worker_node2, l2_bridge_all_nads, unprivil
         mpls_dest_tag=VMA_MPLS_ROUTE_TAG,
         mpls_route_next_hop="10.200.4.1",
         client=unprivileged_client,
-        node_selector=get_node_selector_dict(node_selector=worker_node2.hostname),
+        node_selector=worker_node2.hostname,
     ) as vm:
         running_vm(vm=vm, wait_for_cloud_init=True)
         yield vm

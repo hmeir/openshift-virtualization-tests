@@ -3,11 +3,12 @@ from ocp_resources.api_service import APIService
 from ocp_resources.cdi import CDI
 from ocp_resources.cluster_role import ClusterRole
 from ocp_resources.cluster_role_binding import ClusterRoleBinding
-from ocp_resources.config_map import ConfigMap
+from ocp_resources.configmap import ConfigMap
 from ocp_resources.data_import_cron import DataImportCron
 from ocp_resources.deployment import Deployment
 from ocp_resources.hyperconverged import HyperConverged
 from ocp_resources.kubevirt import KubeVirt
+from ocp_resources.mtq import MTQ
 from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.resource import Resource
 from ocp_resources.role_binding import RoleBinding
@@ -25,6 +26,7 @@ from urllib3.exceptions import (
 BASE_IMAGES_DIR = "cnv-tests"
 ALPINE_VERSION = "3.20.1"
 NON_EXISTS_IMAGE = "non-exists-image-test-cnao-alerts"
+PENDING_STR = "pending"
 
 
 class Images:
@@ -63,11 +65,10 @@ class Images:
         WIN10_ISO_IMG = "Win10_22H2_English_x64.iso"
         WIN2k16_IMG = "win_2k16_uefi.qcow2"
         WIN2k19_IMG = "win_2k19_uefi.qcow2"
-        WIN2k25_IMG = "win_2k25_uefi.qcow2"
         WIN2k19_HA_IMG = "win_2019_virtio.qcow2"
         WIN11_IMG = "win_11.qcow2"
         WIN11_WSL2_IMG = "win_11_wsl2.qcow2"
-        WIN11_ISO_IMG = "en-us_windows_11_business_editions_version_24h2_x64_dvd_59a1851e.iso"
+        WIN11_ISO_IMG = "Win11_22H2_English_x64.iso"
         WIN19_RAW = "win_2k19_uefi.raw"
         WIN2022_IMG = "win_2022.qcow2"
         WIN2022_ISO_IMG = "Windows_Server_2022_x64FRE_en-us.iso"
@@ -161,7 +162,6 @@ TIMEOUT_25MIN = 25 * 60
 TIMEOUT_30MIN = 30 * 60
 TIMEOUT_35MIN = 35 * 60
 TIMEOUT_40MIN = 40 * 60
-TIMEOUT_50MIN = 50 * 60
 TIMEOUT_60MIN = 60 * 60
 TIMEOUT_75MIN = 75 * 60
 TIMEOUT_90MIN = 90 * 60
@@ -175,6 +175,31 @@ OS_FLAVOR_CIRROS = "cirros"
 OS_FLAVOR_WINDOWS = "win"
 OS_FLAVOR_RHEL = "rhel"
 OS_FLAVOR_FEDORA = "fedora"
+OS_FLAVOR_CENTOS = "centos"
+
+OS_LOGIN_PASSWORD = "password"
+OS_LOGIN_PARAMS = {
+    OS_FLAVOR_RHEL: {
+        "username": "cloud-user",
+        "password": OS_LOGIN_PASSWORD,
+    },
+    OS_FLAVOR_FEDORA: {
+        "username": "fedora",
+        "password": OS_LOGIN_PASSWORD,
+    },
+    OS_FLAVOR_CENTOS: {
+        "username": "centos",
+        "password": OS_LOGIN_PASSWORD,
+    },
+    OS_FLAVOR_CIRROS: {
+        "username": "cirros",
+        "password": "gocubsgo",
+    },
+    OS_FLAVOR_WINDOWS: {
+        "username": "Administrator",
+        "password": "Heslo123",
+    },
+}
 
 # OpenShift Virtualization components constants
 VIRT_OPERATOR = "virt-operator"
@@ -250,9 +275,7 @@ PODS_TO_COLLECT_INFO = [
     NMSTATE_HANDLER,
 ]
 WORKERS_TYPE = "WORKERS_TYPE"
-FILTER_BY_OS_OPTION = f"filter-by-os=linux/{AMD_64}"
 QUARANTINED = "quarantined"
-
 # Kernel Device Driver
 # Compute: GPU Devices are bound to this Kernel Driver for GPU Passthrough.
 # Networking: For SRIOV Node Policy, The driver type for the virtual functions
@@ -278,27 +301,18 @@ AMD = "AMD"
 UNPRIVILEGED_USER = "unprivileged-user"
 UNPRIVILEGED_PASSWORD = "unprivileged-password"
 
+# Red Hat Subscription Manager credentials.
+RHSM_USER = "cnv-qe-automation-stage"
+RHSM_PASSWD = "Cnvqe@hybridcloud9"
+
 # KUBECONFIG variables
 KUBECONFIG = "KUBECONFIG"
 
 # commands
 LS_COMMAND = "ls -1 | sort | tr '\n' ' '"
 
-# hotplug
+# hotplug disk serial
 HOTPLUG_DISK_SERIAL = "1234567890"
-
-ONE_CPU_CORE = 1
-ONE_CPU_THREAD = 1
-FOUR_CPU_SOCKETS = 4
-SIX_CPU_SOCKETS = 6
-EIGHT_CPU_SOCKETS = 8
-TEN_CPU_SOCKETS = 10
-
-FOUR_GI_MEMORY = "4Gi"
-FIVE_GI_MEMORY = "5Gi"
-SIX_GI_MEMORY = "6Gi"
-TEN_GI_MEMORY = "10Gi"
-TWELVE_GI_MEMORY = "12Gi"
 
 # pyetest configuration
 SANITY_TESTS_FAILURE = 99
@@ -339,7 +353,6 @@ GRAFANA_DASHBOARD_KUBEVIRT_TOP_CONSUMERS = "grafana-dashboard-kubevirt-top-consu
 RHEL8_GUEST = "rhel8-guest"
 RHEL9_GUEST = "rhel9-guest"
 RHEL10_GUEST = "rhel10-guest"
-VIRTIO = "virtio"
 VIRTIO_WIN = "virtio-win"
 NGINX_CONF = "nginx-conf"
 HYPERCONVERGED_CLUSTER_OPERATOR = "hyperconverged-cluster-operator"
@@ -401,6 +414,7 @@ ALL_HCO_RELATED_OBJECTS = [
     {KUBEVIRT_PLUGIN: CONSOLE_PLUGIN_STR},
     {WINDOWS_BOOTSOURCE_PIPELINE: CONSOLEQUICKSTART_STR},
 ]
+MTQ_OPERATOR = "mtq-operator"
 ALL_CNV_PODS = [
     AAQ_OPERATOR,
     BRIDGE_MARKER,
@@ -418,6 +432,7 @@ ALL_CNV_PODS = [
     KUBEMACPOOL_CERT_MANAGER,
     KUBEMACPOOL_MAC_CONTROLLER_MANAGER,
     KUBEVIRT_CONSOLE_PLUGIN,
+    MTQ_OPERATOR,
     SSP_OPERATOR,
     VIRT_API,
     VIRT_CONTROLLER,
@@ -442,6 +457,7 @@ ALL_CNV_DEPLOYMENTS = [
     KUBEMACPOOL_CERT_MANAGER,
     KUBEMACPOOL_MAC_CONTROLLER_MANAGER,
     KUBEVIRT_CONSOLE_PLUGIN,
+    MTQ_OPERATOR,
     SSP_OPERATOR,
     VIRT_API,
     VIRT_CONTROLLER,
@@ -465,6 +481,7 @@ CNV_OPERATORS = [
     HYPERCONVERGED_CLUSTER_OPERATOR,
     "kubevirt-operator",
     SSP_OPERATOR,
+    MTQ_OPERATOR,
 ]
 # Node labels
 NODE_TYPE_WORKER_LABEL = {"node-type": "worker"}
@@ -501,6 +518,7 @@ EXPECTED_STATUS_CONDITIONS = {
     CDI: DEFAULT_RESOURCE_CONDITIONS,
     SSP: DEFAULT_RESOURCE_CONDITIONS,
     NetworkAddonsConfig: DEFAULT_RESOURCE_CONDITIONS,
+    MTQ: DEFAULT_RESOURCE_CONDITIONS,
 }
 MACHINE_CONFIG_PODS_TO_COLLECT = [
     "machine-config-operator",
@@ -508,8 +526,6 @@ MACHINE_CONFIG_PODS_TO_COLLECT = [
     "machine-config-controller",
 ]
 BREW_REGISTERY_SOURCE = "brew.registry.redhat.io"
-ICSP_FILE = "imageContentSourcePolicy.yaml"
-IDMS_FILE = "imageDigestMirrorSet.yaml"
 BASE_EXCEPTIONS_DICT = {
     NewConnectionError: [],
     ConnectionRefusedError: [],
@@ -522,8 +538,6 @@ BASE_EXCEPTIONS_DICT = {
 
 # Container images
 NET_UTIL_CONTAINER_IMAGE = "quay.io/openshift-cnv/qe-cnv-tests-net-util-container:centos-stream-9"
-FEDORA_IMAGE = "quay.io/openshift-cnv/qe-cnv-tests-fedora:40"
-
 
 OC_ADM_LOGS_COMMAND = "oc adm node-logs"
 AUDIT_LOGS_PATH = "--path=kube-apiserver"
@@ -541,6 +555,7 @@ ALL_CNV_CRDS = [
     f"hostpathprovisioners.{Resource.ApiGroup.HOSTPATHPROVISIONER_KUBEVIRT_IO}",
     f"hyperconvergeds.{Resource.ApiGroup.HCO_KUBEVIRT_IO}",
     f"kubevirts.{Resource.ApiGroup.KUBEVIRT_IO}",
+    f"mtqs.mtq.{Resource.ApiGroup.KUBEVIRT_IO}",
     f"migrationpolicies.{Resource.ApiGroup.MIGRATIONS_KUBEVIRT_IO}",
     f"networkaddonsconfigs.{Resource.ApiGroup.NETWORKADDONSOPERATOR_NETWORK_KUBEVIRT_IO}",
     f"objecttransfers.{Resource.ApiGroup.CDI_KUBEVIRT_IO}",
@@ -589,7 +604,6 @@ CNV_PROMETHEUS_RULES = [
     "prometheus-hpp-rules",
     "prometheus-k8s-rules-cnv",
     "prometheus-kubevirt-rules",
-    f"kubevirt-cnv-{PROMETHEUS_RULES_STR}",
 ]
 
 
@@ -603,7 +617,6 @@ class StorageClassNames:
     PORTWORX_CSI_DB_SHARED = "px-csi-db-shared"
     RH_INTERNAL_NFS = "rh-internal-nfs"
     TRIDENT_CSI_FSX = "trident-csi-fsx"
-    IO2_CSI = "io2-csi"
 
 
 # Namespace constants
@@ -617,7 +630,6 @@ class NamespacesNames:
     CHAOS = "chaos"
     DEFAULT = "default"
     NVIDIA_GPU_OPERATOR = "nvidia-gpu-operator"
-    MACHINE_API_NAMESPACE = "machine-api-namespace"
 
 
 # CNV supplemental-templates
@@ -625,7 +637,6 @@ CNV_SUPPLEMENTAL_TEMPLATES_URL = "https://raw.githubusercontent.com/RHsyseng/cnv
 
 LINUX_AMD_64 = "linux/amd64"
 
-EVICTIONSTRATEGY = "evictionStrategy"
 CRITICAL_STR = "critical"
 INFO_STR = "info"
 KUBEVIRT_HYPERCONVERGED_OPERATOR_HEALTH_STATUS = "kubevirt_hyperconverged_operator_health_status"
@@ -724,46 +735,10 @@ POD_CONTAINER_SPEC = {
         "capabilities": {"drop": ["ALL"]},
     },
 }
+EVICTION_STRATEGY = "evictionStrategy"
 # Opteron - Windows image can't boot
 # Penryn - does not support WSL2
 EXCLUDED_CPU_MODELS = ["Opteron", "Penryn"]
 # Latest windows can't boot with old cpu models
 EXCLUDED_OLD_CPU_MODELS = [*EXCLUDED_CPU_MODELS, "Westmere", "SandyBridge", "Nehalem", "IvyBridge", "Skylake"]
-
-AAQ_VIRTUAL_RESOURCES = "VirtualResources"
-AAQ_VMI_POD_USAGE = "VmiPodUsage"
-NODE_STR = "node"
-KUBEVIRT_VIRT_OPERATOR_UP = "kubevirt_virt_operator_up"
-
-
-REGEDIT_PROC_NAME = "regedit.exe"
-
-DISK_SERIAL = "D23YZ9W6WA5DJ489"
-RHSM_SECRET_NAME = "rhsm-secret"
 HTTP_OK = 200
-
-
-CAPACITY = "capacity"
-USED = "used"
-
-
-# Tekton Tasks and Pipelines
-WINDOWS_EFI_INSTALLER_STR = "windows-efi-installer"
-WINDOWS_CUSTOMIZE_STR = "windows-customize"
-TEKTON_AVAILABLE_PIPELINEREF = [
-    WINDOWS_EFI_INSTALLER_STR,
-    WINDOWS_CUSTOMIZE_STR,
-]
-
-TEKTON_AVAILABLE_TASKS = [
-    "create-vm-from-template",
-    "modify-data-object",
-    "copy-template",
-    "create-vm-from-manifest",
-    "wait-for-vmi-status",
-    "modify-vm-template",
-    "cleanup-vm",
-    "disk-virt-sysprep",
-    "disk-virt-customize",
-    "modify-windows-iso-file",
-]

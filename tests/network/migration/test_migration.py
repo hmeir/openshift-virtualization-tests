@@ -21,10 +21,11 @@ from utilities.constants import (
     IP_FAMILY_POLICY_PREFER_DUAL_STACK,
     IPV6_STR,
     LINUX_BRIDGE,
+    OS_FLAVOR_FEDORA,
+    OS_LOGIN_PARAMS,
     TIMEOUT_1MIN,
     TIMEOUT_2MIN,
 )
-from utilities.infra import get_node_selector_dict
 from utilities.network import (
     assert_ping_successful,
     compose_cloud_init_data_dict,
@@ -45,6 +46,9 @@ PING_LOG = "ping.log"
 LOGGER = logging.getLogger(__name__)
 
 pytestmark = pytest.mark.usefixtures("hyperconverged_ovs_annotations_enabled_scope_session")
+
+PASSWORD = OS_LOGIN_PARAMS[OS_FLAVOR_FEDORA]["password"]
+USERNAME = OS_LOGIN_PARAMS[OS_FLAVOR_FEDORA]["username"]
 
 
 def http_port_accessible(vm, server_ip, server_port):
@@ -73,7 +77,7 @@ def bridge_worker_1(
         interface_type=LINUX_BRIDGE,
         nncp_name="migration-worker-1",
         interface_name="migration-br",
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         ports=[nodes_available_nics[worker_node1.name][-1]],
     ) as br:
         yield br
@@ -90,7 +94,7 @@ def bridge_worker_2(
         interface_type=LINUX_BRIDGE,
         nncp_name="migration-worker-2",
         interface_name=bridge_worker_1.bridge_name,
-        node_selector=get_node_selector_dict(node_selector=worker_node2.hostname),
+        node_selector=worker_node2.hostname,
         ports=[nodes_available_nics[worker_node2.name][-1]],
     ) as br:
         yield br
@@ -257,8 +261,8 @@ def ssh_in_background(br1test_nad, running_vma, running_vmb):
         nad=br1test_nad,
         src_vm=running_vma,
         dst_vm=running_vmb,
-        dst_vm_user=running_vmb.login_params["username"],
-        dst_vm_password=running_vmb.login_params["password"],
+        dst_vm_user=USERNAME,
+        dst_vm_password=PASSWORD,
     )
 
 
@@ -272,8 +276,8 @@ def brcnv_ssh_in_background(brcnv_ovs_nad_vlan_1, brcnv_vma_with_vlan_1, brcnv_v
         nad=brcnv_ovs_nad_vlan_1,
         src_vm=brcnv_vma_with_vlan_1,
         dst_vm=brcnv_vm_for_migration,
-        dst_vm_user=brcnv_vm_for_migration.login_params["username"],
-        dst_vm_password=brcnv_vm_for_migration.login_params["password"],
+        dst_vm_user=USERNAME,
+        dst_vm_password=PASSWORD,
     )
 
 
@@ -325,7 +329,6 @@ def brcnv_migrated_vm(
     ),
     raises=HighPacketLossError,
 )
-@pytest.mark.ipv4
 @pytest.mark.polarion("CNV-2060")
 def test_ping_vm_migration(
     skip_when_one_node,
@@ -339,7 +342,6 @@ def test_ping_vm_migration(
     assert_low_packet_loss(vm=running_vma)
 
 
-@pytest.mark.ipv4
 @pytest.mark.polarion("CNV-2063")
 def test_ssh_vm_migration(
     skip_when_one_node,
@@ -357,7 +359,6 @@ def test_ssh_vm_migration(
 
 
 @pytest.mark.ovs_brcnv
-@pytest.mark.ipv4
 @pytest.mark.polarion("CNV-8600")
 def test_cnv_bridge_ssh_vm_migration(
     skip_when_one_node,
@@ -372,7 +373,6 @@ def test_cnv_bridge_ssh_vm_migration(
 
 
 @pytest.mark.post_upgrade
-@pytest.mark.ipv4
 @pytest.mark.polarion("CNV-5565")
 def test_connectivity_after_migration_and_restart(
     skip_when_one_node,
@@ -395,8 +395,7 @@ def test_migration_with_masquerade(
     ip_stack_version_matrix__module__,
     admin_client,
     skip_when_one_node,
-    skip_if_not_ipv4_supported_cluster_from_mtx,
-    skip_if_not_ipv6_supported_cluster_from_mtx,
+    skip_ipv6_if_not_dual_stack_cluster,
     vma,
     vmb,
     running_vma,
@@ -411,7 +410,6 @@ def test_migration_with_masquerade(
     )
 
 
-@pytest.mark.ipv4
 @pytest.mark.polarion("CNV-6548")
 def test_ping_from_migrated_vm(
     br1test_nad,

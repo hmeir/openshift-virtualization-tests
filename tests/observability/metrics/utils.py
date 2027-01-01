@@ -4,12 +4,7 @@ import re
 import shlex
 import time
 import urllib
-from datetime import datetime, timezone
-from typing import Any, Optional, Union
 
-from kubernetes.dynamic import DynamicClient
-from ocp_resources.pod import Pod
-from ocp_resources.resource import Resource
 from ocp_resources.virtual_machine import VirtualMachine
 from ocp_utilities.monitoring import Prometheus
 from pyhelper_utils.shell import run_ssh_commands
@@ -18,30 +13,22 @@ from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 from tests.observability.metrics.constants import (
     GO_VERSION_STR,
     KUBE_VERSION_STR,
-    KUBEVIRT_VMI_FILESYSTEM_BYTES,
-    KUBEVIRT_VMI_FILESYSTEM_BYTES_WITH_MOUNT_POINT,
 )
 from utilities.constants import (
-    CAPACITY,
     TIMEOUT_1MIN,
-    TIMEOUT_2MIN,
     TIMEOUT_4MIN,
     TIMEOUT_5MIN,
     TIMEOUT_10SEC,
     TIMEOUT_15SEC,
     TIMEOUT_30SEC,
-    USED,
     VIRT_HANDLER,
 )
-from utilities.monitoring import get_metrics_value
 from utilities.network import assert_ping_successful
 from utilities.virt import VirtualMachineForTests
 
 LOGGER = logging.getLogger(__name__)
-KUBEVIRT_CR_ALERT_NAME = "KubeVirtCRModified"
 CURL_QUERY = "curl -k https://localhost:8443/metrics"
 PING = "ping"
-JOB_NAME = "kubevirt-prometheus-metrics"
 TOPK_VMS = 3
 SINGLE_VM = 1
 ONE_CPU_CORES = 1
@@ -51,7 +38,7 @@ COUNT_THREE = 3
 TOTAL_4_ITERATIONS = 4
 
 
-def wait_for_metric_vmi_request_cpu_cores_output(prometheus: Prometheus, expected_cpu: int) -> None:
+def wait_for_metric_vmi_request_cpu_cores_output(prometheus, expected_cpu):
     """
     This function will wait for the expected metrics core cpu to show up in Prometheus query output
     and return if results equal to the expected total requested cpu for all total vm's
@@ -80,7 +67,7 @@ def wait_for_metric_vmi_request_cpu_cores_output(prometheus: Prometheus, expecte
         raise
 
 
-def get_prometheus_vmi_request_cpu_sum_query_value(prometheus: Prometheus) -> float:
+def get_prometheus_vmi_request_cpu_sum_query_value(prometheus):
     """
     This function will perform Prometheus query cluster:vmi_request_cpu_cores:sum and return query cpu output result
 
@@ -95,7 +82,7 @@ def get_prometheus_vmi_request_cpu_sum_query_value(prometheus: Prometheus) -> fl
     return float(metric_results[0]["value"][1]) if metric_results else 0.0
 
 
-def get_vm_metrics(prometheus: Prometheus, query: str, vm_name: str, timeout: int = TIMEOUT_5MIN) -> list[dict] | None:
+def get_vm_metrics(prometheus, query, vm_name, timeout=TIMEOUT_5MIN):
     """
     Performs Prometheus query, waits for the expected vm related metrics to show up in results,
     returns the query results
@@ -128,10 +115,9 @@ def get_vm_metrics(prometheus: Prometheus, query: str, vm_name: str, timeout: in
     except TimeoutExpiredError:
         LOGGER.error(f'vm {vm_name} not found via prometheus query: "{query}" result: {sample}')
         raise
-    return None
 
 
-def parse_vm_metric_results(raw_output: str) -> dict[str, Any]:
+def parse_vm_metric_results(raw_output):
     """
     Parse metrics received from virt-handler pod
 
@@ -142,7 +128,7 @@ def parse_vm_metric_results(raw_output: str) -> dict[str, Any]:
         dict: Dictionary of parsed output
     """
     regex_metrics = r"(?P<metric>\S+)\{(?P<labels>[^\}]+)\}[ ](?P<value>\d+)"
-    metric_results: dict[str, Any] = {}
+    metric_results = {}
     for line in raw_output.splitlines():
         if line.startswith("# HELP"):
             metric, description = line[7:].split(" ", 1)
@@ -151,23 +137,20 @@ def parse_vm_metric_results(raw_output: str) -> dict[str, Any]:
             metric, metric_type = line[7:].split(" ", 1)
             metric_results.setdefault(metric, {})["type"] = metric_type
         elif re.match(regex_metrics, line):
-            match = re.match(regex_metrics, line)
-            if match:
-                metric_instance_dict = match.groupdict()
-                metric_instance_dict["labeldict"] = {
-                    val[0]: val[-1]
-                    for val in [label.partition("=") for label in metric_instance_dict["labels"].split(",")]
-                }
-                metric_results.setdefault(metric_instance_dict["metric"], {}).setdefault("results", []).append(
-                    metric_instance_dict
-                )
+            metric_instance_dict = re.match(regex_metrics, line).groupdict()
+            metric_instance_dict["labeldict"] = {
+                val[0]: val[-1] for val in [label.partition("=") for label in metric_instance_dict["labels"].split(",")]
+            }
+            metric_results.setdefault(metric_instance_dict["metric"], {}).setdefault("results", []).append(
+                metric_instance_dict
+            )
         else:
             metric, metric_type = line.split(" ", 1)
             metric_results.setdefault(metric, {})["type"] = metric_type
     return metric_results
 
 
-def assert_vm_metric_virt_handler_pod(query: str, vm: VirtualMachineForTests):
+def assert_vm_metric_virt_handler_pod(query, vm):
     """
     Get vm metric information from virt-handler pod
 
@@ -193,7 +176,7 @@ def assert_vm_metric_virt_handler_pod(query: str, vm: VirtualMachineForTests):
     assert_validate_vm_metric(vm=vm, metrics_list=metrics_list)
 
 
-def assert_validate_vm_metric(vm: VirtualMachineForTests, metrics_list: list[dict[str, str]]) -> None:
+def assert_validate_vm_metric(vm, metrics_list):
     """
     Validate vm metric information fetched from virt-handler pod
 
@@ -220,7 +203,7 @@ def assert_validate_vm_metric(vm: VirtualMachineForTests, metrics_list: list[dic
     )
 
 
-def run_vm_commands(vms: list, commands: list) -> None:
+def run_vm_commands(vms, commands):
     """
     This helper function, runs commands on vms to generate metrics.
     Args:
@@ -237,7 +220,7 @@ def run_vm_commands(vms: list, commands: list) -> None:
             run_ssh_commands(host=vm.ssh_exec, commands=commands)
 
 
-def is_swap_enabled(vm: VirtualMachineForTests, swap_name: str = r"\/dev\/zram0") -> bool:
+def is_swap_enabled(vm, swap_name=r"\/dev\/zram0"):
     out = run_ssh_commands(host=vm.ssh_exec, commands=shlex.split("swapon --raw"))
     LOGGER.info(f"Swap: {out}")
     if not out:
@@ -245,7 +228,7 @@ def is_swap_enabled(vm: VirtualMachineForTests, swap_name: str = r"\/dev\/zram0"
     return bool(re.findall(f"{swap_name}", "".join(out)))
 
 
-def enable_swap_fedora_vm(vm: VirtualMachineForTests) -> None:
+def enable_swap_fedora_vm(vm):
     """
     Enable swap on on fedora vms
 
@@ -269,47 +252,7 @@ def enable_swap_fedora_vm(vm: VirtualMachineForTests) -> None:
     vm.ssh_exec.executor(sudo=True).run_cmd(cmd=shlex.split("sysctl vm.swappiness=100"))
 
 
-def get_prometheus_monitoring_pods(admin_client: DynamicClient) -> list:
-    """
-    Get all Prometheus pods within the openshift-monitoring namespace
-
-    Args:
-        admin_client (DynamicClient): DynamicClient object
-
-    Returns:
-        list: list of all prometheus pods within the openshift-monitoring namespace
-    """
-    prometheus_pods_monitoring_namespace_list = list(
-        Pod.get(
-            dyn_client=admin_client,
-            namespace="openshift-monitoring",
-            label_selector=(
-                f"{Resource.ApiGroup.APP_KUBERNETES_IO}/name in "
-                "(prometheus-operator, prometheus, prometheus-adapter)"
-            ),
-        )
-    )
-    assert prometheus_pods_monitoring_namespace_list, "no matching pods found on the cluster"
-    return prometheus_pods_monitoring_namespace_list
-
-
-def get_not_running_prometheus_pods(admin_client) -> dict[str, str]:
-    """
-    Get all Prometheus pods that are not in Running status
-
-    Args:
-        admin_client (DynamicClient): DynamicClient object
-
-    Returns:
-        dict: dict of prometheus pods' name (key) and status (value) that are not in Running status
-    """
-    prometheus_pods_monitoring_namespace_list = get_prometheus_monitoring_pods(admin_client=admin_client)
-    return {
-        pod.name: pod.status for pod in prometheus_pods_monitoring_namespace_list if pod.status != Pod.Status.RUNNING
-    }
-
-
-def get_vm_cpu_info_from_prometheus(prometheus: Prometheus, vm_name: str) -> Optional[int]:
+def get_vm_cpu_info_from_prometheus(prometheus, vm_name):
     query = urllib.parse.quote_plus(
         "kubevirt_vmi_node_cpu_affinity{" f'kubernetes_vmi_label_kubevirt_io_domain="{vm_name}"' "}"
     )
@@ -327,10 +270,9 @@ def get_vm_cpu_info_from_prometheus(prometheus: Prometheus, vm_name: str) -> Opt
     except TimeoutExpiredError:
         LOGGER.error(f"Failed to get data from query '{query}' in time. Current data: {sample}")
         raise
-    return None
 
 
-def validate_vmi_node_cpu_affinity_with_prometheus(prometheus: Prometheus, vm: VirtualMachineForTests) -> None:
+def validate_vmi_node_cpu_affinity_with_prometheus(prometheus, nodes, vm):
     vm_cpu = vm.instance.spec.template.spec.domain.cpu
     cpu_count_from_vm = (vm_cpu.threads or 1) * (vm_cpu.cores or 1) * (vm_cpu.sockets or 1)
     LOGGER.info(f"Cpu count from vm {vm.name}: {cpu_count_from_vm}")
@@ -344,13 +286,11 @@ def validate_vmi_node_cpu_affinity_with_prometheus(prometheus: Prometheus, vm: V
 
     assert cpu_count_from_vm_node == cpu_info_from_prometheus, (
         f"Actual CPU count {cpu_count_from_vm_node} not matching with "
-        f"expected CPU count {cpu_info_from_prometheus} for VM CPU {cpu_count_from_vm}"
+        f"expected CPU count {len(cpu_info_from_prometheus)} for VM CPU {cpu_count_from_vm}"
     )
 
 
-def get_resource_object(
-    admin_client: DynamicClient, related_objects: list, resource_kind, resource_name: str
-) -> Resource:
+def get_resource_object(admin_client, related_objects, resource_kind, resource_name):
     for related_obj in related_objects:
         if resource_kind.__name__ == related_obj["kind"]:
             namespace = related_obj.get("namespace")
@@ -366,46 +306,18 @@ def get_resource_object(
             )
 
 
-def assert_virtctl_version_equal_metric_output(
-    virtctl_server_version: dict[str, str], metric_output: list[dict[str, dict[str, str]]]
-) -> None:
+def assert_virtctl_version_equal_metric_output(virtctl_server_version, metric_output):
     mismatch_result = []
     for virt_handler_pod_metrics in metric_output:
         metric_result = virt_handler_pod_metrics.get("metric")
-        if metric_result:
-            if (
-                metric_result[KUBE_VERSION_STR] != virtctl_server_version[KUBE_VERSION_STR]
-                or metric_result[GO_VERSION_STR] != virtctl_server_version[GO_VERSION_STR]
-            ):
-                mismatch_result.append(metric_result)
+        if (
+            metric_result[KUBE_VERSION_STR] != virtctl_server_version[KUBE_VERSION_STR]
+            or metric_result[GO_VERSION_STR] != virtctl_server_version[GO_VERSION_STR]
+        ):
+            mismatch_result.append(metric_result)
     assert not mismatch_result, (
         f"Data mismatch, expected version results:{virtctl_server_version}\n" f"actual results {metric_result}"
     )
-
-
-def validate_metric_value_within_range(
-    prometheus: Prometheus, metric_name: str, expected_value: float, timeout: int = TIMEOUT_4MIN
-) -> None:
-    samples = TimeoutSampler(
-        wait_timeout=timeout,
-        sleep=TIMEOUT_15SEC,
-        func=get_metrics_value,
-        prometheus=prometheus,
-        metrics_name=metric_name,
-    )
-    sample: Union[int, float] = 0
-    try:
-        for sample in samples:
-            if sample:
-                sample = float(sample)
-                if sample * 0.95 <= expected_value <= sample * 1.05:
-                    return
-    except TimeoutExpiredError:
-        LOGGER.info(
-            f"Metric value of: {metric_name} is: {sample}, expected value:{expected_value},\n "
-            f"The value should be between: {sample * 0.95}-{sample * 1.05}"
-        )
-        raise
 
 
 def network_packets_received(vm: VirtualMachineForTests, interface_name: str) -> dict[str, str]:
@@ -451,10 +363,9 @@ def compare_network_traffic_bytes_and_metrics(
         ):
             rx_tx_indicator = True
         else:
-            break
+            return False
     if rx_tx_indicator:
         return True
-    return False
 
 
 def validate_network_traffic_metrics_value(prometheus: Prometheus, vm: VirtualMachine, interface_name: str) -> None:
@@ -473,130 +384,3 @@ def validate_network_traffic_metrics_value(prometheus: Prometheus, vm: VirtualMa
     except TimeoutExpiredError:
         LOGGER.error("Metric value and domistat value not correlate.")
         raise
-
-
-def get_metric_sum_value(prometheus: Prometheus, metric: str) -> int:
-    metrics = prometheus.query(query=metric)
-    metrics_result = metrics["data"].get("result", [])
-    if metrics_result:
-        return sum(int(metric_metrics_result["value"][1]) for metric_metrics_result in metrics_result)
-    return 0
-
-
-def metric_result_output_dict_by_mountpoint(
-    prometheus: Prometheus, capacity_or_used: str, vm_name: str
-) -> dict[str, str]:
-    return {
-        entry["metric"]["mount_point"]: entry["value"][1]
-        for entry in prometheus.query(
-            query=KUBEVIRT_VMI_FILESYSTEM_BYTES.format(capacity_or_used=capacity_or_used, vm_name=vm_name)
-        )
-        .get("data")
-        .get("result")
-    }
-
-
-def wait_for_non_empty_metrics_value(prometheus: Prometheus, metric_name: str) -> None:
-    samples = TimeoutSampler(
-        wait_timeout=TIMEOUT_5MIN,
-        sleep=TIMEOUT_15SEC,
-        func=get_metrics_value,
-        prometheus=prometheus,
-        metrics_name=metric_name,
-    )
-    try:
-        for sample in samples:
-            if sample:
-                return
-    except TimeoutExpiredError:
-        LOGGER.info(f"Metric value of: {metric_name} is: {sample}, expected value: non empty value.")
-        raise
-
-
-def disk_file_system_info(vm: VirtualMachineForTests) -> dict[str, dict[str, str]]:
-    lines = re.findall(
-        r"fs.(\d).(mountpoint|total-bytes|used-bytes)\s+:\s+(.*)\s+",
-        vm.vmi.execute_virsh_command(command="guestinfo --filesystem"),
-        re.MULTILINE,
-    )
-    mount_points_and_values_dict: dict[str, dict[str, str]] = {}
-    for fs_id, label, value in lines:
-        mount_points_and_values_dict.setdefault(fs_id, {})[label] = value
-    return {
-        info["mountpoint"]: {USED: info["used-bytes"], CAPACITY: info["total-bytes"]}
-        for info in mount_points_and_values_dict.values()
-    }
-
-
-def compare_metric_file_system_values_with_vm_file_system_values(
-    prometheus: Prometheus, vm_for_test: VirtualMachineForTests, mount_point: str, capacity_or_used: str
-) -> None:
-    samples = TimeoutSampler(
-        wait_timeout=TIMEOUT_2MIN,
-        sleep=TIMEOUT_15SEC,
-        func=disk_file_system_info,
-        vm=vm_for_test,
-    )
-    sample = None
-    metric_value = None
-    try:
-        for sample in samples:
-            if sample:
-                metric_value = float(
-                    get_metrics_value(
-                        prometheus=prometheus,
-                        metrics_name=KUBEVIRT_VMI_FILESYSTEM_BYTES_WITH_MOUNT_POINT.format(
-                            capacity_or_used=capacity_or_used,
-                            vm_name=vm_for_test.name,
-                            mountpoint=mount_point,
-                        ),
-                    )
-                )
-                if metric_value * 0.95 <= float(sample[mount_point].get(capacity_or_used)) <= metric_value * 1.05:
-                    return
-    except TimeoutExpiredError:
-        LOGGER.info(
-            f"Value for mount point: {mount_point} from virsh command: {sample}\n "
-            f"Result from metric for the mountpoint: {mount_point}: {metric_value}"
-        )
-        raise
-
-
-def expected_metric_labels_and_values(
-    prometheus: Prometheus, metric_name: str, expected_labels_and_values: dict[str, str]
-) -> None:
-    metric_output = prometheus.query_sampler(query=metric_name)[0].get("metric")
-    mismatch = {
-        label: {f"{label} metric result: {metric_output.get(label)}, expected_label_results: {expected_label_results}"}
-        for label, expected_label_results in expected_labels_and_values.items()
-        if metric_output.get(label) != expected_label_results
-    }
-    assert not mismatch, f"There is a missmatch in expected values and metric result: {mismatch}"
-
-
-def validate_metric_value_with_round_down(
-    prometheus: Prometheus, metric_name: str, expected_value: float, timeout: int = TIMEOUT_4MIN
-) -> None:
-    samples = TimeoutSampler(
-        wait_timeout=timeout,
-        sleep=TIMEOUT_15SEC,
-        func=get_metrics_value,
-        prometheus=prometheus,
-        metrics_name=metric_name,
-    )
-    sample: Union[int, float] = 0
-    try:
-        for sample in samples:
-            sample = round(float(sample))
-            if sample and sample == abs(expected_value):
-                return
-    except TimeoutExpiredError:
-        LOGGER.info(f"Metric int value of: {metric_name} is: {sample}, expected value:{expected_value}")
-        raise
-
-
-def timestamp_to_seconds(timestamp: str) -> int:
-    # Parse the timestamp with UTC timezone and convert to seconds
-    dt = datetime.strptime(timestamp, "%Y-%m-%dT%H:%M:%SZ")
-    dt = dt.replace(tzinfo=timezone.utc)  # Ensure it is treated as UTC
-    return int(dt.timestamp())

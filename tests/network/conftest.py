@@ -7,7 +7,7 @@ Pytest conftest file for CNV network tests
 import pytest
 from kubernetes.dynamic.exceptions import ResourceNotFoundError
 from ocp_resources.namespace import Namespace
-from ocp_resources.network_config_openshift_io import Network
+from ocp_resources.network import Network
 from ocp_resources.pod import Pod
 from pytest_testconfig import config as py_config
 
@@ -16,13 +16,12 @@ from tests.network.utils import get_vlan_index_number, vm_for_brcnv_tests
 from utilities.constants import (
     CLUSTER,
     CLUSTER_NETWORK_ADDONS_OPERATOR,
-    IPV4_STR,
     IPV6_STR,
     ISTIO_SYSTEM_DEFAULT_NS,
     OVS_BRIDGE,
     VIRT_HANDLER,
 )
-from utilities.infra import ClusterHosts, ExecCommandOnPod, get_deployment_by_name, get_node_selector_dict
+from utilities.infra import ClusterHosts, ExecCommandOnPod, get_deployment_by_name
 from utilities.network import ip_version_data_from_matrix, network_nad
 
 
@@ -75,20 +74,11 @@ def dual_stack_cluster(ipv4_supported_cluster, ipv6_supported_cluster):
 
 
 @pytest.fixture()
-def skip_if_not_ipv4_supported_cluster_from_mtx(
+def skip_ipv6_if_not_dual_stack_cluster(
     request,
-    ipv4_supported_cluster,
+    dual_stack_cluster,
 ):
-    if ip_version_data_from_matrix(request=request) == IPV4_STR and not ipv4_supported_cluster:
-        pytest.skip("IPv4 is not supported in this cluster")
-
-
-@pytest.fixture()
-def skip_if_not_ipv6_supported_cluster_from_mtx(
-    request,
-    ipv6_supported_cluster,
-):
-    if ip_version_data_from_matrix(request=request) == IPV6_STR and not ipv6_supported_cluster:
+    if ip_version_data_from_matrix(request=request) == IPV6_STR and not dual_stack_cluster:
         pytest.skip("IPv6 is not supported in this cluster")
 
 
@@ -98,8 +88,8 @@ def worker_node1_pod_executor(workers_utility_pods, worker_node1):
 
 
 @pytest.fixture(scope="module")
-def dual_stack_network_data(ipv6_supported_cluster):
-    if ipv6_supported_cluster:
+def dual_stack_network_data(dual_stack_cluster):
+    if dual_stack_cluster:
         return {
             "ethernets": {
                 "eth0": {
@@ -192,7 +182,7 @@ def brcnv_vma_with_vlan_1(
         unprivileged_client=unprivileged_client,
         nads=[brcnv_ovs_nad_vlan_1],
         address_suffix=1,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
     )
 
 

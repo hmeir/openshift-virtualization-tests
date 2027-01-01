@@ -4,6 +4,8 @@ import pytest
 from kubernetes.client.rest import ApiException
 from ocp_resources.datavolume import DataVolume
 
+import utilities.storage
+from tests.storage import utils
 from tests.storage.constants import REGISTRY_STR
 from tests.storage.utils import (
     clean_up_multiprocess,
@@ -13,7 +15,7 @@ from tests.storage.utils import (
     wait_for_processes_exit_successfully,
 )
 from utilities.constants import (
-    OS_FLAVOR_FEDORA,
+    OS_FLAVOR_CIRROS,
     TIMEOUT_5MIN,
     TIMEOUT_10MIN,
     Images,
@@ -28,9 +30,7 @@ pytestmark = pytest.mark.post_upgrade
 
 LOGGER = logging.getLogger(__name__)
 
-QUAY_FEDORA_CONTAINER_IMAGE = f"docker://{Images.Fedora.FEDORA_CONTAINER_IMAGE}"
-FEDORA_DV_SIZE = Images.Fedora.DEFAULT_DV_SIZE
-FEDORA_VM_MEMORY_SIZE = Images.Fedora.DEFAULT_MEMORY_SIZE
+QUAY_IMAGE = "docker://quay.io/kubevirt/cirros-registry-disk-demo"
 
 
 @pytest.mark.sno
@@ -54,7 +54,7 @@ FEDORA_VM_MEMORY_SIZE = Images.Fedora.DEFAULT_MEMORY_SIZE
 def test_disk_image_not_conform_to_registy_disk(
     admin_client, dv_name, url, namespace, storage_class_matrix__function__
 ):
-    with create_dv(
+    with utilities.storage.create_dv(
         source=REGISTRY_STR,
         dv_name=dv_name,
         namespace=namespace.name,
@@ -75,21 +75,24 @@ def test_disk_image_not_conform_to_registy_disk(
 
 @pytest.mark.sno
 @pytest.mark.polarion("CNV-2028")
-def test_public_registry_multiple_data_volume(namespace, storage_class_name_scope_function):
+def test_public_registry_multiple_data_volume(admin_client, namespace, storage_class_matrix__function__):
     dvs = []
     vms = []
     dvs_processes = {}
     vms_processes = {}
+
+    _storage_params = utils.storage_params(storage_class_matrix=storage_class_matrix__function__)
     try:
         for dv in ("dv1", "dv2", "dv3"):
             rdv = DataVolume(
                 source=REGISTRY_STR,
                 name=f"import-public-registry-quay-{dv}",
                 namespace=namespace.name,
-                url=QUAY_FEDORA_CONTAINER_IMAGE,
-                size=FEDORA_DV_SIZE,
-                storage_class=storage_class_name_scope_function,
-                api_name="storage",
+                url=QUAY_IMAGE,
+                size="5Gi",
+                content_type=DataVolume.ContentType.KUBEVIRT,
+                privileged_client=admin_client,
+                **_storage_params,
             )
 
             dv_process = ProcessWithException(target=rdv.create)
@@ -103,9 +106,9 @@ def test_public_registry_multiple_data_volume(namespace, storage_class_name_scop
             rvm = VirtualMachineForTests(
                 name=vm.name,
                 namespace=namespace.name,
-                os_flavor=OS_FLAVOR_FEDORA,
+                os_flavor=OS_FLAVOR_CIRROS,
                 data_volume=vm,
-                memory_requests=FEDORA_VM_MEMORY_SIZE,
+                memory_requests=Images.Cirros.DEFAULT_MEMORY_SIZE,
             )
             rvm.deploy()
             vms.append(rvm)
@@ -117,7 +120,7 @@ def test_public_registry_multiple_data_volume(namespace, storage_class_name_scop
 
         wait_for_processes_exit_successfully(processes=vms_processes, timeout=TIMEOUT_5MIN)
         for vm in vms:
-            running_vm(vm=vm, wait_for_cloud_init=True)
+            running_vm(vm=vm, wait_for_interfaces=False)
             check_disk_count_in_vm(vm=vm)
     finally:
         clean_up_multiprocess(processes=vms_processes, object_list=vms)
@@ -126,16 +129,22 @@ def test_public_registry_multiple_data_volume(namespace, storage_class_name_scop
 
 @pytest.mark.sno
 @pytest.mark.parametrize(
-    ("dv_name", "content_type"),
+    ("dv_name", "url", "cert_configmap", "content_type", "size"),
     [
         pytest.param(
             "import-public-registry-no-content-type-dv",
+            QUAY_IMAGE,
             None,
+            None,
+            "5Gi",
             marks=(pytest.mark.polarion("CNV-2195"), pytest.mark.smoke()),
         ),
         pytest.param(
             "import-public-registry-quay-dv",
+            QUAY_IMAGE,
+            None,
             DataVolume.ContentType.KUBEVIRT,
+            "5Gi",
             marks=(pytest.mark.polarion("CNV-2026")),
         ),
     ],
@@ -147,25 +156,24 @@ def test_public_registry_multiple_data_volume(namespace, storage_class_name_scop
 def test_public_registry_data_volume(
     namespace,
     dv_name,
+    url,
+    cert_configmap,
     content_type,
-    storage_class_name_scope_function,
+    size,
+    storage_class_matrix__function__,
 ):
-    with create_dv(
+    with utilities.storage.create_dv(
         source=REGISTRY_STR,
         dv_name=dv_name,
         namespace=namespace.name,
-        url=QUAY_FEDORA_CONTAINER_IMAGE,
+        url=url,
+        cert_configmap=cert_configmap,
         content_type=content_type,
-        size=FEDORA_DV_SIZE,
-        storage_class=storage_class_name_scope_function,
+        size=size,
+        storage_class=[*storage_class_matrix__function__][0],
     ) as dv:
         dv.wait_for_dv_success()
-        with create_vm_from_dv(
-            dv=dv,
-            vm_name="fedora-vm-from-dv",
-            os_flavor=OS_FLAVOR_FEDORA,
-            memory_requests=FEDORA_VM_MEMORY_SIZE,
-        ) as vm_dv:
+        with create_vm_from_dv(dv=dv) as vm_dv:
             check_disk_count_in_vm(vm=vm_dv)
 
 
@@ -177,7 +185,7 @@ def test_public_registry_data_volume_low_capacity(namespace, storage_class_name_
     dv_param = {
         "dv_name": "import-public-registry-low-capacity-dv",
         "source": REGISTRY_STR,
-        "url": QUAY_FEDORA_CONTAINER_IMAGE,
+        "url": QUAY_IMAGE,
         "storage_class": storage_class_name_scope_function,
     }
     # negative flow - low capacity volume
@@ -204,25 +212,20 @@ def test_public_registry_data_volume_low_capacity(namespace, storage_class_name_
         storage_class=dv_param["storage_class"],
     ) as dv:
         dv.wait_for_dv_success()
-        with create_vm_from_dv(
-            dv=dv,
-            vm_name="fedora-vm-from-dv",
-            os_flavor=OS_FLAVOR_FEDORA,
-            memory_requests=FEDORA_VM_MEMORY_SIZE,
-        ) as vm_dv:
+        with utils.create_vm_from_dv(dv=dv) as vm_dv:
             check_disk_count_in_vm(vm=vm_dv)
 
 
 @pytest.mark.sno
 @pytest.mark.polarion("CNV-2150")
-def test_public_registry_data_volume_archive(namespace, storage_class_name_scope_function):
+def test_public_registry_data_volume_archive(namespace, storage_class_matrix__function__):
     with pytest.raises(ApiException, match=r".*ContentType must be kubevirt when Source is Registry.*"):
         with create_dv(
             source=REGISTRY_STR,
             dv_name="import-public-registry-archive",
             namespace=namespace.name,
-            url=QUAY_FEDORA_CONTAINER_IMAGE,
+            url=QUAY_IMAGE,
             content_type=DataVolume.ContentType.ARCHIVE,
-            storage_class=[*storage_class_name_scope_function][0],
+            storage_class=[*storage_class_matrix__function__][0],
         ):
             return

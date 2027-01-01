@@ -8,7 +8,6 @@ from tests.network.jumbo_frame.utils import (
     create_vm_for_jumbo_test,
 )
 from utilities.constants import LINUX_BRIDGE, WORKER_NODE_LABEL_KEY
-from utilities.infra import get_node_selector_dict
 from utilities.network import get_vmi_ip_v4_by_name, network_device, network_nad
 from utilities.virt import running_vm
 
@@ -23,7 +22,7 @@ def running_vma_jumbo_primary_interface_worker_1(
     with create_vm_for_jumbo_test(
         index=next(index_number),
         namespace_name=namespace.name,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         client=unprivileged_client,
     ) as vm:
         running_vm(vm=vm)
@@ -40,7 +39,7 @@ def running_vmb_jumbo_primary_interface_worker_2(
     with create_vm_for_jumbo_test(
         index=next(index_number),
         namespace_name=namespace.name,
-        node_selector=get_node_selector_dict(node_selector=worker_node2.hostname),
+        node_selector=worker_node2.hostname,
         client=unprivileged_client,
     ) as vm:
         running_vm(vm=vm)
@@ -57,7 +56,7 @@ def running_vmc_jumbo_primary_interface_worker_1(
     with create_vm_for_jumbo_test(
         index=next(index_number),
         namespace_name=namespace.name,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         client=unprivileged_client,
     ) as vm:
         running_vm(vm=vm)

@@ -8,7 +8,7 @@ from pytest_testconfig import config as py_config
 
 from tests.os_params import RHEL_LATEST, RHEL_LATEST_LABELS
 from utilities.constants import PVC, TIMEOUT_20MIN
-from utilities.storage import ErrorMsg, create_dv, get_test_artifact_server_url
+from utilities.storage import ErrorMsg, create_dv, get_images_server_url
 from utilities.virt import wait_for_ssh_connectivity
 
 pytestmark = pytest.mark.post_upgrade
@@ -39,7 +39,7 @@ def dv_created_by_unprivileged_user_with_rolebinding(
         client=unprivileged_client,
         dv_name=f"{request.param['dv_name']}-{storage_class_name_scope_function}",
         namespace=golden_images_namespace.name,
-        url=f"{get_test_artifact_server_url()}{LATEST_RHEL_IMAGE}",
+        url=f"{get_images_server_url()}{LATEST_RHEL_IMAGE}",
         size=RHEL_IMAGE_SIZE,
         storage_class=storage_class_name_scope_function,
     ) as dv:
@@ -60,7 +60,7 @@ def test_regular_user_cant_create_dv_in_ns(
         with create_dv(
             dv_name="cnv-4755",
             namespace=golden_images_namespace.name,
-            url=f"{get_test_artifact_server_url()}{LATEST_RHEL_IMAGE}",
+            url=f"{get_images_server_url()}{LATEST_RHEL_IMAGE}",
             size=RHEL_IMAGE_SIZE,
             storage_class=py_config["default_storage_class"],
             client=unprivileged_client,

@@ -9,7 +9,7 @@ from contextlib import contextmanager
 import pytest
 
 from utilities.constants import TIMEOUT_9MIN
-from utilities.infra import ExecCommandOnPod, get_node_selector_dict, get_node_selector_name
+from utilities.infra import ExecCommandOnPod
 from utilities.network import (
     BondNodeNetworkConfigurationPolicy,
     network_device,
@@ -29,10 +29,7 @@ pytestmark = [
 
 
 def assert_bond_validation(utility_pods, bond):
-    pod_exec = ExecCommandOnPod(
-        utility_pods=utility_pods,
-        node=get_node_selector_name(node_selector=bond.node_selector),
-    )
+    pod_exec = ExecCommandOnPod(utility_pods=utility_pods, node=bond.node_selector)
     bonding_path = f"/sys/class/net/{bond.bond_name}/bonding"
     mode = pod_exec.exec(command=f"cat {bonding_path}/mode")
     # TODO: rename 'slaves' once file is renamed (offensive language)
@@ -79,7 +76,7 @@ def matrix_bond_modes_bond(
         bond_name=f"mtx-bond{bond_index}",
         bond_ports=nodes_available_nics[worker_node1.name][-2:],
         mode=link_aggregation_mode_no_connectivity_matrix__function__,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
     ) as bond:
         yield bond
 
@@ -108,7 +105,7 @@ def matrix_bond_modes_bridge(
     with network_device(
         interface_type=bridge_device_matrix__function__,
         nncp_name=f"bridge-on-bond-{matrix_bond_modes_bond.bond_name}",
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         interface_name=bond_modes_nad.bridge_name,
         ports=[matrix_bond_modes_bond.bond_name],
     ) as br:
@@ -126,7 +123,7 @@ def bond_modes_vm(
     with create_vm(
         namespace=namespace.name,
         nad=bond_modes_nad,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         unprivileged_client=unprivileged_client,
     ) as vm:
         yield vm
@@ -145,7 +142,7 @@ def bridge_on_bond_fail_over_mac(
     with network_device(
         interface_type=bridge_device_matrix__function__,
         nncp_name="bridge-on-bond-fail-over-mac",
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         interface_name=bond_modes_nad.bridge_name,
         ports=[active_backup_bond_with_fail_over_mac.bond_name],
     ) as br:
@@ -159,7 +156,7 @@ def active_backup_bond_with_fail_over_mac(index_number, worker_node1, nodes_avai
         name=f"active-bond{bond_index}-nncp",
         bond_name=f"act-bond{bond_index}",
         bond_ports=nodes_available_nics[worker_node1.name][-2:],
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         options={"fail_over_mac": "active"},
         success_timeout=TIMEOUT_9MIN,
     ) as bond:
@@ -178,7 +175,7 @@ def vm_with_fail_over_mac_bond(
     with create_vm(
         namespace=namespace.name,
         nad=bond_modes_nad,
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         unprivileged_client=unprivileged_client,
     ) as vm:
         yield vm
@@ -191,7 +188,7 @@ def bond_resource(index_number, nodes_available_nics, worker_node1):
         name=f"bond-with-port{bond_idx}nncp",
         bond_name=f"bond-w-port{bond_idx}",
         bond_ports=nodes_available_nics[worker_node1.name][-2:],
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
     ) as bond:
         yield bond
 
@@ -218,7 +215,7 @@ def test_active_backup_bond_with_fail_over_mac(
         name=f"test-active-bond{bond_index}-nncp",
         bond_name=f"test-act-bond{bond_index}",
         bond_ports=nodes_available_nics[worker_node1.name][-2:],
-        node_selector=get_node_selector_dict(node_selector=worker_node1.hostname),
+        node_selector=worker_node1.hostname,
         options={"fail_over_mac": "active"},
     ) as bond:
         assert_bond_validation(utility_pods=workers_utility_pods, bond=bond)
