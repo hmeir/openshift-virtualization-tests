@@ -1,17 +1,10 @@
 import pytest
 
-from tests.observability.metrics.constants import (
-    KUBEVIRT_VMI_MEMORY_DOMAIN_BYTE,
-    KUBEVIRT_VMI_MEMORY_SWAP_IN_TRAFFIC_BYTES,
-    KUBEVIRT_VMI_MEMORY_SWAP_OUT_TRAFFIC_BYTES,
-    KUBEVIRT_VMI_VCPU_WAIT_SECONDS_TOTAL,
-)
 from tests.observability.metrics.utils import (
     assert_vm_metric_virt_handler_pod,
     assert_vmi_dommemstat_with_metric_value,
     get_vm_metrics,
 )
-from utilities.constants import KUBEVIRT_HCO_HYPERCONVERGED_CR_EXISTS
 
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 
@@ -30,9 +23,9 @@ pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
             id="parity_with_rhv_metrics_kubevirt_vmi_network_transmit_packets_dropped_total",
         ),
         pytest.param(
-            KUBEVIRT_VMI_MEMORY_DOMAIN_BYTE,
+            "kubevirt_vmi_memory_domain_bytes_total",
             marks=pytest.mark.polarion("CNV-8194"),
-            id="parity_with_rhv_metrics_kubevirt_vmi_memory_domain_bytes",
+            id="parity_with_rhv_metrics_kubevirt_vmi_memory_domain_bytes_total",
         ),
         pytest.param(
             "kubevirt_vmi_memory_unused_bytes",
@@ -50,14 +43,14 @@ pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
             id="parity_with_rhv_metrics_kubevirt_vmi_memory_actual_balloon_bytes",
         ),
         pytest.param(
-            "kubevirt_vmi_memory_pgmajfault_total",
+            "kubevirt_vmi_memory_pgmajfault",
             marks=pytest.mark.polarion("CNV-6663"),
-            id="parity_with_rhv_metrics_kubevirt_vmi_memory_pgmajfault_total",
+            id="parity_with_rhv_metrics_kubevirt_vmi_memory_pgmajfault",
         ),
         pytest.param(
-            "kubevirt_vmi_memory_pgminfault_total",
+            "kubevirt_vmi_memory_pgminfault",
             marks=pytest.mark.polarion("CNV-6664"),
-            id="parity_with_rhv_metrics_kubevirt_vmi_memory_pgminfault_total",
+            id="parity_with_rhv_metrics_kubevirt_vmi_memory_pgminfault",
         ),
         pytest.param(
             "kubevirt_vmi_storage_flush_requests_total",
@@ -65,9 +58,9 @@ pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
             id="parity_with_rhv_metrics_kubevirt_vmi_storage_flush_requests_total",
         ),
         pytest.param(
-            "kubevirt_vmi_storage_flush_times_seconds_total",
+            "kubevirt_vmi_storage_flush_times_ms_total",
             marks=pytest.mark.polarion("CNV-6666"),
-            id="parity_with_rhv_metrics_kubevirt_vmi_storage_flush_times_seconds_total",
+            id="parity_with_rhv_metrics_kubevirt_vmi_storage_flush_times_ms_total",
         ),
         pytest.param(
             "kubevirt_vmi_network_receive_bytes_total",
@@ -100,19 +93,19 @@ pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
             id="passive_key_metrics_kubevirt_vmi_storage_read_traffic_bytes_total",
         ),
         pytest.param(
-            KUBEVIRT_VMI_VCPU_WAIT_SECONDS_TOTAL,
+            "kubevirt_vmi_vcpu_wait_seconds",
             marks=pytest.mark.polarion("CNV-6180"),
-            id="passive_key_metrics_kubevirt_vmi_vcpu_wait_seconds_total",
+            id="passive_key_metrics_kubevirt_vmi_vcpu_wait_seconds",
         ),
         pytest.param(
-            KUBEVIRT_VMI_MEMORY_SWAP_IN_TRAFFIC_BYTES,
+            "kubevirt_vmi_memory_swap_in_traffic_bytes_total",
             marks=pytest.mark.polarion("CNV-6181"),
-            id="passive_key_metrics_kubevirt_vmi_memory_swap_in_traffic_bytes",
+            id="passive_key_metrics_kubevirt_vmi_memory_swap_in_traffic_bytes_total",
         ),
         pytest.param(
-            KUBEVIRT_VMI_MEMORY_SWAP_OUT_TRAFFIC_BYTES,
+            "kubevirt_vmi_memory_swap_out_traffic_bytes_total",
             marks=pytest.mark.polarion("CNV-6182"),
-            id="passive_key_metrics_kubevirt_vmi_memory_swap_out_traffic_bytes",
+            id="passive_key_metrics_kubevirt_vmi_memory_swap_out_traffic_bytes_total",
         ),
     ],
 )
@@ -124,19 +117,6 @@ def test_metrics(prometheus, single_metric_vm, query):
     """
     get_vm_metrics(prometheus=prometheus, query=query, vm_name=single_metric_vm.name)
     assert_vm_metric_virt_handler_pod(query=query, vm=single_metric_vm)
-
-
-@pytest.mark.polarion("CNV-10438")
-def test_cnv_installation_with_hco_cr_metrics(
-    prometheus,
-):
-    query_result = prometheus.query(query=KUBEVIRT_HCO_HYPERCONVERGED_CR_EXISTS)[
-        "data"
-    ]["result"]
-    assert str(query_result[0]["value"][1]) == "1", (
-        f"Metrics query: {KUBEVIRT_HCO_HYPERCONVERGED_CR_EXISTS}, "
-        f" result: {query_result}"
-    )
 
 
 class TestVMIMetrics:

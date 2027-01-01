@@ -18,6 +18,7 @@ from tests.storage.restricted_namespace_cloning.constants import (
     PERMISSIONS_SRC,
     PERMISSIONS_SRC_SA,
     PERSISTENT_VOLUME_CLAIMS,
+    PVC,
     RBAC_AUTHORIZATION_API_GROUP,
     TARGET_DV,
     VERBS_DST,
@@ -31,7 +32,7 @@ from tests.storage.utils import (
     create_role_binding,
     set_permissions,
 )
-from utilities.constants import OS_FLAVOR_CIRROS, PVC, UNPRIVILEGED_USER, Images
+from utilities.constants import OS_FLAVOR_CIRROS, UNPRIVILEGED_USER, Images
 from utilities.infra import create_ns
 from utilities.storage import create_dv
 from utilities.virt import VirtualMachineForTests, running_vm

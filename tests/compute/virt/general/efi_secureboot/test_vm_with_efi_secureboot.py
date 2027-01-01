@@ -6,7 +6,6 @@ import logging
 import os
 
 import pytest
-from kubernetes.dynamic.exceptions import UnprocessibleEntityError
 from ocp_resources.virtual_machine_cluster_instance_types import (
     VirtualMachineClusterInstancetype,
 )
@@ -14,6 +13,7 @@ from ocp_resources.virtual_machine_cluster_preferences import (
     VirtualMachineClusterPreference,
 )
 from ocp_utilities.infra import cluster_resource
+from openshift.dynamic.exceptions import UnprocessibleEntityError
 from pytest_testconfig import config as py_config
 
 from tests.compute.utils import (

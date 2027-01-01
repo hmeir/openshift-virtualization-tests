@@ -7,7 +7,7 @@ from tests.network.jumbo_frame.utils import (
     cloud_init_data_for_secondary_traffic,
     create_vm_for_jumbo_test,
 )
-from utilities.constants import LINUX_BRIDGE, WORKER_NODE_LABEL_KEY
+from utilities.constants import LINUX_BRIDGE
 from utilities.network import get_vmi_ip_v4_by_name, network_device, network_nad
 from utilities.virt import running_vm
 
@@ -121,7 +121,6 @@ def linux_bridge_interface(skip_if_no_multinic_nodes, hosts_common_available_por
         nncp_name="sec-br",
         interface_name="sec-br",
         ports=[hosts_common_available_ports[-1]],
-        node_selector_labels={WORKER_NODE_LABEL_KEY: ""},
     ) as br:
         yield br
 

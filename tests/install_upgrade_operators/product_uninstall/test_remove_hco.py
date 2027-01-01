@@ -1,11 +1,11 @@
 import logging
 
 import pytest
-from kubernetes.dynamic.exceptions import BadRequestError
 from ocp_resources.configmap import ConfigMap
 from ocp_resources.hyperconverged import HyperConverged
 from ocp_resources.secret import Secret
 from ocp_utilities.infra import cluster_resource
+from openshift.dynamic.exceptions import BadRequestError
 from pytest_testconfig import config as py_config
 
 from utilities.constants import CDI_SECRETS, DEFAULT_HCO_CONDITIONS, TIMEOUT_10MIN

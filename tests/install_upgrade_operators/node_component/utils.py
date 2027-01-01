@@ -2,11 +2,11 @@ import logging
 from collections import defaultdict
 
 from kubernetes.client.rest import ApiException
-from kubernetes.dynamic.exceptions import NotFoundError, ResourceNotFoundError
 from ocp_resources.pod import Pod
 from ocp_resources.resource import ResourceEditor
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_utilities.infra import cluster_resource
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
+from openshift.dynamic.exceptions import NotFoundError, ResourceNotFoundError
 
 from utilities.constants import (
     BRIDGE_MARKER,

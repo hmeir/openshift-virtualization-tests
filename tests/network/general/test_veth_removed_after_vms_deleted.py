@@ -7,8 +7,8 @@ Veth interfaces deleted after VMs are removed
 import logging
 
 import pytest
+from ocp_resources.utils import TimeoutSampler
 from ocp_utilities.infra import cluster_resource
-from timeout_sampler import TimeoutSampler
 
 from utilities.constants import LINUX_BRIDGE, TIMEOUT_3MIN
 from utilities.network import network_device, network_nad

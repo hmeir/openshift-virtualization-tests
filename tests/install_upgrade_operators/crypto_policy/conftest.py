@@ -1,7 +1,6 @@
 import logging
 
 import pytest
-from kubernetes.dynamic.exceptions import ResourceNotFoundError
 from ocp_resources.api_server import APIServer
 from ocp_resources.cdi import CDI
 from ocp_resources.kubevirt import KubeVirt
@@ -9,6 +8,7 @@ from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.service import Service
 from ocp_resources.ssp import SSP
 from ocp_utilities.infra import cluster_resource
+from openshift.dynamic.exceptions import ResourceNotFoundError
 
 from tests.install_upgrade_operators.constants import (
     KEY_NAME_STR,

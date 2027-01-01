@@ -11,9 +11,9 @@ from ocp_resources.pipeline import Pipeline
 from ocp_resources.pipelineruns import PipelineRun
 from ocp_resources.resource import Resource
 from ocp_resources.ssp import SSP
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_resources.virtual_machine import VirtualMachine
 from ocp_utilities.infra import cluster_resource
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from utilities.constants import (
     TIMEOUT_5SEC,

@@ -1,8 +1,8 @@
 import logging
 
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 
-from utilities.constants import TIMEOUT_2MIN, TIMEOUT_5SEC
+from utilities.constants import TIMEOUT_2MIN
 
 LOGGER = logging.getLogger(__name__)
 
@@ -25,7 +25,7 @@ def assert_missing_golden_image_pvc(vm):
         # Verify VM error on missing source PVC
         for sample in TimeoutSampler(
             wait_timeout=TIMEOUT_2MIN,
-            sleep=TIMEOUT_5SEC,
+            sleep=5,
             func=_verify_missing_pvc_in_vm_conditions,
             _vm=vm,
             _expected_message=expected_message,

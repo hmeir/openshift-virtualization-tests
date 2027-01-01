@@ -1,10 +1,10 @@
 import logging
 
 import pytest
-from kubernetes.dynamic.exceptions import ResourceNotFoundError
 from ocp_resources.daemonset import DaemonSet
 from ocp_resources.deployment import Deployment
 from ocp_resources.resource import Resource
+from openshift.dynamic.exceptions import ResourceNotFoundError
 
 from utilities.constants import (
     HCO_OPERATOR,
@@ -17,32 +17,37 @@ from utilities.constants import (
     VIRT_OPERATOR,
 )
 
+pytestmark = pytest.mark.gating
+
+
 LOGGER = logging.getLogger(__name__)
 
 APP_KUBERNETES_IO = Resource.ApiGroup.APP_KUBERNETES_IO
-COMPONENT_LABLE = f"{APP_KUBERNETES_IO}/component"
-VERSION_LABEL = f"{APP_KUBERNETES_IO}/version"
-PART_OF_LABEL = f"{APP_KUBERNETES_IO}/part-of"
+KUBEVIRT_IO = Resource.ApiGroup.KUBEVIRT_IO
 MANAGED_BY_LABEL = f"{APP_KUBERNETES_IO}/managed-by"
 
 
-def filter_relevant_labels(labels_dict):
-    relevant_labels_list = [
-        COMPONENT_LABLE,
-        VERSION_LABEL,
-        PART_OF_LABEL,
-        MANAGED_BY_LABEL,
+def remove_irrelevant_labels(labels_dict):
+    irrelevant_labels_list = [
+        "controller-revision-hash",
+        "pod-template-generation",
+        "prometheus.kubevirt.io",
+        "pod-template-hash",
+        "olm.deployment-spec-hash",
+        "olm.owner",
+        "olm.owner.kind",
+        "olm.owner.namespace",
+        f"{Resource.ApiGroup.OPERATORS_COREOS_COM}/kubevirt-hyperconverged.openshift-cnv",
     ]
 
-    return {
-        label: value
-        for label, value in labels_dict.items()
-        if label in relevant_labels_list
-    }
+    for label in irrelevant_labels_list:
+        labels_dict.pop(label, "")
+
+    return labels_dict
 
 
 def assert_custom_resource_labels(cr, expected_labels):
-    cr_labels_dict = filter_relevant_labels(
+    cr_labels_dict = remove_irrelevant_labels(
         labels_dict=dict(cr.instance.metadata.labels)
     )
     assert (
@@ -53,7 +58,7 @@ def assert_custom_resource_labels(cr, expected_labels):
 def assert_pods_labels(pods_list, expected_labels):
     for pod in pods_list:
         LOGGER.info(f"Verifying pod {pod.name} labels")
-        pod_labels_dict = filter_relevant_labels(
+        pod_labels_dict = remove_irrelevant_labels(
             labels_dict=dict(pod.instance.metadata.labels)
         )
         assert (
@@ -83,37 +88,66 @@ def expected_labels_dicts(cnv_current_version):
         f"{APP_KUBERNETES_IO}/part-of": HCO_PART_OF_LABEL_VALUE,
     }
 
-    virt_api_labels_dict = {
+    virt_api_pod_labels_dict = {
         **general_labels_dict,
         MANAGED_BY_LABEL: VIRT_OPERATOR,
+        KUBEVIRT_IO: VIRT_API,
+    }
+    virt_api_deployment_labels_dict = {
+        **virt_api_pod_labels_dict,
+        f"{APP_KUBERNETES_IO}/name": VIRT_API,
     }
 
-    virt_controller_labels_dict = {
+    virt_controller_pod_labels_dict = {
         **general_labels_dict,
         MANAGED_BY_LABEL: VIRT_OPERATOR,
+        KUBEVIRT_IO: VIRT_CONTROLLER,
+    }
+    virt_controller_deployment_labels_dict = {
+        **virt_controller_pod_labels_dict,
+        f"{APP_KUBERNETES_IO}/name": VIRT_CONTROLLER,
     }
 
-    virt_operator_labels_dict = {
+    virt_operator_deployment_labels_dict = {
         **general_labels_dict,
         MANAGED_BY_LABEL: MANAGED_BY_LABEL_VALUE_OLM,
     }
+    virt_operator_pod_labels_dict = {
+        **virt_operator_deployment_labels_dict,
+        KUBEVIRT_IO: VIRT_OPERATOR,
+        "name": VIRT_OPERATOR,
+    }
 
-    virt_handler_labels_dict = {
+    virt_handler_daemonset_labels_dict = virt_handler_pod_labels_dict = {
         **general_labels_dict,
         MANAGED_BY_LABEL: VIRT_OPERATOR,
+        KUBEVIRT_IO: VIRT_HANDLER,
     }
 
     kubevirt_cr_labels_dict = {
         **general_labels_dict,
+        "app": "kubevirt-hyperconverged",
         MANAGED_BY_LABEL: HCO_OPERATOR,
     }
 
     return {
-        VIRT_API: virt_api_labels_dict,
-        VIRT_CONTROLLER: virt_controller_labels_dict,
-        VIRT_OPERATOR: virt_operator_labels_dict,
-        VIRT_HANDLER: virt_handler_labels_dict,
-        KUBEVIRT_HCO_NAME: kubevirt_cr_labels_dict,
+        VIRT_API: {
+            "cr": virt_api_deployment_labels_dict,
+            "pod": virt_api_pod_labels_dict,
+        },
+        VIRT_CONTROLLER: {
+            "cr": virt_controller_deployment_labels_dict,
+            "pod": virt_controller_pod_labels_dict,
+        },
+        VIRT_OPERATOR: {
+            "cr": virt_operator_deployment_labels_dict,
+            "pod": virt_operator_pod_labels_dict,
+        },
+        VIRT_HANDLER: {
+            "cr": virt_handler_daemonset_labels_dict,
+            "pod": virt_handler_pod_labels_dict,
+        },
+        KUBEVIRT_HCO_NAME: {"cr": kubevirt_cr_labels_dict},
     }
 
 
@@ -152,11 +186,13 @@ def test_virt_resources_labels(virt_custom_resource, virt_pods, expected_labels_
 
     LOGGER.info(f"Verifying {name} deployment/daemonset labels")
     assert_custom_resource_labels(
-        cr=virt_custom_resource, expected_labels=expected_labels_dicts[name]
+        cr=virt_custom_resource, expected_labels=expected_labels_dicts[name]["cr"]
     )
 
     LOGGER.info(f"Verifying {name} pods labels")
-    assert_pods_labels(pods_list=virt_pods, expected_labels=expected_labels_dicts[name])
+    assert_pods_labels(
+        pods_list=virt_pods, expected_labels=expected_labels_dicts[name]["pod"]
+    )
 
 
 @pytest.mark.polarion("CNV-8084")
@@ -166,5 +202,5 @@ def test_kubevirt_cr_labels(kubevirt_resource_scope_session, expected_labels_dic
     LOGGER.info(f"Verifying {name} labels")
     assert_custom_resource_labels(
         cr=kubevirt_resource_scope_session,
-        expected_labels=expected_labels_dicts[name],
+        expected_labels=expected_labels_dicts[name]["cr"],
     )

@@ -23,11 +23,7 @@ from utilities.virt import (
 )
 
 pytestmark = [
-    pytest.mark.usefixtures(
-        "skip_if_workers_vms",
-        "skip_if_no_rwx_fs_storage",
-        "persistent_tpm_storage_hco_config",
-    ),
+    pytest.mark.usefixtures("skip_if_workers_vms"),
 ]
 
 LOGGER = logging.getLogger(__name__)

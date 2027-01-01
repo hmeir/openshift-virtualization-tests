@@ -2,10 +2,9 @@ import logging
 
 import pytest
 from kubernetes.client import ApiException
-from kubernetes.dynamic.exceptions import ForbiddenError
 from ocp_resources.namespace import Namespace
 from ocp_resources.template import Template
-from timeout_sampler import TimeoutExpiredError
+from ocp_resources.utils import TimeoutExpiredError
 
 from tests.compute.ssp.supported_os.common_templates.custom_namespace.utils import (
     verify_base_templates_exist_in_namespace,
@@ -51,7 +50,7 @@ class TestCustomNamespace:
     ):
         template_name = "rhel8-server-tiny"
         with pytest.raises(
-            ForbiddenError,
+            TimeoutExpiredError,
             match=rf'.*[\\]+"{template_name}[\\]+" is forbidden: '
             rf'User [\\]+"{UNPRIVILEGED_USER}[\\]+" cannot get resource [\\]+"templates[\\]+".*',
         ):

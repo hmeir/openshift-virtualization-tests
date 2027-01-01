@@ -1,7 +1,7 @@
 import logging
 
 from ocp_resources.node_network_state import NodeNetworkState
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 
 from utilities.constants import TIMEOUT_1MIN, TIMEOUT_5SEC
 

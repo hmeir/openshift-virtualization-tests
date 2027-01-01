@@ -7,7 +7,7 @@ from ocp_resources.kubevirt import KubeVirt
 from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.resource import Resource
 from ocp_resources.ssp import SSP
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 
 from tests.install_upgrade_operators.crypto_policy.constants import (
     KUBEVIRT_TLS_CONFIG_KEY,

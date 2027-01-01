@@ -12,18 +12,11 @@ from ocp_resources.image_stream import ImageStream
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.resource import ResourceEditor
 from ocp_resources.storage_profile import StorageProfile
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_resources.volume_snapshot import VolumeSnapshot
 from ocp_utilities.infra import cluster_resource
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
-from utilities.constants import (
-    OUTDATED,
-    TIMEOUT_1MIN,
-    TIMEOUT_3MIN,
-    TIMEOUT_5SEC,
-    WILDCARD_CRON_EXPRESSION,
-    Images,
-)
+from utilities.constants import TIMEOUT_1MIN, TIMEOUT_3MIN, TIMEOUT_5SEC, Images
 from utilities.storage import (
     wait_for_succeeded_dv,
     wait_for_volume_snapshot_ready_to_use,
@@ -129,8 +122,8 @@ def data_import_cron_image_stream(namespace, storage_class_name_scope_function):
         storage_class=storage_class_name_scope_function,
         pull_method="node",
         size=Images.Rhel.DEFAULT_DV_SIZE,
-        schedule=WILDCARD_CRON_EXPRESSION,
-        garbage_collect=OUTDATED,
+        schedule="* * * * *",
+        garbage_collect="Outdated",
         managed_data_source=RHEL8_STR,
         imports_to_keep=1,
         bind_immediate_annotation=True,

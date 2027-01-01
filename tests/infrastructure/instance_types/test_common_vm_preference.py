@@ -1,3 +1,5 @@
+import logging
+
 import pytest
 from ocp_resources.template import Template
 from ocp_resources.virtual_machine_cluster_preferences import (
@@ -5,10 +7,10 @@ from ocp_resources.virtual_machine_cluster_preferences import (
 )
 from ocp_utilities.infra import cluster_resource
 
-from tests.infrastructure.instance_types.utils import assert_mismatch_vendor_label
 from utilities.constants import Images
 from utilities.virt import VirtualMachineForTests, running_vm
 
+LOGGER = logging.getLogger(__name__)
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 
 
@@ -23,26 +25,22 @@ WINDOWS_PREFERENCE_LIST = [
     "windows.2k19",
     "windows.2k22",
 ]
-NETWORK_PREFERENCE_LIST = [
-    "centos.stream8.dpdk",
-    "centos.stream9.dpdk",
-    "rhel.8.dpdk",
-    "rhel.9.dpdk",
-]
 
 
-def start_vm_with_cluster_preference(
-    client, preference_name, namespace_name, cpu_sockets=None, cpu_cores=None
-):
+def start_vm_with_cluster_preference(client, preference_name, namespace_name):
+    cluster_preference = cluster_resource(VirtualMachineClusterPreference)(
+        name=preference_name
+    )
+
     with cluster_resource(VirtualMachineForTests)(
         client=client,
         name=f"rhel-vm-with-{preference_name}",
         namespace=namespace_name,
+        # TODO add corresponding images to the VM based on preference
         image=Images.Rhel.RHEL9_REGISTRY_GUEST_IMG,
-        memory_requests=Images.Rhel.DEFAULT_MEMORY_SIZE,
-        cpu_sockets=cpu_sockets,
-        cpu_cores=cpu_cores,
-        vm_preference=VirtualMachineClusterPreference(name=preference_name),
+        memory_guest=cluster_preference.instance.spec.requirements.memory.guest,
+        cpu_sockets=cluster_preference.instance.spec.requirements.cpu.guest,
+        vm_preference=cluster_preference,
     ) as vm:
         running_vm(vm=vm, wait_for_interfaces=False, check_ssh_connectivity=False)
 
@@ -53,7 +51,6 @@ def vm_cluster_preferences_expected_list(
 ):
     return (
         UNIQUE_PREFERENCE_LIST
-        + NETWORK_PREFERENCE_LIST
         + cluster_preferences_with_desktop_list
         + windows_cluster_preferences_list
     )
@@ -101,12 +98,6 @@ def test_base_preferences_common_annotation(
     )
 
 
-@pytest.mark.gating
-@pytest.mark.polarion("CNV-10798")
-def test_common_preferences_vendor_labels(base_vm_cluster_preferences):
-    assert_mismatch_vendor_label(resources_list=base_vm_cluster_preferences)
-
-
 # all VMs use same image, we are testing the preferences so the image is irrelevant
 @pytest.mark.tier3
 class TestCommonVmPreference:
@@ -119,7 +110,6 @@ class TestCommonVmPreference:
                 client=unprivileged_client,
                 preference_name=preference_name,
                 namespace_name=namespace.name,
-                cpu_sockets=2,
             )
 
     @pytest.mark.parametrize(
@@ -154,15 +144,4 @@ class TestCommonVmPreference:
                 client=unprivileged_client,
                 preference_name=preference_name,
                 namespace_name=namespace.name,
-            )
-
-    @pytest.mark.polarion("CNV-10806")
-    def test_common_vm_preference_dpdk(self, unprivileged_client, namespace):
-        for preference_name in NETWORK_PREFERENCE_LIST:
-            start_vm_with_cluster_preference(
-                client=unprivileged_client,
-                preference_name=preference_name,
-                namespace_name=namespace.name,
-                cpu_sockets=1,
-                cpu_cores=1,
             )

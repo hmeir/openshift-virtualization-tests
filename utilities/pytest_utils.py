@@ -111,7 +111,7 @@ def config_default_storage_class(session):
         py_config["default_storage_class"] = updated_default_sc
         default_storage_class_configuration = [
             sc_dict
-            for sc in py_config["storage_class_matrix"]
+            for sc in py_config["system_storage_class_matrix"]
             for sc_name, sc_dict in sc.items()
             if sc_name == updated_default_sc
         ][0]

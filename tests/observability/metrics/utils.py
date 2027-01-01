@@ -10,8 +10,8 @@ import pytest
 from ocp_resources.pod import Pod
 from ocp_resources.resource import Resource
 from ocp_resources.template import Template
-from pyhelper_utils.shell import run_command, run_ssh_commands
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
+from pyhelper_utils.shell import run_ssh_commands
 
 from tests.observability.metrics.constants import (
     CPU_SYSTEM,
@@ -21,26 +21,18 @@ from tests.observability.metrics.constants import (
     KUBEVIRT_VMI_CPU_SYSTEM_USAGE_SECONDS_TOTAL_QUERY_STR,
     KUBEVIRT_VMI_CPU_USAGE_SECONDS_TOTAL_QUERY_STR,
     KUBEVIRT_VMI_CPU_USER_USAGE_SECONDS_TOTAL_QUERY_STR,
-    METRIC_SUM_QUERY,
     VIRSH_CPU_ELEMENTS,
 )
 from utilities.constants import (
-    RHEL9_PREFERENCE,
     TIMEOUT_1MIN,
-    TIMEOUT_3MIN,
-    TIMEOUT_4MIN,
     TIMEOUT_5MIN,
     TIMEOUT_8MIN,
     TIMEOUT_10MIN,
-    TIMEOUT_15SEC,
     TIMEOUT_30SEC,
-    TIMEOUT_40SEC,
-    U1_SMALL,
     VIRT_HANDLER,
 )
-from utilities.infra import ExecCommandOnPod, get_pod_by_name_prefix
+from utilities.infra import ExecCommandOnPod
 from utilities.network import assert_ping_successful
-from utilities.storage import wait_for_dv_expected_restart_count
 
 LOGGER = logging.getLogger(__name__)
 TOTAL_10_ITERATIONS = 10
@@ -52,9 +44,6 @@ TOPK_VMS = 3
 SINGLE_VM = 1
 ONE_CPU_CORES = 1
 ZERO_CPU_CORES = 0
-COUNT_TWO = 2
-COUNT_THREE = 3
-TOTAL_4_ITERATIONS = 4
 
 
 def get_virsh_cpu_element_usage_dict(vm):
@@ -813,8 +802,8 @@ def get_vmi_dommemstat_from_vm(vmi_dommemstat, domain_memory_string):
     )
 
     assert vmi_domain_memory_match, (
-        f"No match '{domain_memory_string}' found for VM's domain memory in "
-        f"VMI's dommemstat {vmi_dommemstat}"
+        f"No match '{domain_memory_string}' found for VM's "
+        f"domain memory in VMI's dommemstat {vmi_dommemstat}"
     )
     matched_vmi_domain_memory_bytes = bitmath.KiB(
         int(vmi_domain_memory_match.group(1))
@@ -955,74 +944,3 @@ def assert_instancetype_labels(prometheus_output, expected_labels):
         f"Data mismatch: {data_mismatch}!"
         f"expected labels: {expected_labels}, actual labels: {prometheus_output}"
     )
-
-
-def wait_for_metric_reset(prometheus, metric_name, timeout=TIMEOUT_4MIN):
-    samples = TimeoutSampler(
-        wait_timeout=timeout,
-        sleep=TIMEOUT_15SEC,
-        func=lambda: prometheus.query_sampler(query=metric_name),
-    )
-    sample = None
-    try:
-        for sample in samples:
-            if not sample:
-                return
-            else:
-                LOGGER.info(
-                    f"metric: {metric_name} value is: {sample}, waiting for metric to reset"
-                )
-    except TimeoutExpiredError:
-        LOGGER.info(f"Operator metrics value: {sample}, expected is None")
-        raise
-
-
-def restart_cdi_worker_pod(unprivileged_client, dv, pod_prefix):
-    initial_dv_restartcount = dv.instance.get("status", {}).get("restartCount", 0)
-    for iteration in range(TOTAL_4_ITERATIONS - initial_dv_restartcount):
-        pod = get_pod_by_name_prefix(
-            dyn_client=unprivileged_client,
-            pod_prefix=pod_prefix,
-            namespace=dv.namespace,
-        )
-        dv_restartcount = dv.instance.get("status", {}).get("restartCount", 0)
-        run_command(
-            command=shlex.split(f"oc exec -n {dv.namespace} {pod.name} -- kill 1"),
-            check=False,
-        )
-        wait_for_dv_expected_restart_count(dv=dv, expected_result=dv_restartcount + 1)
-
-
-def fail_if_not_zero_restartcount(dv):
-    restartcount = dv.instance.get("status", {}).get("restartCount", 0)
-
-    if restartcount != 0:
-        pytest.fail(
-            f"dv {dv.name} restartcount is not zero,\n actual restartcount: {restartcount}"
-        )
-
-
-def wait_for_no_metrics_value(prometheus, metric_name):
-    samples = TimeoutSampler(
-        wait_timeout=TIMEOUT_3MIN,
-        sleep=TIMEOUT_40SEC,
-        func=prometheus.query,
-        query=METRIC_SUM_QUERY.format(
-            metric_name=metric_name,
-            instance_type_name=U1_SMALL,
-            preference=RHEL9_PREFERENCE,
-        ),
-    )
-    counter = 0
-    sample = None
-    try:
-        for sample in samples:
-            if not sample.get("data").get("result"):
-                counter += 1
-                if counter >= 3:
-                    return
-            else:
-                counter = 0
-    except TimeoutExpiredError:
-        LOGGER.error(f"There is another vms on the cluster: {sample}")
-        raise

@@ -4,8 +4,8 @@ import shlex
 from contextlib import contextmanager
 
 from ocp_resources.resource import Resource
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from pyhelper_utils.shell import run_ssh_commands
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from tests.compute.utils import kill_processes_by_name_linux, verify_wsl2_guest_works
 from utilities.constants import (
@@ -117,12 +117,16 @@ def migrate_and_verify_multi_vms(vm_list):
 def get_stress_ng_pid(ssh_exec, windows=False):
     stress = "stress-ng"
     LOGGER.info(f"Get pid of {stress}")
-    command_prefix = "wsl" if windows else ""
+    command = (
+        f'wsl sh -c \'ls -l /proc/*/exe | grep -m 1 {stress} | cut -d"/" -f3 | tr -d "\\n"\''
+        if windows
+        else f"pgrep {stress}"
+    )
     return run_ssh_commands(
         host=ssh_exec,
-        commands=shlex.split(f"{command_prefix} bash -c 'pgrep {stress}'"),
+        commands=shlex.split(command),
         tcp_timeout=TCP_TIMEOUT_30SEC,
-    )[0].split("\n")[0]
+    )[0]
 
 
 def verify_stress_ng_pid_not_changed(vm, initial_pid, windows=False):

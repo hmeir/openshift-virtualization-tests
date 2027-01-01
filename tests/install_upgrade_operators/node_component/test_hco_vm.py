@@ -1,9 +1,9 @@
 import logging
 
 import pytest
-from kubernetes.dynamic.exceptions import ForbiddenError
 from ocp_resources.resource import ResourceEditor
 from ocp_utilities.infra import cluster_resource
+from openshift.dynamic.exceptions import ForbiddenError
 
 from tests.install_upgrade_operators.node_component.utils import (
     NODE_PLACEMENT_INFRA,

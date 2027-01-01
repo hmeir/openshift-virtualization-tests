@@ -1,15 +1,16 @@
 import importlib
 import logging
 import pkgutil
+import re
 
 import pytest
-from kubernetes.dynamic.exceptions import ResourceNotFoundError
 from ocp_resources.cdi import CDI
 from ocp_resources.deployment import Deployment
 from ocp_resources.kubevirt import KubeVirt
 from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.storage_class import StorageClass
 from ocp_utilities.infra import cluster_resource
+from openshift.dynamic.exceptions import ResourceNotFoundError
 from pytest_testconfig import py_config
 
 from tests.install_upgrade_operators.constants import (
@@ -25,7 +26,11 @@ from tests.install_upgrade_operators.utils import (
 )
 from utilities.constants import HPP_POOL
 from utilities.hco import ResourceEditorValidateHCOReconcile, get_hco_version
-from utilities.infra import get_deployment_by_name
+from utilities.infra import (
+    exit_pytest_execution,
+    get_deployment_by_name,
+    wait_for_version_explorer_response,
+)
 from utilities.operator import (
     disable_default_sources_in_operatorhub,
 )
@@ -33,6 +38,29 @@ from utilities.storage import get_hyperconverged_cdi
 from utilities.virt import get_hyperconverged_kubevirt
 
 LOGGER = logging.getLogger(__name__)
+
+
+@pytest.fixture(scope="session")
+def iib_build_info(cnv_source, cnv_image_url):
+    """Queries Version Explorer for IIB build info.
+
+    Returns:
+        Build info dict for osbs/fbc sources, empty dict for other sources.
+    """
+    if cnv_source in ("osbs", "fbc"):
+        iib_format_match = re.search(r"/iib:(\d+)$", cnv_image_url)
+        assert iib_format_match, f"Cannot extract IIB number from: {cnv_image_url} (expected format: .../iib:<number>)"
+        iib_number = iib_format_match.group(1)
+
+        if build_info := wait_for_version_explorer_response(
+            api_end_point="GetBuildByIIB",
+            query_string=f"iib_number={iib_number}",
+        ):
+            return build_info
+        exit_pytest_execution(
+            message=f"Version Explorer returned empty response for IIB {iib_number}.",
+        )
+    return {}
 
 
 @pytest.fixture()
@@ -158,22 +186,6 @@ def disabled_default_sources_in_operatorhub(admin_client, installing_cnv):
 @pytest.fixture(scope="session")
 def cnv_image_url(pytestconfig):
     return pytestconfig.option.cnv_image
-
-
-@pytest.fixture(scope="session")
-def active_machine_config_pools(machine_config_pools):
-    return [
-        machine_config_pool
-        for machine_config_pool in machine_config_pools
-        if machine_config_pool.instance.status.machineCount > 0
-    ]
-
-
-@pytest.fixture()
-def machine_config_pools_conditions(machine_config_pools):
-    return get_machine_config_pools_conditions(
-        machine_config_pools=machine_config_pools
-    )
 
 
 @pytest.fixture(scope="module")

@@ -67,10 +67,10 @@ fcn_exclude_functions =
     submit,
     io,
     benedict,
-    BeautifulSoup,
     usefixtures,
     find_spec,
     skip,
+
 
 nit_exclude_imports =
     os_params,

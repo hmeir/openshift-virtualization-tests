@@ -2,7 +2,6 @@
 Run VM for 21 days and check that memory usage of system processes on the pod still below the limit
 """
 
-import logging
 import time
 
 import pytest
@@ -16,10 +15,7 @@ from tests.compute.virt.utils import (
     verify_stress_ng_pid_not_changed,
 )
 from utilities.constants import TIMEOUT_12HRS
-from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
-
-LOGGER = logging.getLogger(__name__)
-
+from utilities.virt import LOGGER, VirtualMachineForTests, fedora_vm_body, running_vm
 
 pytestmark = [pytest.mark.longevity]
 
@@ -36,7 +32,7 @@ def vm_longevity(unprivileged_client, namespace):
         namespace=namespace.name,
         body=fedora_vm_body(name=name),
         cpu_cores=2,
-        memory_guest="2048Mi",
+        memory_requests="2048Mi",
     ) as vm:
         running_vm(vm=vm)
         yield vm
@@ -97,6 +93,6 @@ def test_longevity_vm_run(
             )
 
     assert not processes_exceed_memory_limit, (
-        "Some processes on virt-launcher pod exceed the memory "
-        f"limit: {processes_exceed_memory_limit}"
+        "Some processes on virt-launcher pod "
+        f"exceed the memory limit: {processes_exceed_memory_limit}"
     )

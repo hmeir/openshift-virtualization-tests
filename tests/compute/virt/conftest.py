@@ -116,9 +116,3 @@ def vm_with_memory_load(
         vm_cpu_flags=vm_cpu_flags,
     ) as vm:
         yield vm
-
-
-@pytest.fixture(scope="session")
-def skip_if_no_rwx_fs_storage(rwx_fs_available_storage_classes_names):
-    if not rwx_fs_available_storage_classes_names:
-        pytest.skip("No RWX FS storage class available on cluster!")

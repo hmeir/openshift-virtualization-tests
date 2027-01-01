@@ -11,10 +11,12 @@ from tests.compute.virt.vm_cloning.constants import (
     SECOND_DISK_TEST_FILE_STR,
 )
 from tests.compute.virt.vm_cloning.utils import (
+    VirtualMachineForCloning,
     assert_target_vm_has_new_pvc_disks,
     check_if_files_present_after_cloning,
+    get_target_vm_from_cloning_job,
 )
-from utilities.constants import RHEL_WITH_INSTANCETYPE_AND_PREFERENCE, Images
+from utilities.constants import Images
 from utilities.infra import get_artifactory_config_map, get_artifactory_secret
 from utilities.storage import (
     add_dv_to_vm,
@@ -22,11 +24,11 @@ from utilities.storage import (
     get_images_server_url,
 )
 from utilities.virt import (
-    VirtualMachineForCloning,
     create_vm_cloning_job,
+    fedora_vm_body,
     migrate_vm_and_verify,
     running_vm,
-    target_vm_from_cloning_job,
+    wait_for_running_vm,
 )
 
 LABEL_TO_COPY_STR = "label-to-copy"
@@ -102,8 +104,37 @@ def vm_with_dv_for_cloning(
                     dv_template=request.param["dv_extra"],
                 ),
             )
-        running_vm(vm=vm)
+        vm.start(timeout=2100, wait=True)
+        wait_for_running_vm(vm=vm)
+
         yield vm
+
+
+@pytest.fixture(scope="class")
+def fedora_vm_for_cloning(request, namespace):
+    name = request.param["vm_name"]
+    with cluster_resource(VirtualMachineForCloning)(
+        name=name,
+        namespace=namespace.name,
+        body=fedora_vm_body(name=name),
+        vm_labels=request.param["labels"],
+        vm_annotations=request.param["annotations"],
+        smbios_serial=request.param["smbios_serial"],
+    ) as vm:
+        running_vm(vm=vm, wait_for_cloud_init=True)
+        yield vm
+
+
+@pytest.fixture()
+def cloning_job_scope_function(request, namespace):
+    with create_vm_cloning_job(
+        name=f"clone-job-{request.param['source_name']}",
+        namespace=namespace.name,
+        source_name=request.param["source_name"],
+        label_filters=request.param.get("label_filters"),
+        annotation_filters=request.param.get("annotation_filters"),
+    ) as vmc:
+        yield vmc
 
 
 @pytest.fixture(scope="class")
@@ -138,10 +169,14 @@ def files_created_on_pvc_disks(vm_with_dv_for_cloning):
     )
 
 
+@pytest.fixture()
+def target_vm_scope_function(cloning_job_scope_function):
+    yield from get_target_vm_from_cloning_job(cloning_job=cloning_job_scope_function)
+
+
 @pytest.fixture(scope="class")
 def fedora_target_vm(cloning_job_fedora_vm):
-    with target_vm_from_cloning_job(cloning_job=cloning_job_fedora_vm) as target_vm:
-        yield target_vm
+    yield from get_target_vm_from_cloning_job(cloning_job=cloning_job_fedora_vm)
 
 
 @pytest.fixture(scope="class")
@@ -156,7 +191,7 @@ def fedora_target_vm_instance(fedora_target_vm):
             {
                 "name": "rhel-dv-root-disk",
                 "source": "http",
-                "image": f"{Images.Rhel.DIR}/{Images.Rhel.RHEL9_3_IMG}",
+                "image": f"{Images.Rhel.DIR}/{Images.Rhel.RHEL9_2_IMG}",
                 "size": Images.Rhel.DEFAULT_DV_SIZE,
             },
             {
@@ -181,24 +216,6 @@ def test_clone_vm_two_pvc_disks(
     )
     check_disk_count_in_vm(vm=target_vm_scope_function)
     check_if_files_present_after_cloning(vm=target_vm_scope_function)
-
-
-@pytest.mark.parametrize(
-    "cloning_job_scope_function",
-    [
-        pytest.param(
-            {"source_name": RHEL_WITH_INSTANCETYPE_AND_PREFERENCE},
-        )
-    ],
-    indirect=True,
-)
-@pytest.mark.polarion("CNV-10766")
-def test_clone_vm_with_instance_type_and_preference(
-    rhel_vm_with_instancetype_and_preference_for_cloning,
-    cloning_job_scope_function,
-    target_vm_scope_function,
-):
-    check_disk_count_in_vm(vm=target_vm_scope_function)
 
 
 @pytest.mark.ibm_bare_metal

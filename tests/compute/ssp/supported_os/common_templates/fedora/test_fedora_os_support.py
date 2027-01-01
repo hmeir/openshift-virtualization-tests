@@ -5,8 +5,10 @@ Common templates test Fedora OS support
 """
 
 import logging
+import shlex
 
 import pytest
+from ocp_utilities.utils import run_ssh_commands
 
 from tests.compute.ssp.supported_os.common_templates import (
     utils as common_templates_utils,
@@ -61,6 +63,22 @@ HYPERV_DICT = {
         }
     }
 }
+
+
+@pytest.fixture()
+def disabled_selinux(
+    golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class,
+):
+    selinux_enable_cmd = "sudo setenforce"
+    run_ssh_commands(
+        host=golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class.ssh_exec,
+        commands=shlex.split(f"{selinux_enable_cmd} 0"),
+    )
+    yield
+    run_ssh_commands(
+        host=golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class.ssh_exec,
+        commands=shlex.split(f"{selinux_enable_cmd} 1"),
+    )
 
 
 @pytest.mark.parametrize(
@@ -266,6 +284,7 @@ class TestCommonTemplatesFedora:
         self,
         fedora_os_matrix__class__,
         golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class,
+        disabled_selinux,
     ):
         common_templates_utils.validate_fs_info_virtctl_vs_linux_os(
             vm=golden_image_vm_object_from_template_multi_fedora_os_multi_storage_scope_class

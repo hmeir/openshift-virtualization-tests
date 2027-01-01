@@ -1,5 +1,6 @@
+# -*- coding: utf-8 -*-
+
 import logging
-import shlex
 from contextlib import contextmanager
 from typing import Generator
 
@@ -19,14 +20,14 @@ from ocp_resources.storage_class import StorageClass
 from ocp_resources.storage_profile import StorageProfile
 from ocp_resources.template import Template
 from ocp_resources.upload_token_request import UploadTokenRequest
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_resources.virtual_machine import VirtualMachine
+from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from utilities.constants import (
     CDI_UPLOADPROXY,
     OS_FLAVOR_CIRROS,
-    TIMEOUT_1SEC,
     TIMEOUT_2MIN,
     TIMEOUT_30MIN,
     Images,
@@ -34,18 +35,13 @@ from utilities.constants import (
 from utilities.hco import ResourceEditorValidateHCOReconcile
 from utilities.infra import (
     cleanup_artifactory_secret_and_config_map,
-    cluster_resource,
     get_artifactory_config_map,
     get_artifactory_secret,
     get_http_image_url,
     get_pod_by_name_prefix,
 )
 from utilities.ssp import validate_os_info_vmi_vs_windows_os
-from utilities.storage import (
-    PodWithPVC,
-    create_dv,
-    create_vm_from_dv,
-)
+from utilities.storage import create_dv
 from utilities.virt import (
     VirtualMachineForTests,
     VirtualMachineForTestsFromTemplate,
@@ -117,6 +113,32 @@ def upload_token_request(storage_ns_name, pvc_name, data):
         for sample in sampler:
             if sample == 200:
                 break
+
+
+@contextmanager
+def create_vm_from_dv(
+    dv,
+    vm_name="cirros-vm",
+    image=None,
+    start=True,
+    os_flavor=OS_FLAVOR_CIRROS,
+    node_selector=None,
+    cpu_model=None,
+    memory_requests=Images.Cirros.DEFAULT_MEMORY_SIZE,
+):
+    with cluster_resource(VirtualMachineForTests)(
+        name=vm_name,
+        namespace=dv.namespace,
+        data_volume=dv,
+        image=image,
+        node_selector=node_selector,
+        cpu_model=cpu_model,
+        memory_requests=memory_requests,
+        os_flavor=os_flavor,
+    ) as vm:
+        if start:
+            running_vm(vm=vm, wait_for_interfaces=False)
+        yield vm
 
 
 def create_windows_vm_validate_guest_agent_info(
@@ -292,7 +314,7 @@ def get_importer_pod(
     try:
         for pod in TimeoutSampler(
             wait_timeout=30,
-            sleep=TIMEOUT_1SEC,
+            sleep=1,
             func=get_pod_by_name_prefix,
             dyn_client=dyn_client,
             pod_prefix="importer",
@@ -414,7 +436,7 @@ def update_scratch_space_sc(cdi_config, new_sc, hco):
     def _wait_for_sc_update():
         samples = TimeoutSampler(
             wait_timeout=30,
-            sleep=TIMEOUT_1SEC,
+            sleep=1,
             func=lambda: cdi_config.scratch_space_storage_class_from_status == new_sc,
         )
         for sample in samples:
@@ -430,6 +452,18 @@ def update_scratch_space_sc(cdi_config, new_sc, hco):
         yield edited_cdi_config
 
 
+def get_storage_class_with_specified_volume_mode(volume_mode, sc_names):
+    sc_with_volume_mode = f"Storage class with volume mode '{volume_mode}'"
+    for storage_class in sc_names:
+        for claim_property_set in cluster_resource(StorageProfile)(
+            name=storage_class
+        ).instance.status["claimPropertySets"]:
+            if claim_property_set["volumeMode"] == volume_mode:
+                LOGGER.info(f"{sc_with_volume_mode}: '{storage_class}'")
+                return storage_class
+    LOGGER.warning(f"No {sc_with_volume_mode} among {sc_names}")
+
+
 def create_cirros_dv(
     namespace,
     name,
@@ -437,7 +471,6 @@ def create_cirros_dv(
     access_modes=None,
     volume_mode=None,
     client=None,
-    dv_size=Images.Cirros.DEFAULT_DV_SIZE,
 ):
     with create_dv(
         dv_name=f"dv-{name}",
@@ -445,7 +478,7 @@ def create_cirros_dv(
         url=get_http_image_url(
             image_directory=Images.Cirros.DIR, image_name=Images.Cirros.QCOW2_IMG
         ),
-        size=dv_size,
+        size=Images.Cirros.DEFAULT_DV_SIZE,
         storage_class=storage_class,
         access_modes=access_modes,
         volume_mode=volume_mode,
@@ -514,35 +547,6 @@ def create_cirros_vm(
         yield vm
 
 
-@contextmanager
-def create_pod_for_pvc(pvc, volume_mode):
-    with cluster_resource(PodWithPVC)(
-        namespace=pvc.namespace,
-        name=f"{pvc.name}-pod",
-        pvc_name=pvc.name,
-        volume_mode=volume_mode,
-    ) as pod:
-        pod.wait_for_status(status=pod.Status.RUNNING)
-        yield pod
-
-
-def assert_disk_img(pod):
-    disk_img = "disk.img"
-    ls_pvc_output = pod.execute(command=shlex.split(f"ls -1 /pvc/{disk_img}"))
-    assert disk_img in ls_pvc_output, f"{disk_img} is not in: {ls_pvc_output}"
-
-
-def get_file_url(url, file_name):
-    return f"{url}{file_name}"
-
-
-def assert_num_files_in_pod(pod, expected_num_of_files):
-    num_of_file_in_pod = pod.execute(command=shlex.split("ls -1 /pvc")).count("\n")
-    assert (
-        num_of_file_in_pod == expected_num_of_files
-    ), f"Number of file in pod is {num_of_file_in_pod}, while the expected is {expected_num_of_files}"
-
-
 def assert_use_populator(pvc, storage_class, cluster_csi_drivers_names):
     expected_use_populator_value = (
         cluster_resource(StorageClass)(name=storage_class).instance.get("provisioner")
@@ -581,21 +585,3 @@ def clean_up_multiprocess(processes, object_list):
             )
         finally:
             process.close()
-
-
-def wait_for_dv_non_succeeded_status(dv, timeout=TIMEOUT_2MIN):
-    LOGGER.info(f"Wait for dv {dv.name} non succeeded status")
-    sample = None
-    try:
-        for sample in TimeoutSampler(
-            sleep=TIMEOUT_1SEC,
-            wait_timeout=timeout,
-            func=lambda: dv.instance.get("status", {}).get("phase"),
-        ):
-            if sample != DataVolume.Status.SUCCEEDED:
-                return
-    except TimeoutExpiredError:
-        LOGGER.error(
-            f"Timeout waiting for non succeeded status. Current status: {sample}"
-        )
-        raise

@@ -1,3 +1,5 @@
+# -*- coding: utf-8 -*-
+
 """
 Pytest conftest file for CNV tests
 """
@@ -17,11 +19,9 @@ from signal import SIGINT, SIGTERM, getsignal, signal
 from subprocess import check_output
 
 import bcrypt
-import packaging.version
 import paramiko
 import pytest
 import yaml
-from kubernetes.dynamic.exceptions import NotFoundError, ResourceNotFoundError
 from ocp_resources.catalog_source import CatalogSource
 from ocp_resources.cdi import CDI
 from ocp_resources.cdi_config import CDIConfig
@@ -33,6 +33,7 @@ from ocp_resources.daemonset import DaemonSet
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.deployment import Deployment
 from ocp_resources.hostpath_provisioner import HostPathProvisioner
+from ocp_resources.infrastructure import Infrastructure
 from ocp_resources.installplan import InstallPlan
 from ocp_resources.migration_policy import MigrationPolicy
 from ocp_resources.mutating_webhook_config import MutatingWebhookConfiguration
@@ -44,32 +45,23 @@ from ocp_resources.node_network_state import NodeNetworkState
 from ocp_resources.oauth import OAuth
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.pod import Pod
-from ocp_resources.prometheus_rule import PrometheusRule
 from ocp_resources.resource import Resource, ResourceEditor, get_client
 from ocp_resources.role_binding import RoleBinding
 from ocp_resources.secret import Secret
 from ocp_resources.service_account import ServiceAccount
 from ocp_resources.sriov_network_node_state import SriovNetworkNodeState
 from ocp_resources.storage_class import StorageClass
-from ocp_resources.virtual_machine_cluster_instance_types import (
-    VirtualMachineClusterInstancetype,
-)
-from ocp_resources.virtual_machine_cluster_preferences import (
-    VirtualMachineClusterPreference,
-)
-from ocp_resources.virtual_machine_instance_migration import (
-    VirtualMachineInstanceMigration,
-)
+from ocp_resources.utils import TimeoutSampler
 from ocp_utilities.monitoring import Prometheus
+from openshift.dynamic.exceptions import NotFoundError, ResourceNotFoundError
+from packaging.version import parse
 from pyhelper_utils.shell import run_command
 from pytest_testconfig import config as py_config
-from timeout_sampler import TimeoutSampler
 
 import utilities.hco
 from tests.utils import (
     VirtualMachineInstanceTypeForTest,
     VirtualMachinePreferenceForTest,
-    get_gpu_nodes,
 )
 from utilities.constants import (
     AMD,
@@ -80,13 +72,10 @@ from utilities.constants import (
     CNV_VM_SSH_KEY_PATH,
     DEFAULT_HCO_CONDITIONS,
     ES_NONE,
-    EXPECTED_CLUSTER_INSTANCE_TYPE_LABELS,
-    FEATURE_GATES,
     HCO_SUBSCRIPTION,
     HOSTPATH_CSI_BASIC,
     HOTFIX_STR,
     ICSP_FILTER_BY_OS_LINUX_AMD64,
-    INSTANCE_TYPE_STR,
     INTEL,
     KMP_ENABLED_LABEL,
     KMP_VM_ASSIGNMENT_LABEL,
@@ -98,18 +87,11 @@ from utilities.constants import (
     MIGRATION_POLICY_VM_LABEL,
     NODE_TYPE_WORKER_LABEL,
     OC_ADM_LOGS_COMMAND,
-    OS_FLAVOR_RHEL,
     OVS_BRIDGE,
     POD_SECURITY_NAMESPACE_LABELS,
-    PREFERENCE_STR,
-    RHEL9_PREFERENCE,
-    RHEL_WITH_INSTANCETYPE_AND_PREFERENCE,
     SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME,
-    TIMEOUT_3MIN,
     TIMEOUT_4MIN,
-    TIMEOUT_5MIN,
     TIMEOUT_6MIN,
-    U1_SMALL,
     UNPRIVILEGED_PASSWORD,
     UNPRIVILEGED_USER,
     UTILITY,
@@ -143,7 +125,6 @@ from utilities.infra import (
     get_host_model_cpu,
     get_http_image_url,
     get_hyperconverged_resource,
-    get_infrastructure,
     get_nodes_cpu_model,
     get_nodes_with_label,
     get_pods,
@@ -156,7 +137,6 @@ from utilities.infra import (
     run_virtctl_command,
     wait_for_pods_deletion,
 )
-from utilities.must_gather import get_must_gather_image_url
 from utilities.network import (
     EthernetNetworkConfigurationPolicy,
     MacPool,
@@ -173,6 +153,7 @@ from utilities.network import (
 from utilities.operator import (
     cluster_with_icsp,
     disable_default_sources_in_operatorhub,
+    get_hco_csv_name_by_version,
     get_machine_config_pool_by_name,
 )
 from utilities.ssp import get_data_import_crons, get_ssp_resource
@@ -181,17 +162,13 @@ from utilities.storage import (
     data_volume,
     default_storage_class,
     get_images_server_url,
-    get_storage_class_with_specified_volume_mode,
     is_snapshot_supported_by_sc,
     re_import_boot_sources,
-    remove_default_storage_classes,
     sc_is_hpp_with_immediate_volume_binding,
     update_default_sc,
 )
 from utilities.virt import (
-    VirtualMachineForCloning,
     VirtualMachineForTests,
-    create_vm_cloning_job,
     fedora_vm_body,
     get_all_virt_pods_with_running_status,
     get_base_templates_list,
@@ -200,7 +177,6 @@ from utilities.virt import (
     get_kubevirt_hyperconverged_spec,
     kubernetes_taint_exists,
     running_vm,
-    target_vm_from_cloning_job,
     vm_instance_from_template,
     wait_for_windows_vm,
 )
@@ -218,7 +194,7 @@ ACCESS_TOKEN = {
     "accessTokenInactivityTimeout": None,
 }
 CNV_NOT_INSTALLED = "CNV not yet installed."
-
+EUS_ERROR_CODE = 98
 NIGHTLY_ART_IMAGE = (
     "quay.io/openshift-release-dev/ocp-release-nightly:iib-int-index-art-operators"
 )
@@ -1464,12 +1440,7 @@ def kubevirt_config_scope_module(kubevirt_hyperconverged_spec_scope_module):
 
 @pytest.fixture()
 def kubevirt_feature_gates(kubevirt_config):
-    return kubevirt_config["developerConfiguration"][FEATURE_GATES]
-
-
-@pytest.fixture(scope="module")
-def kubevirt_feature_gates_scope_module(kubevirt_config_scope_module):
-    return kubevirt_config_scope_module["developerConfiguration"][FEATURE_GATES]
+    return kubevirt_config["developerConfiguration"]["featureGates"]
 
 
 @pytest.fixture(scope="session")
@@ -1586,6 +1557,37 @@ def cluster_storage_classes_names(cluster_storage_classes):
     return [sc.name for sc in cluster_storage_classes]
 
 
+@pytest.fixture()
+def removed_default_storage_classes(admin_client, cluster_storage_classes):
+    sc_resources = []
+    for sc in cluster_storage_classes:
+        if (
+            sc.instance.metadata.get("annotations", {}).get(
+                StorageClass.Annotations.IS_DEFAULT_CLASS
+            )
+            == "true"
+        ):
+            sc_resources.append(
+                ResourceEditor(
+                    patches={
+                        sc: {
+                            "metadata": {
+                                "annotations": {
+                                    StorageClass.Annotations.IS_DEFAULT_CLASS: "false"
+                                },
+                                "name": sc.name,
+                            }
+                        }
+                    }
+                )
+            )
+    for editor in sc_resources:
+        editor.update(backup_resources=True)
+    yield
+    for editor in sc_resources:
+        editor.restore()
+
+
 @pytest.fixture(scope="class")
 def hyperconverged_with_node_placement(
     request, admin_client, hco_namespace, hyperconverged_resource_scope_class
@@ -1645,7 +1647,6 @@ def cluster_sanity_scope_session(
     junitxml_plugin,
     hyperconverged_resource_scope_session,
     installing_cnv,
-    csv_scope_session,
 ):
     """
     Performs various cluster level checks, e.g.: storage class validation, node state, as well as all cnv pod
@@ -1661,7 +1662,6 @@ def cluster_sanity_scope_session(
             junitxml_property=junitxml_plugin,
             hco_status_conditions=hyperconverged_resource_scope_session.instance.status.conditions,
             expected_hco_status=DEFAULT_HCO_CONDITIONS,
-            csv=csv_scope_session,
         )
 
 
@@ -1675,7 +1675,6 @@ def cluster_sanity_scope_module(
     junitxml_plugin,
     hyperconverged_resource_scope_session,
     installing_cnv,
-    csv_scope_session,
 ):
     """
     Performs various cluster level checks, e.g.: storage class validation, node state, as well as all cnv pod
@@ -1691,7 +1690,6 @@ def cluster_sanity_scope_module(
             junitxml_property=junitxml_plugin,
             hco_status_conditions=hyperconverged_resource_scope_session.instance.status.conditions,
             expected_hco_status=DEFAULT_HCO_CONDITIONS,
-            csv=csv_scope_session,
         )
 
 
@@ -1901,7 +1899,18 @@ def must_gather_image_url(is_upstream_distribution, csv_scope_session):
     if is_upstream_distribution:
         return "quay.io/kubevirt/must-gather"
     LOGGER.info(f"Csv name is : {csv_scope_session.name}")
-    return get_must_gather_image_url(csv=csv_scope_session)
+    must_gather_image = [
+        image["image"]
+        for image in csv_scope_session.instance.spec.relatedImages
+        if "must-gather" in image["name"]
+    ]
+    assert must_gather_image, (
+        f"Csv: {csv_scope_session.name}, "
+        f"related images: {csv_scope_session.instance.spec.relatedImages} "
+        "does not have must gather image."
+    )
+
+    return must_gather_image[0]
 
 
 @pytest.fixture
@@ -2026,7 +2035,9 @@ def upgrade_br1test_nad(upgrade_namespace_scope_session, upgrade_bridge_on_all_n
 
 
 @pytest.fixture(scope="session")
-def cnv_upgrade_stream(admin_client, pytestconfig, cnv_current_version):
+def cnv_upgrade_stream(
+    admin_client, pytestconfig, cnv_current_version, cnv_target_version
+):
     """
     Verify if the upgrade can be performed by comparing the current and target versions.
 
@@ -2034,12 +2045,11 @@ def cnv_upgrade_stream(admin_client, pytestconfig, cnv_current_version):
         admin_client: The admin client instance.
         pytestconfig: The pytest configuration object.
         cnv_current_version: The current CNV version.
+        cnv_target_version: The target CNV version.
     """
-    cnv_target_version = pytestconfig.option.cnv_version
 
     upgrade_stream = determine_upgrade_stream(
-        current_version=cnv_current_version,
-        target_version=cnv_target_version,
+        current_version=cnv_current_version, target_version=cnv_target_version
     )
 
     LOGGER.info(
@@ -2052,8 +2062,8 @@ def cnv_upgrade_stream(admin_client, pytestconfig, cnv_current_version):
 
 
 def determine_upgrade_stream(current_version, target_version):
-    current_cnv_version = packaging.version.parse(version=current_version.split("-")[0])
-    target_cnv_version = packaging.version.parse(version=target_version.split("-")[0])
+    current_cnv_version = parse(version=current_version.split("-")[0])
+    target_cnv_version = parse(version=target_version.split("-")[0])
 
     if current_cnv_version.major < target_cnv_version.major:
         return UpgradeStreams.X_STREAM
@@ -2112,13 +2122,22 @@ def rhel_latest_os_params():
 
 
 @pytest.fixture(scope="session")
-def hco_target_version(cnv_target_version):
-    return f"kubevirt-hyperconverged-operator.v{cnv_target_version}"
+def hco_target_csv_name(cnv_target_version):
+    return (
+        get_hco_csv_name_by_version(cnv_target_version=cnv_target_version)
+        if cnv_target_version
+        else None
+    )
 
 
 @pytest.fixture(scope="session")
 def cnv_target_version(pytestconfig):
     return pytestconfig.option.cnv_version
+
+
+@pytest.fixture(scope="session")
+def cnv_channel(pytestconfig):
+    return pytestconfig.option.cnv_channel
 
 
 @pytest.fixture()
@@ -2177,7 +2196,10 @@ def golden_images_data_import_crons_scope_function(
 @pytest.fixture(scope="session")
 def sno_cluster(admin_client):
     return (
-        get_infrastructure().instance.status.infrastructureTopology == "SingleReplica"
+        Infrastructure(
+            client=admin_client, name="cluster"
+        ).instance.status.infrastructureTopology
+        == "SingleReplica"
     )
 
 
@@ -2328,7 +2350,7 @@ def skip_on_ocp_upgrade(pytestconfig):
 @pytest.fixture(scope="session")
 def rhel9_http_image_url():
     return get_http_image_url(
-        image_directory=Images.Rhel.DIR, image_name=Images.Rhel.RHEL9_3_IMG
+        image_directory=Images.Rhel.DIR, image_name=Images.Rhel.RHEL9_2_IMG
     )
 
 
@@ -2457,16 +2479,14 @@ def common_vm_preference_param_dict(request):
         "devices": request.param.get("devices"),
         "features": request.param.get("features"),
         "firmware": request.param.get("firmware"),
-        "machine_type": request.param.get("machine_type"),
+        "machine": request.param.get("machine"),
         "storage_class": request.param.get("storage_class"),
     }
 
 
 @pytest.fixture(scope="session")
 def nightly_art_image_url(openshift_current_version, generated_pulled_secret):
-    ocp_version = packaging.version.parse(
-        version=openshift_current_version.split("-")[0]
-    )
+    ocp_version = parse(version=openshift_current_version.split("-")[0])
     nightly_image = f"{NIGHTLY_ART_IMAGE}-{ocp_version.major}.{ocp_version.minor}"
 
     LOGGER.info(f"Checking image {nightly_image} information.")
@@ -2603,99 +2623,8 @@ def migration_policy_with_bandwidth():
 
 
 @pytest.fixture(scope="session")
-def gpu_nodes(workers_utility_pods, schedulable_nodes):
-    return get_gpu_nodes(util_pods=workers_utility_pods, nodes_list=schedulable_nodes)
-
-
-@pytest.fixture(scope="session")
-def skip_if_no_gpu_node(gpu_nodes):
-    if not gpu_nodes:
-        pytest.skip("Only run on a Cluster with at-least one GPU Worker node")
-
-
-@pytest.fixture(scope="session")
-def cnv_version(cnv_current_version):
-    return packaging.version.parse(version=cnv_current_version)
-
-
-@pytest.fixture()
-def cnv_prometheus_rule_by_name(cnv_prometheus_rules_matrix__function__):
-    prometheus_rule = PrometheusRule(
-        namespace=py_config["hco_namespace"],
-        name=cnv_prometheus_rules_matrix__function__,
-    )
-    assert prometheus_rule.exists
-    return prometheus_rule
-
-
-@pytest.fixture()
-def cnv_alerts_from_prometheus_rule(cnv_prometheus_rule_by_name):
-    alerts = []
-    LOGGER.info(f"Checking rule: {cnv_prometheus_rule_by_name.name}")
-    for group in cnv_prometheus_rule_by_name.instance.spec.groups:
-        alerts.extend([rule for rule in group["rules"] if rule.get("alert")])
-    return alerts
-
-
-@pytest.fixture(scope="session")
 def is_idms_cluster():
     return not cluster_with_icsp()
-
-
-@pytest.fixture(scope="session")
-def available_storage_classes_names():
-    return [[*sc][0] for sc in py_config["storage_class_matrix"]]
-
-
-@pytest.fixture(scope="session")
-def storage_class_with_filesystem_volume_mode(available_storage_classes_names):
-    yield get_storage_class_with_specified_volume_mode(
-        volume_mode=DataVolume.VolumeMode.FILE, sc_names=available_storage_classes_names
-    )
-
-
-@pytest.fixture(scope="module")
-def skip_test_if_no_block_sc(storage_class_with_block_volume_mode):
-    if not storage_class_with_block_volume_mode:
-        pytest.skip("Skip the test: no Storage class with Block volume mode")
-
-
-@pytest.fixture(scope="session")
-def storage_class_with_block_volume_mode(available_storage_classes_names):
-    yield get_storage_class_with_specified_volume_mode(
-        volume_mode=DataVolume.VolumeMode.BLOCK,
-        sc_names=available_storage_classes_names,
-    )
-
-
-@pytest.fixture(scope="class")
-def rhel_vm_with_instancetype_and_preference_for_cloning(
-    namespace, unprivileged_client
-):
-    with cluster_resource(VirtualMachineForCloning)(
-        name=RHEL_WITH_INSTANCETYPE_AND_PREFERENCE,
-        image=Images.Rhel.RHEL9_REGISTRY_GUEST_IMG,
-        namespace=namespace.name,
-        client=unprivileged_client,
-        vm_instance_type=VirtualMachineClusterInstancetype(name=U1_SMALL),
-        vm_preference=VirtualMachineClusterPreference(name=RHEL9_PREFERENCE),
-        os_flavor=OS_FLAVOR_RHEL,
-    ) as vm:
-        running_vm(vm=vm)
-        yield vm
-
-
-@pytest.fixture()
-def removed_default_storage_classes(cluster_storage_classes):
-    with remove_default_storage_classes(
-        cluster_storage_classes=cluster_storage_classes
-    ):
-        yield
-
-
-@pytest.fixture(scope="session")
-def csv_related_images_scope_session(csv_scope_session):
-    return csv_scope_session.instance.spec.relatedImages
 
 
 @pytest.fixture()
@@ -2716,102 +2645,9 @@ def hyperconverged_status_templates_scope_module(
     ]
 
 
-@pytest.fixture(scope="class")
-def vm_for_test(request, namespace, unprivileged_client):
-    vm_name = request.param if request.param else "vm-for-test"
-    with cluster_resource(VirtualMachineForTests)(
-        client=unprivileged_client,
-        name=vm_name,
-        body=fedora_vm_body(name=vm_name),
-        namespace=namespace.name,
-    ) as vm:
-        running_vm(vm=vm)
-        yield vm
-
-
-@pytest.fixture(scope="class")
-def migrated_vm_multiple_times(request, skip_when_one_node, vm_for_test):
-    vmim = []
-    for migration_index in range(request.param):
-        migration_obj = cluster_resource(VirtualMachineInstanceMigration)(
-            name=f"{vm_for_test.name}-{migration_index}",
-            namespace=vm_for_test.namespace,
-            vmi=vm_for_test.vmi,
-            teardown=False,
-        )
-        migration_obj.deploy(wait=True)
-        migration_obj.wait_for_status(
-            status=migration_obj.Status.SUCCEEDED, timeout=TIMEOUT_3MIN
-        )
-        vmim.append(migration_obj)
-        LOGGER.info(f"Migration #{migration_index + 1} done")
-    yield
-    for mig_obj in vmim:
-        mig_obj.clean_up()
-
-
-@pytest.fixture()
-def cloning_job_scope_function(request, namespace):
-    with create_vm_cloning_job(
-        name=f"clone-job-{request.param['source_name']}",
-        namespace=namespace.name,
-        source_name=request.param["source_name"],
-        label_filters=request.param.get("label_filters"),
-        annotation_filters=request.param.get("annotation_filters"),
-    ) as vmc:
-        yield vmc
-
-
-@pytest.fixture(scope="class")
-def cloning_job_scope_class(request, namespace):
-    source_name = request.param["source_name"]
-    with create_vm_cloning_job(
-        name=f"clone-job-{source_name}",
-        namespace=namespace.name,
-        source_name=source_name,
-        label_filters=request.param.get("label_filters"),
-        annotation_filters=request.param.get("annotation_filters"),
-    ) as vmc:
-        yield vmc
-
-
-@pytest.fixture()
-def target_vm_scope_function(cloning_job_scope_function):
-    with target_vm_from_cloning_job(
-        cloning_job=cloning_job_scope_function
-    ) as target_vm:
-        yield target_vm
-
-
-@pytest.fixture(scope="module")
-def snapshot_storage_class_name_scope_module(
-    storage_class_matrix_snapshot_matrix__module__,
-):
-    return [*storage_class_matrix_snapshot_matrix__module__][0]
-
-
-@pytest.fixture(scope="class")
-def rhel_vm_with_cluster_instance_type_and_preference(namespace, unprivileged_client):
-    with cluster_resource(VirtualMachineForTests)(
-        name="rhel-vm-with-clustertype-resources",
-        image=Images.Rhel.RHEL9_REGISTRY_GUEST_IMG,
-        namespace=namespace.name,
-        client=unprivileged_client,
-        vm_instance_type=VirtualMachineClusterInstancetype(
-            name=EXPECTED_CLUSTER_INSTANCE_TYPE_LABELS[INSTANCE_TYPE_STR]
-        ),
-        vm_preference=VirtualMachineClusterPreference(
-            name=EXPECTED_CLUSTER_INSTANCE_TYPE_LABELS[PREFERENCE_STR]
-        ),
-        os_flavor=OS_FLAVOR_RHEL,
-    ) as vm:
-        running_vm(
-            vm=vm,
-            wait_for_interfaces=False,
-            ssh_timeout=TIMEOUT_5MIN,
-            wait_for_cloud_init=True,
-        )
-        yield vm
+@pytest.fixture(scope="session")
+def available_storage_classes_names():
+    return [[*sc][0] for sc in py_config["storage_class_matrix"]]
 
 
 @pytest.fixture(scope="session")
@@ -2823,7 +2659,7 @@ def upgrade_skip_default_sc_setup(pytestconfig):
 def updated_default_storage_class_ocs_virt(
     admin_client,
     upgrade_skip_default_sc_setup,
-    cluster_storage_classes,
+    default_sc,
     available_storage_classes_names,
     ocs_storage_class,
     golden_images_namespace,
@@ -2833,15 +2669,10 @@ def updated_default_storage_class_ocs_virt(
         not upgrade_skip_default_sc_setup
         and ocs_storage_class
         and ocs_storage_class.name in available_storage_classes_names
-        and ocs_storage_class.instance.metadata.get("annotations", {}).get(
-            StorageClass.Annotations.IS_DEFAULT_VIRT_CLASS
-        )
-        != "true"
+        and ocs_storage_class.name != default_sc.name
     ):
-        failed_update_boot_sources = False
-        with remove_default_storage_classes(
-            cluster_storage_classes=cluster_storage_classes
-        ):
+        failed_update_boot_sources = None
+        with update_default_sc(default=False, storage_class=default_sc):
             with update_default_sc(default=True, storage_class=ocs_storage_class):
                 failed_update_boot_sources = re_import_boot_sources(
                     admin_client=admin_client,
@@ -2939,15 +2770,15 @@ def sriov_unused_ifaces(sriov_ifaces):
 
 
 @pytest.fixture(scope="session")
+def nmstate_namespace(admin_client):
+    nmstate_ns = Namespace(name="openshift-nmstate")
+    assert nmstate_ns.exists, "Namespace openshift-nmstate doesn't exist"
+    return nmstate_ns
+
+
+@pytest.fixture(scope="session")
 def machine_config_pools():
     return [
         get_machine_config_pool_by_name(mcp_name="master"),
         get_machine_config_pool_by_name(mcp_name="worker"),
     ]
-
-
-@pytest.fixture(scope="session")
-def nmstate_namespace(admin_client):
-    nmstate_ns = Namespace(name="openshift-nmstate")
-    assert nmstate_ns.exists, "Namespace openshift-nmstate doesn't exist"
-    return nmstate_ns

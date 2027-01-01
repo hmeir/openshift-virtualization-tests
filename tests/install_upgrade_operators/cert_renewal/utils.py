@@ -6,9 +6,9 @@ from base64 import b64decode
 from ocp_resources.api_service import APIService
 from ocp_resources.resource import NamespacedResource
 from ocp_resources.secret import Secret
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_command
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from utilities.constants import TIMEOUT_2MIN, TIMEOUT_10MIN, TIMEOUT_20SEC
 

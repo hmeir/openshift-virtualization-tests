@@ -64,7 +64,7 @@ def vm_with_priority_class(
             "metadata": dv_dict["metadata"],
             "spec": dv_dict["spec"],
         },
-        memory_guest=Images.Rhel.DEFAULT_MEMORY_SIZE,
+        memory_requests=Images.Rhel.DEFAULT_MEMORY_SIZE,
         priority_class_name=vm_priority_class.name,
         body=fedora_vm_body(name=vm_name),
         running=True,

@@ -5,32 +5,29 @@ import shlex
 
 import pytest
 import yaml
-from kubernetes.dynamic.exceptions import ResourceNotFoundError
 from ocp_resources.configmap import ConfigMap
 from ocp_resources.custom_resource_definition import CustomResourceDefinition
 from ocp_resources.pod import Pod
 from ocp_resources.resource import Resource
 from ocp_resources.virtual_machine_instance_types import VirtualMachineInstancetype
 from ocp_resources.virtual_machine_preferences import VirtualMachinePreference
-from ocp_utilities.infra import cluster_resource
+from openshift.dynamic.exceptions import ResourceNotFoundError
 
 import utilities.network
-from tests.install_upgrade_operators.constants import FILE_SUFFIX, SECTION_TITLE
 from tests.install_upgrade_operators.must_gather.utils import (
     BRIDGE_COMMAND,
     MUST_GATHER_VM_NAME_PREFIX,
+    collect_must_gather,
     get_must_gather_dir,
 )
 from tests.utils import create_vms
-from utilities.constants import CLOUD_INIT_DISK_NAME, LINUX_BRIDGE
+from utilities.constants import LINUX_BRIDGE
 from utilities.exceptions import MissingResourceException
-from utilities.hco import ResourceEditorValidateHCOReconcile
 from utilities.infra import (
     ExecCommandOnPod,
+    cluster_resource,
     create_ns,
 )
-from utilities.must_gather import collect_must_gather
-from utilities.storage import add_dv_to_vm
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 LOGGER = logging.getLogger(__name__)
@@ -71,18 +68,6 @@ def collected_cluster_must_gather_with_vms(
 
 @pytest.fixture(scope="class")
 def collected_vm_details_must_gather(
-    must_gather_tmpdir_scope_module,
-    must_gather_image_url,
-):
-    yield collect_must_gather(
-        must_gather_tmpdir=must_gather_tmpdir_scope_module,
-        must_gather_image_url=must_gather_image_url,
-        flag_names=["vms_details"],
-    )
-
-
-@pytest.fixture()
-def collected_vm_details_must_gather_function_scope(
     must_gather_tmpdir_scope_module,
     must_gather_image_url,
 ):
@@ -190,30 +175,6 @@ def must_gather_vm(
         yield vm
 
 
-@pytest.fixture(scope="class")
-def must_gather_vm_scope_class(
-    node_gather_unprivileged_namespace,
-    nodenetworkstate_with_bridge,
-    must_gather_nad,
-    unprivileged_client,
-):
-    name = f"{MUST_GATHER_VM_NAME_PREFIX}-enabled-guest-console-log"
-    networks = {
-        nodenetworkstate_with_bridge.bridge_name: nodenetworkstate_with_bridge.bridge_name
-    }
-
-    with cluster_resource(VirtualMachineForTests)(
-        client=unprivileged_client,
-        namespace=node_gather_unprivileged_namespace.name,
-        name=name,
-        networks=networks,
-        interfaces=sorted(networks.keys()),
-        body=fedora_vm_body(name=name),
-    ) as vm:
-        running_vm(vm=vm)
-        yield vm
-
-
 @pytest.fixture(scope="function")
 def resource_type(request, admin_client):
     resource_type = request.param
@@ -286,8 +247,8 @@ def extracted_data_from_must_gather_file(
     virt_launcher = must_gather_vm.vmi.virt_launcher_pod
     namespace = virt_launcher.namespace
     vm_name = must_gather_vm.name
-    file_suffix = request.param[FILE_SUFFIX]
-    section_title = request.param[SECTION_TITLE]
+    file_suffix = request.param["file_suffix"]
+    section_title = request.param["section_title"]
     base_path = os.path.join(
         collected_vm_details_must_gather,
         f"namespaces/{namespace}/vms/{vm_name}",
@@ -524,114 +485,3 @@ def nftables_ruleset_from_utility_pods(workers_utility_pods):
         ).splitlines()
         for pod in workers_utility_pods
     }
-
-
-@pytest.fixture(scope="class")
-def multiple_disks_vm(namespace, unprivileged_client, data_volume_scope_class):
-    vm_name = "must-gather-multiple-disks-vm"
-    with cluster_resource(VirtualMachineForTests)(
-        client=unprivileged_client,
-        name=vm_name,
-        body=fedora_vm_body(name=vm_name),
-        namespace=namespace.name,
-    ) as vm:
-        add_dv_to_vm(vm=vm, dv_name=data_volume_scope_class.name)
-        running_vm(vm=vm, wait_for_interfaces=False, check_ssh_connectivity=False)
-        yield vm
-
-
-@pytest.fixture()
-def extracted_data_from_must_gather_file_multiple_disks(
-    multiple_disks_vm,
-    collected_vm_details_must_gather_function_scope,
-    nftables_ruleset_from_utility_pods,
-):
-    virt_launcher = multiple_disks_vm.vmi.virt_launcher_pod
-    file_suffix = "blockjob.txt"
-    base_path = os.path.join(
-        collected_vm_details_must_gather_function_scope,
-        f"namespaces/{virt_launcher.namespace}/vms/{multiple_disks_vm.name}",
-    )
-    gathered_data_path = os.path.join(
-        base_path,
-        f"{virt_launcher.name}.{file_suffix}",
-    )
-    try:
-        with open(gathered_data_path) as _file:
-            return _file.read()
-    except FileNotFoundError:
-        LOGGER.error(f"Missing gathered data file on given path {gathered_data_path}")
-        raise
-
-
-@pytest.fixture(scope="class")
-def disks_from_multiple_disks_vm(multiple_disks_vm):
-    disk_names = [
-        name["name"]
-        for name in multiple_disks_vm.instance.spec.template.spec.domain.devices.disks
-    ]
-    if CLOUD_INIT_DISK_NAME in disk_names:
-        disk_names.remove(CLOUD_INIT_DISK_NAME)
-        disk_names.append(f"{multiple_disks_vm.namespace}/{multiple_disks_vm.name}")
-    LOGGER.info(f"Disks in vm: {disk_names}")
-    return disk_names
-
-
-@pytest.fixture(scope="class")
-def collected_vm_details_must_gather_from_vm_node(
-    must_gather_tmpdir_scope_module,
-    must_gather_image_url,
-    must_gather_vm,
-):
-    yield collect_must_gather(
-        must_gather_tmpdir=must_gather_tmpdir_scope_module,
-        must_gather_image_url=must_gather_image_url,
-        flag_names=[f"node-name={must_gather_vm.vmi.node.name}", "vms_details"],
-    )
-
-
-@pytest.fixture()
-def must_gather_vm_files_path(collected_vm_details_must_gather, vm_for_test):
-    return [
-        file
-        for file in os.listdir(
-            os.path.join(
-                collected_vm_details_must_gather,
-                f"namespaces/{vm_for_test.namespace}/vms/{vm_for_test.name}",
-            )
-        )
-    ]
-
-
-@pytest.fixture(scope="class")
-def updated_disable_serial_console_log_false(hyperconverged_resource_scope_class):
-    if hyperconverged_resource_scope_class.instance.spec.virtualMachineOptions.disableSerialConsoleLog:
-        with ResourceEditorValidateHCOReconcile(
-            patches={
-                hyperconverged_resource_scope_class: {
-                    "spec": {
-                        "virtualMachineOptions": {"disableSerialConsoleLog": False}
-                    }
-                }
-            }
-        ):
-            yield
-    else:
-        yield
-
-
-@pytest.fixture()
-def extracted_controller_revision_from_must_gather(
-    collected_vm_details_must_gather,
-    rhel_vm_with_cluster_instance_type_and_preference,
-):
-    base_path = os.path.join(
-        collected_vm_details_must_gather,
-        f"namespaces/{rhel_vm_with_cluster_instance_type_and_preference.namespace}/apps/controllerrevisions",
-    )
-    path_to_controller_revision_file = os.path.join(base_path, os.listdir(base_path)[0])
-    assert os.path.exists(
-        path_to_controller_revision_file
-    ), f"Have not found gathered data file on given path {path_to_controller_revision_file}"
-
-    return path_to_controller_revision_file

@@ -1,11 +1,10 @@
-import contextlib
 import logging
 import re
+import shlex
 import time
 
-from ocp_resources.resource import ResourceEditor
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_utilities.infra import cluster_resource
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from tests.network.utils import update_cloud_init_extra_user_data
 from utilities import console
@@ -13,11 +12,10 @@ from utilities.constants import (
     KUBEMACPOOL_MAC_CONTROLLER_MANAGER,
     LINUX_BRIDGE,
     NODE_TYPE_WORKER_LABEL,
-    SRIOV,
     TIMEOUT_1MIN,
     TIMEOUT_5SEC,
 )
-from utilities.infra import get_pod_by_name_prefix
+from utilities.infra import get_pod_by_name_prefix, run_virtctl_command
 from utilities.network import (
     IfaceNotFound,
     compose_cloud_init_data_dict,
@@ -120,59 +118,25 @@ def create_vm_with_secondary_interface_on_setup(
 
 
 def hot_plug_interface(
-    vm,
-    hot_plugged_interface_name,
-    net_attach_def_name,
-    sriov=False,
+    vm_name, hot_plugged_interface_name, net_attach_def_name, namespace_name
 ):
-    interface_type = SRIOV if sriov else "bridge"
-    interfaces = vm.get_interfaces()
-    interfaces.append({interface_type: {}, "name": hot_plugged_interface_name})
-    networks = vm.instance.spec.template.spec.networks
-    networks.append(
-        {
-            "multus": {"networkName": net_attach_def_name},
-            "name": hot_plugged_interface_name,
-        }
+    hot_plug_command = shlex.split(
+        f"addinterface {vm_name} "
+        f"--name {hot_plugged_interface_name} "
+        f"--network-attachment-definition-name {net_attach_def_name}"
     )
+    res, _, _ = run_virtctl_command(command=hot_plug_command, namespace=namespace_name)
+    assert res
 
-    update_hot_plug_config_in_vm(vm=vm, interfaces=interfaces, networks=networks)
 
-
-def hot_unplug_interface(vm, hot_plugged_interface_name):
-    interfaces = vm.get_interfaces()
-    unplugged_interface = next(
-        interface
-        for interface in interfaces
-        if interface["name"] == hot_plugged_interface_name
+def hot_unplug_interface(vm_name, hot_plugged_interface_name, namespace_name):
+    hot_unplug_command = shlex.split(
+        f"removeinterface {vm_name} --name {hot_plugged_interface_name}"
     )
-    unplugged_interface.update(dict(state="absent"))
-    update_hot_plug_config_in_vm(vm=vm, interfaces=interfaces)
-
-
-def update_hot_plug_config_in_vm(vm, interfaces, networks=None):
-    spec_dict = {
-        "domain": {
-            "devices": {
-                "interfaces": interfaces,
-            }
-        },
-    }
-
-    if networks:
-        spec_dict.update({"networks": networks})
-
-    ResourceEditor(
-        patches={
-            vm: {
-                "spec": {
-                    "template": {
-                        "spec": spec_dict,
-                    }
-                }
-            }
-        }
-    ).update()
+    res, _, _ = run_virtctl_command(
+        command=hot_unplug_command, namespace=namespace_name
+    )
+    assert res
 
 
 def create_bridge_interface_for_hot_plug(
@@ -217,13 +181,12 @@ def hot_plug_interface_and_set_address(
     hot_plugged_interface_name,
     net_attach_def_name,
     ipv4_address,
-    sriov=False,
 ):
     hot_plug_interface(
-        vm=vm,
+        vm_name=vm.name,
         hot_plugged_interface_name=hot_plugged_interface_name,
         net_attach_def_name=net_attach_def_name,
-        sriov=sriov,
+        namespace_name=vm.namespace,
     )
     wait_for_interface_hot_plug_completion(
         vmi=vm.vmi, interface_name=hot_plugged_interface_name
@@ -245,7 +208,6 @@ def get_guest_vm_interface_name_by_vmi_interface_name(vm, vm_interface_name):
     raise IfaceNotFound(name=vm_interface_name)
 
 
-@contextlib.contextmanager
 def create_vm_for_hot_plug(
     namespace_name,
     vm_name,
@@ -280,8 +242,8 @@ def check_mac_released(
         return True
 
 
-def search_hot_plugged_interface_in_vmi(vm, interface_name):
-    vm_interfaces = vm.vmi.instance.spec.domain.devices.get("interfaces", [])
+def search_hot_plugged_interface_in_vm(vm, interface_name):
+    vm_interfaces = vm.instance.spec.template.spec.domain.devices.get("interfaces", [])
     if len(vm_interfaces) < 2:
         LOGGER.error(f"VM {vm.name} has only primary interface.")
         raise IfaceNotFound(name=interface_name)
@@ -314,7 +276,7 @@ def get_kubemacpool_controller_log(
 
 def get_primary_and_hot_plugged_mac_addresses(vm, hot_plugged_interface):
     primary_interface = vm.instance.spec.template.spec.domain.devices.interfaces[0]
-    hot_plugged_interface_mac = search_hot_plugged_interface_in_vmi(
+    hot_plugged_interface_mac = search_hot_plugged_interface_in_vm(
         vm=vm,
         interface_name=hot_plugged_interface,
     ).macAddress
@@ -322,25 +284,3 @@ def get_primary_and_hot_plugged_mac_addresses(vm, hot_plugged_interface):
         {primary_interface.name: primary_interface.macAddress},
         {hot_plugged_interface: hot_plugged_interface_mac},
     ]
-
-
-def create_vm_with_hot_plugged_sriov_interface(
-    namespace_name,
-    vm_name,
-    sriov_network_for_hot_plug,
-    ipv4_address,
-    client,
-):
-    with create_vm_for_hot_plug(
-        namespace_name=namespace_name,
-        vm_name=vm_name,
-        client=client,
-    ) as vm:
-        hot_plug_interface_and_set_address(
-            vm=vm,
-            hot_plugged_interface_name=sriov_network_for_hot_plug.name,
-            net_attach_def_name=f"{namespace_name}/{sriov_network_for_hot_plug.name}",
-            ipv4_address=ipv4_address,
-            sriov=True,
-        )
-        yield vm

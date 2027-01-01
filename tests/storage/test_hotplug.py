@@ -33,7 +33,7 @@ pytestmark = pytest.mark.post_upgrade
 
 def is_dv_migratable(dv):
     return (
-        cluster_resource(StorageProfile)(dv.storage_class)
+        cluster_resource(StorageProfile)(name=dv.storage_class)
         .claim_property_sets[0]
         .get("accessModes")[0]
         == DataVolume.AccessMode.RWX

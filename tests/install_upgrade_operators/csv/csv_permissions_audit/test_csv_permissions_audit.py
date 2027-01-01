@@ -12,8 +12,13 @@ from utilities.constants import (
     CDI_OPERATOR,
     HOSTPATH_PROVISIONER_OPERATOR,
 )
+from utilities.infra import is_jira_open
 
 LOGGER = logging.getLogger(__name__)
+
+JIRA_LINKS = {
+    "kubevirt-operator": "CNV-23061",
+}
 
 
 @pytest.fixture()
@@ -38,12 +43,10 @@ def csv_permissions():
 def test_global_csv_permissions(
     cnv_operators_matrix__function__, global_permission_from_csv
 ):
-    if (
-        cnv_operators_matrix__function__ == HOSTPATH_PROVISIONER_OPERATOR
-        or cnv_operators_matrix__function__ == "kubevirt-operator"
-    ):
+    if cnv_operators_matrix__function__ == HOSTPATH_PROVISIONER_OPERATOR:
         pytest.skip(
-            f"{cnv_operators_matrix__function__} global permission validation is not addressed in current branch"
+            f"Global permissions found with {cnv_operators_matrix__function__} would"
+            " not be fixed in current branch"
         )
     error_message = f"Found global permission for {cnv_operators_matrix__function__}"
     errors = {}
@@ -64,4 +67,8 @@ def test_global_csv_permissions(
             errors[key] = error_list
     if errors:
         LOGGER.error(yaml.dump(errors))
+        if cnv_operators_matrix__function__ in JIRA_LINKS.keys() and is_jira_open(
+            jira_id=JIRA_LINKS[cnv_operators_matrix__function__]
+        ):
+            pytest.xfail(error_message)
         raise AssertionError(error_message)

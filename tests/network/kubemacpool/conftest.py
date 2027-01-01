@@ -1,9 +1,14 @@
 import pytest
+from ocp_resources.deployment import Deployment
 from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.resource import ResourceEditor
 from ocp_utilities.infra import cluster_resource
 
-from utilities.constants import KMP_VM_ASSIGNMENT_LABEL, LINUX_BRIDGE
+from utilities.constants import (
+    CLUSTER_NETWORK_ADDONS_OPERATOR,
+    KMP_VM_ASSIGNMENT_LABEL,
+    LINUX_BRIDGE,
+)
 from utilities.hco import ResourceEditorValidateHCOReconcile
 from utilities.infra import create_ns, name_prefix
 from utilities.network import network_device, network_nad
@@ -328,3 +333,10 @@ def cnao_down(cnao_deployment):
         yield
 
     cnao_deployment.wait_for_replicas()
+
+
+@pytest.fixture(scope="module")
+def cnao_deployment(hco_namespace):
+    return Deployment(
+        namespace=hco_namespace.name, name=CLUSTER_NETWORK_ADDONS_OPERATOR
+    )

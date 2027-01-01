@@ -12,7 +12,7 @@ DV_PARAMS = {
     "dv_size": Images.Cirros.DEFAULT_DV_SIZE,
 }
 
-FEDORA_IMAGE = "quay.io/openshift-cnv/qe-cnv-tests-fedora:39"
+FEDORA_IMAGE = "quay.io/openshift-cnv/qe-cnv-tests-fedora:38"
 
 ADMIN_NAMESPACE_PARAM = {"use_unprivileged_client": False}
 
@@ -24,4 +24,6 @@ HPP_STORAGE_CLASSES = [
 ]
 
 REGISTRY_STR = "registry"
+
+CDI_UPLOAD = "cdi-upload"
 INTERNAL_HTTP_CONFIGMAP_NAME = "internal-https-configmap"

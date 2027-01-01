@@ -3,14 +3,14 @@ import difflib
 import glob
 import logging
 import os
-import re
 from collections import defaultdict
 
 import pytest
 import yaml
-from kubernetes.dynamic.client import ResourceField
 from ocp_resources.resource import Resource
 from ocp_resources.service import Service
+from ocp_utilities.must_gather import run_must_gather
+from openshift.dynamic.client import ResourceField
 
 from utilities.constants import NamespacesNames
 from utilities.data_collector import get_data_collector_dict
@@ -24,28 +24,7 @@ VALIDATE_FIELDS = (("spec",),) + VALIDATE_UID_NAME
 TABLE_IP_FILTER = "table ip filter"
 TABLE_IP_NAT = "table ip nat"
 BRIDGE_COMMAND = "bridge link show"
-BLOCKJOB_TXT = "blockjob.txt"
-BRIDGE_TXT = "bridge.txt"
-CAPABILITIES_XML = "capabilities.xml"
-DOMBLKLIST_TXT = "domblklist.txt"
-DOMCAPABILITIES_XML = "domcapabilities.xml"
-DOMJOBINFO_TXT = "domjobinfo.txt"
-DUMPXML_XML = "dumpxml.xml"
-IP_TXT = "ip.txt"
-LIST_TXT = "list.txt"
-RULETABLES_TXT = "ruletables.txt"
-FILE_NAMES_TO_CHECK = [
-    BLOCKJOB_TXT,
-    BRIDGE_TXT,
-    CAPABILITIES_XML,
-    DOMBLKLIST_TXT,
-    DOMCAPABILITIES_XML,
-    DOMJOBINFO_TXT,
-    DUMPXML_XML,
-    IP_TXT,
-    LIST_TXT,
-    RULETABLES_TXT,
-]
+
 # TODO: this is a workaround for an openshift bug
 # An issue was opened in openshift for this:
 # https://github.com/openshift/openshift-restclient-python/issues/320
@@ -299,6 +278,48 @@ def compare_webhook_svc_contents(
             continue
 
 
+def get_must_gather_output_file(path):
+    return f"{path}/../output.log"
+
+
+def get_must_gather_output_dir(must_gather_path):
+    for item in os.listdir(must_gather_path):
+        new_path = os.path.join(must_gather_path, item)
+        if os.path.isdir(new_path):
+            return new_path
+    raise FileNotFoundError(f"No log directory was created in '{must_gather_path}'")
+
+
+def collect_must_gather(
+    must_gather_tmpdir,
+    must_gather_image_url,
+    script_name="/usr/bin/gather",
+    flag_names=None,
+):
+    """
+    Run must gather command and puts the content in directory.
+
+    Args:
+        must_gather_tmpdir (str): tmp dir for must gather data
+        must_gather_image_url (str): image url for must gather command
+        script_name (str): must-gather script name or path
+        flag_names (list, optional): list of must-gather flags
+
+    Returns:
+        str: output directory with must gather content
+    """
+    output = run_must_gather(
+        image_url=must_gather_image_url,
+        target_base_dir=must_gather_tmpdir,
+        script_name=script_name,
+        flag_names=flag_names,
+    )
+
+    with open(os.path.join(must_gather_tmpdir, "output.log"), "w") as _file:
+        _file.write(output)
+    return get_must_gather_output_dir(must_gather_path=must_gather_tmpdir)
+
+
 def validate_files_collected(base_path, vm_list, nftables_ruleset_from_utility_pods):
     errors = defaultdict(dict)
     for vm in vm_list:
@@ -360,8 +381,8 @@ def assert_files_exists_for_running_vms(base_path, running_vms):
             files_not_collected[vm.name] = files_not_present
 
     assert not files_not_collected, (
-        f"Files are not present:{files_not_collected} for "
-        f"running VM's. Current data:{files_info}"
+        f"Files are not present:{files_not_collected} for running VM's. Current "
+        f"data: {files_info}"
     )
 
 
@@ -498,128 +519,3 @@ def get_must_gather_dir(directory_name):
     data_collector_dict = get_data_collector_dict()
     base_directory = data_collector_dict["data_collector_base_directory"]
     return os.path.join(base_directory, directory_name)
-
-
-def validate_guest_console_logs_collected(collected_vm_details_must_gather, vm):
-    virt_launcher_pod = vm.vmi.virt_launcher_pod
-    guest_console_log = "guest-console-log"
-    base_path = os.path.join(
-        collected_vm_details_must_gather,
-        f"namespaces/{virt_launcher_pod.namespace}/pods/"
-        f"{virt_launcher_pod.name}/{guest_console_log}/{guest_console_log}/logs/",
-    )
-    missing_files = []
-    files_to_search_path = [
-        f"{os.path.join(base_path, 'current.log')}",
-        f"{os.path.join(base_path, 'previous.log')}",
-    ]
-    for path in files_to_search_path:
-        if not os.path.exists(path):
-            missing_files.append(path)
-    assert not (
-        missing_files
-    ), f"Following guest-console-log files are missing: {missing_files}"
-    assert os.path.getsize(files_to_search_path[0]) > 0
-
-
-def check_disks_exists_in_blockjob_file(
-    disks_from_multiple_disks_vm, extracted_data_from_must_gather_file_multiple_disks
-):
-    assert disks_from_multiple_disks_vm
-    mismatches = []
-    for disk in disks_from_multiple_disks_vm:
-        # Make sure that gathered data roughly matches expected format.
-        matches = re.search(
-            disk,
-            extracted_data_from_must_gather_file_multiple_disks,
-            re.MULTILINE | re.IGNORECASE,
-        )
-        LOGGER.info(f"Results from search: " f"{matches}")
-        if not matches:
-            mismatches.append(disk)
-
-    assert not mismatches, (
-        f"Gathered disks that not matching expected format:\n {mismatches}, "
-        f"data extracted: {extracted_data_from_must_gather_file_multiple_disks}"
-    )
-
-
-def extracted_data_from_must_gather_on_vm_node(
-    collected_vm_details_must_gather_from_vm_node,
-    must_gather_vm,
-):
-    virt_launcher = must_gather_vm.vmi.virt_launcher_pod
-    base_path = os.path.join(
-        collected_vm_details_must_gather_from_vm_node,
-        f"namespaces/{virt_launcher.namespace}/vms/{must_gather_vm.name}",
-    )
-    empty_files = []
-    missing_files = []
-    for file in FILE_NAMES_TO_CHECK:
-        gathered_data_path = os.path.join(
-            base_path,
-            f"{virt_launcher.name}.{file}",
-        )
-        if not os.path.exists(gathered_data_path):
-            missing_files.append(file)
-        if not os.path.getsize(gathered_data_path):
-            empty_files.append(file)
-    assert not (
-        empty_files or missing_files
-    ), f"There are missing/empty files: Missing:{missing_files}, empty: {empty_files}"
-
-
-def missing_and_duplicate_files(
-    missing_files, duplicate_files, file_name, file_str, must_gather_vm_file_list
-):
-    file_counter = [
-        file for file in must_gather_vm_file_list if file.endswith(file_str)
-    ]
-    if not file_counter:
-        missing_files.append(file_name)
-    elif len(file_counter) > 1:
-        duplicate_files.append(file_name)
-
-
-def check_no_duplicate_and_missing_files_collected_from_migrated_vm(
-    must_gather_vm_file_list, vm_namespace, vm_name
-):
-    missing_files = []
-    duplicate_files = []
-    missing_and_duplicate_files(
-        missing_files=missing_files,
-        duplicate_files=duplicate_files,
-        file_name=f"{vm_namespace}_{vm_name}.log",
-        file_str=f"{vm_name}.log",
-        must_gather_vm_file_list=must_gather_vm_file_list,
-    )
-    for file in FILE_NAMES_TO_CHECK:
-        missing_and_duplicate_files(
-            missing_files=missing_files,
-            duplicate_files=duplicate_files,
-            file_name=file,
-            file_str=f".{file}",
-            must_gather_vm_file_list=must_gather_vm_file_list,
-        )
-    assert not (duplicate_files or missing_files), (
-        f"Possible missing/duplicate files found for migrated vm {vm_name}, duplicates: {duplicate_files},"
-        f" missing: {missing_files}"
-    )
-
-
-def validate_no_empty_files_collected_must_gather_vm(
-    vm, must_gather_vm_file_list, must_gather_vm_path
-):
-    namespace = vm.namespace
-    vm_name = vm.name
-    empty_files = []
-    base_path = os.path.join(
-        must_gather_vm_path,
-        f"namespaces/{namespace}/vms/{vm_name}",
-    )
-    for file in must_gather_vm_file_list:
-        if file == "log":
-            continue
-        if not os.path.getsize(os.path.join(base_path, file)):
-            empty_files.append(file)
-    assert not empty_files, f"Empty files gathered: {empty_files}"

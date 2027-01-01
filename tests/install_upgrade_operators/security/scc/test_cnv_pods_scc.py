@@ -72,6 +72,6 @@ def test_pods_scc_in_allowlist(pods_not_whitelisted_or_anyuid):
     Validate that Pods in openshift-cnv have SCC from a predefined allowlist
     """
     assert not pods_not_whitelisted_or_anyuid, (
-        "Pods not conforming to SCC annotation "
-        f"conditions: pods={pods_not_whitelisted_or_anyuid}"
+        "Pods not conforming to SCC annotation conditions: "
+        f"pods={pods_not_whitelisted_or_anyuid}"
     )

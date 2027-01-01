@@ -3,13 +3,13 @@
 import logging
 
 import pytest
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_utilities.infra import cluster_resource
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from tests.compute.virt.general.log_verbosity.constants import (
     VIRT_LOG_VERBOSITY_LEVEL_6,
 )
-from utilities.constants import MIGRATION_POLICY_VM_LABEL, TIMEOUT_30SEC
+from utilities.constants import MIGRATION_POLICY_VM_LABEL, TIMEOUT_1MIN, TIMEOUT_5SEC
 from utilities.virt import (
     VirtualMachineForTests,
     fedora_vm_body,
@@ -21,9 +21,10 @@ LOGGER = logging.getLogger(__name__)
 
 
 def find_missing_progress_keys_in_pod_log(pod):
+    pod_log = pod.log(container="compute")
     missing_keys = list(
         filter(
-            lambda key: key not in pod.log(container="compute"),
+            lambda key: key not in pod_log,
             [
                 "TimeElapsed",
                 "DataProcessed",
@@ -49,8 +50,8 @@ def find_missing_progress_keys_in_pod_log(pod):
 
 def wait_for_all_progress_keys_in_pod_log(pod):
     samples = TimeoutSampler(
-        wait_timeout=TIMEOUT_30SEC,
-        sleep=4,
+        wait_timeout=TIMEOUT_1MIN,
+        sleep=TIMEOUT_5SEC,
         func=find_missing_progress_keys_in_pod_log,
         pod=pod,
     )
@@ -83,6 +84,11 @@ def vm_for_migration_progress_test(
 
 
 @pytest.fixture()
+def source_pod_log_verbosity_test(vm_for_migration_progress_test):
+    return vm_for_migration_progress_test.vmi.virt_launcher_pod
+
+
+@pytest.fixture()
 def migrated_vm_with_policy(
     migration_policy_with_bandwidth, vm_for_migration_progress_test
 ):
@@ -94,13 +100,7 @@ def migrated_vm_with_policy(
 @pytest.mark.parametrize(
     "updated_log_verbosity_config",
     [
-        pytest.param(
-            {
-                "kubevirt": {
-                    "virtLauncher": VIRT_LOG_VERBOSITY_LEVEL_6,
-                }
-            }
-        ),
+        pytest.param("component"),
     ],
     indirect=True,
 )
@@ -124,8 +124,7 @@ class TestProgressOfMigrationInVirtLauncher:
         skip_if_no_common_cpu,
         updated_log_verbosity_config,
         vm_for_migration_progress_test,
+        source_pod_log_verbosity_test,
         migrated_vm_with_policy,
     ):
-        wait_for_all_progress_keys_in_pod_log(
-            pod=vm_for_migration_progress_test.vmi.virt_launcher_pod
-        )
+        wait_for_all_progress_keys_in_pod_log(pod=source_pod_log_verbosity_test)

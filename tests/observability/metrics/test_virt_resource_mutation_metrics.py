@@ -15,23 +15,23 @@ from ocp_resources.ssp import SSP
 from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from tests.observability.metrics.utils import (
-    COUNT_THREE,
-    COUNT_TWO,
     KUBEVIRT_CR_ALERT_NAME,
     get_changed_mutation_component_value,
     wait_for_summary_count_to_be_expected,
 )
+from tests.observability.utils import validate_alerts
 from utilities.constants import (
     CDI_KUBEVIRT_HYPERCONVERGED,
-    COUNT_FIVE,
     SSP_KUBEVIRT_HYPERCONVERGED,
     TIMEOUT_3MIN,
     VIRTCTL_CLI_DOWNLOADS,
 )
-from utilities.monitoring import validate_alerts
 
 pytestmark = pytest.mark.sno
 LOGGER = logging.getLogger(__name__)
+COUNT_FIVE = 5
+COUNT_THREE = 3
+COUNT_TWO = 2
 
 COMPONENT_CONFIG = {
     "ssp": {
@@ -79,7 +79,7 @@ COMPONENT_CONFIG = {
             "comp_name": "priorityclass/kubevirt-cluster-critical",
             "name": "kubevirt-cluster-critical",
             "resource": PriorityClass,
-            "count": COUNT_TWO,
+            "count": COUNT_FIVE,
         },
     },
     "console_cli_download": {

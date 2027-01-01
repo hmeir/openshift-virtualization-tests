@@ -10,8 +10,9 @@ from ocp_resources.persistent_volume import PersistentVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.pod import Pod
 from ocp_resources.resource import ResourceEditor
+from ocp_resources.utils import TimeoutSampler
 from ocp_utilities.infra import cluster_resource
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
+from pytest_testconfig import py_config
 
 from utilities.constants import (
     HOSTPATH_PROVISIONER_CSI,
@@ -19,20 +20,16 @@ from utilities.constants import (
     HPP_POOL,
     TIMEOUT_1MIN,
     TIMEOUT_2MIN,
+    TIMEOUT_5MIN,
     Images,
 )
 from utilities.infra import (
     ExecCommandOnPod,
     get_http_image_url,
+    get_pod_by_name_prefix,
     get_resources_by_name_prefix,
 )
-from utilities.storage import (
-    check_disk_count_in_vm,
-    create_dv,
-    verify_hpp_pool_health,
-    verify_hpp_pool_pvcs_are_bound,
-    wait_for_hpp_pods,
-)
+from utilities.storage import check_disk_count_in_vm, create_dv
 
 LOGGER = logging.getLogger(__name__)
 
@@ -168,6 +165,18 @@ def wait_for_hpp_csi_pods_to_be_running(hco_namespace, schedulable_nodes):
     )
 
 
+def wait_for_hpp_pods(client, pod_prefix):
+    return TimeoutSampler(
+        wait_timeout=TIMEOUT_2MIN,
+        sleep=3,
+        func=get_pod_by_name_prefix,
+        dyn_client=client,
+        namespace=py_config["hco_namespace"],
+        pod_prefix=f"{pod_prefix}-",
+        get_all=True,
+    )
+
+
 def wait_for_hpp_csi_pods_to_be_deleted(client, pod_prefix):
     LOGGER.info(f"Wait for all {pod_prefix} pods to be deleted")
     for hpp_pods in wait_for_hpp_pods(client=client, pod_prefix=pod_prefix):
@@ -187,6 +196,32 @@ def wait_for_hpp_operator_running(client):
             break
 
 
+def wait_for_hpp_pool_pods_to_be_running(client, schedulable_nodes):
+    LOGGER.info(f"Wait for {HPP_POOL} pods to be Running")
+    for hpp_pool_pods in wait_for_hpp_pods(client=client, pod_prefix=HPP_POOL):
+        if len(hpp_pool_pods) == len(schedulable_nodes):
+            for pod in hpp_pool_pods:
+                pod.wait_for_status(status=pod.Status.RUNNING, timeout=TIMEOUT_2MIN)
+            break
+
+
+def verify_hpp_pool_pvcs_are_bound(schedulable_nodes, hco_namespace):
+    LOGGER.info(f"Wait for {HPP_POOL} PVCs to be Bound")
+    pvcs = get_resources_by_name_prefix(
+        prefix=HPP_POOL,
+        namespace=hco_namespace.name,
+        api_resource_name=PersistentVolumeClaim,
+    )
+    num_of_pvcs = len(pvcs)
+    num_of_schedulable_nodes = len(schedulable_nodes)
+    assert num_of_pvcs == num_of_schedulable_nodes, (
+        f"There are {num_of_pvcs} {HPP_POOL} PVCs, but expected to be {num_of_schedulable_nodes}."
+        f"Existing PVC: {[pvc.name for pvc in pvcs]}"
+    )
+    for pvc in pvcs:
+        pvc.wait_for_status(status=pvc.Status.BOUND, timeout=TIMEOUT_5MIN)
+
+
 def delete_hpp_pool_pvcs(hco_namespace):
     LOGGER.info(f"Wait for {HPP_POOL} PVCs to be Deleted")
     pvcs = get_resources_by_name_prefix(
@@ -201,20 +236,14 @@ def delete_hpp_pool_pvcs(hco_namespace):
 def delete_hpp_pool_pvs():
     LOGGER.info(f"Delete {HPP_POOL} PVs")
     for pv in cluster_resource(PersistentVolume).get():
-        pv_instance = pv.exists
-        if pv_instance:
-            pv_claim_ref_name = (
-                pv_instance.get("spec", {}).get("claimRef", {}).get("name")
-            )
-            if (
-                pv_claim_ref_name
-                and pv_claim_ref_name.startswith(HPP_POOL)
-                and pv_instance.status.phase == PersistentVolume.Status.RELEASED
-            ):
-                try:
-                    pv.delete()
-                except TimeoutExpiredError:
-                    LOGGER.info("PV was already cleaned-up")
+        pv_instance = pv.instance
+        pv_claim_ref_name = pv_instance.spec.get("claimRef", {}).get("name")
+        if (
+            pv_claim_ref_name
+            and pv_claim_ref_name.startswith(HPP_POOL)
+            and pv_instance.status.phase == PersistentVolume.Status.RELEASED
+        ):
+            pv.delete()
 
 
 def get_utility_pod_on_specific_node(admin_client, node):
@@ -283,8 +312,11 @@ def verify_hpp_cr_installed_successfully(
         hco_namespace=hco_namespace, schedulable_nodes=schedulable_nodes
     )
     if is_hpp_cr_with_pvc_template(hpp_custom_resource=hpp_custom_resource):
-        verify_hpp_pool_health(
-            admin_client=client,
+        wait_for_hpp_pool_pods_to_be_running(
+            client=client, schedulable_nodes=schedulable_nodes
+        )
+        # Check there are as many 'hpp-pool-' PVCs as schedulable_nodes, and they are Bound
+        verify_hpp_pool_pvcs_are_bound(
             schedulable_nodes=schedulable_nodes,
             hco_namespace=hco_namespace,
         )

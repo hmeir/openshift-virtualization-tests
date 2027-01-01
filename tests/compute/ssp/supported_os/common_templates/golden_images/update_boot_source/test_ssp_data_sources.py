@@ -2,14 +2,14 @@ import logging
 from contextlib import contextmanager
 
 import pytest
-from kubernetes.dynamic.exceptions import ResourceNotFoundError
 from ocp_resources.data_import_cron import DataImportCron
 from ocp_resources.data_source import DataSource
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.resource import ResourceEditor
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_utilities.infra import cluster_resource
+from openshift.dynamic.exceptions import ResourceNotFoundError
 from pytest_testconfig import py_config
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from tests.compute.ssp.constants import PVC_NOT_FOUND_ERROR
 from tests.compute.ssp.supported_os.common_templates.golden_images.update_boot_source.constants import (
@@ -34,7 +34,7 @@ LOGGER = logging.getLogger(__name__)
 TESTS_AUTO_UPDATE_BOOT_SOURCE_NAME = [*py_config["auto_update_data_source_matrix"][0]][
     0
 ]
-DUMMY_VOLUME_NAME = "dummy"
+DUMMY_PVC_NAME = "dummy"
 DATA_SOURCE_MANAGED_BY_CDI_LABEL = (
     f"{DataSource.ApiGroup.CDI_KUBEVIRT_IO}/dataImportCron"
 )
@@ -79,7 +79,7 @@ def opt_in_status_str(opt_in):
 
 
 def wait_for_data_source_reconciliation_after_update(
-    data_source, opt_in, volume_name_before_reconcile=DUMMY_VOLUME_NAME
+    data_source, opt_in, pvc_name_before_reconcile=DUMMY_PVC_NAME
 ):
     LOGGER.info(
         f"{opt_in_status_str(opt_in=opt_in)}: "
@@ -89,7 +89,8 @@ def wait_for_data_source_reconciliation_after_update(
         for sample in TimeoutSampler(
             wait_timeout=TIMEOUT_10MIN,
             sleep=5,
-            func=lambda: data_source.source.name != volume_name_before_reconcile,
+            func=lambda: data_source.instance.spec.source.pvc.name
+            != pvc_name_before_reconcile,
         ):
             if sample:
                 return
@@ -98,36 +99,36 @@ def wait_for_data_source_reconciliation_after_update(
         raise
 
 
-def wait_for_data_source_unchanged_referenced_volume(data_source, volume_name):
+def wait_for_data_source_unchanged_referenced_pvc(data_source, pvc_name):
     try:
         for sample in TimeoutSampler(
             wait_timeout=TIMEOUT_10MIN,
             sleep=5,
-            func=lambda: data_source.source.name != volume_name,
+            func=lambda: data_source.instance.spec.source.pvc.name != pvc_name,
         ):
             if sample:
                 raise ResourceValueError(
-                    f"DataSource {data_source.name} volume reference was updated, "
-                    f"expected {volume_name}, "
+                    f"dataSource {data_source.name} PVC reference was updated, "
+                    f"expected {pvc_name}, "
                     f"spec: {data_source.instance.spec}"
                 )
     except TimeoutExpiredError:
         return
 
 
-def wait_for_data_source_updated_referenced_volume(data_source, volume_name):
+def wait_for_data_source_updated_referenced_pvc(data_source, pvc_name):
     try:
         for sample in TimeoutSampler(
             wait_timeout=TIMEOUT_10MIN,
             sleep=5,
-            func=lambda: data_source.source.name == volume_name,
+            func=lambda: data_source.instance.spec.source.pvc.name == pvc_name,
         ):
             if sample:
                 return
     except TimeoutExpiredError:
         LOGGER.error(
-            f"dataSource {data_source.name} volume reference was not updated, "
-            f"expected {volume_name}, "
+            f"dataSource {data_source.name} PVC reference was not updated, "
+            f"expected {pvc_name}, "
             f"spec: {data_source.instance.spec}"
         )
         raise
@@ -224,14 +225,13 @@ def wait_for_data_import_cron_label_in_data_source_when_opt_in(data_source, opt_
 
 @contextmanager
 def update_data_source(data_source):
-    source = "pvc" if data_source.instance.spec.source.get("pvc") else "snapshot"
     with ResourceEditor(
         patches={
             data_source: {
                 "spec": {
                     "source": {
-                        source: {
-                            "name": DUMMY_VOLUME_NAME,
+                        "pvc": {
+                            "name": DUMMY_PVC_NAME,
                             "namespace": data_source.namespace,
                         }
                     }
@@ -294,8 +294,8 @@ def data_source_by_name_managing_data_import_cron_scope_class(
 
 
 @pytest.fixture(scope="class")
-def data_source_referenced_volume_scope_class(data_source_by_name_scope_class):
-    return data_source_by_name_scope_class.source.name
+def data_source_referenced_pvc_scope_class(data_source_by_name_scope_class):
+    return data_source_by_name_scope_class.instance.spec.source.pvc.name
 
 
 @pytest.fixture(scope="class")
@@ -319,9 +319,9 @@ def opted_out_data_source_scope_class(
             }
         }
     ):
-        wait_for_data_source_updated_referenced_volume(
+        wait_for_data_source_updated_referenced_pvc(
             data_source=data_source_by_name_scope_class,
-            volume_name=created_dv_for_data_import_cron_managed_data_source_scope_class.name,
+            pvc_name=created_dv_for_data_import_cron_managed_data_source_scope_class.name,
         )
         yield
 
@@ -332,7 +332,7 @@ def uploaded_dv_for_dangling_data_source_scope_function(
 ):
     expected_pvc_name = data_source_by_name_scope_function.instance.spec.source.pvc.name
     LOGGER.info(
-        f"Create DV {expected_pvc_name} for DataSource {data_source_by_name_scope_function.name}"
+        f"Create DV {expected_pvc_name} for dataSource {data_source_by_name_scope_function.name}"
     )
     with dv_for_data_source(
         name=expected_pvc_name,
@@ -566,9 +566,9 @@ def test_data_source_with_existing_golden_image_pvc(
     LOGGER.info(
         "Verify DataSource reference is not updated if there's an existing PVC."
     )
-    wait_for_data_source_unchanged_referenced_volume(
+    wait_for_data_source_unchanged_referenced_pvc(
         data_source=data_source_by_name_scope_function,
-        volume_name=created_dv_for_data_import_cron_managed_data_source_scope_function.name,
+        pvc_name=created_dv_for_data_import_cron_managed_data_source_scope_function.name,
     )
 
 
@@ -583,7 +583,7 @@ def test_data_source_with_existing_golden_image_pvc(
 )
 @pytest.mark.usefixtures(
     "data_source_by_name_scope_class",
-    "data_source_referenced_volume_scope_class",
+    "data_source_referenced_pvc_scope_class",
     "disabled_common_boot_image_import_feature_gate_scope_class",
     "created_dv_for_data_import_cron_managed_data_source_scope_class",
     "enabled_common_boot_image_import_feature_gate_scope_class",
@@ -595,14 +595,14 @@ class TestDataSourcesOptInLabel:
         name="TestDataSourcesOptInLabel::test_opt_in_label_data_source_when_pvc_exists"
     )
     def test_opt_in_label_data_source_when_pvc_exists(
-        self, data_source_by_name_scope_class, data_source_referenced_volume_scope_class
+        self, data_source_by_name_scope_class, data_source_referenced_pvc_scope_class
     ):
         LOGGER.info(
             "Verify DataSource is managed by DataImportCron after labelled and a PVC exists."
         )
-        wait_for_data_source_updated_referenced_volume(
+        wait_for_data_source_updated_referenced_pvc(
             data_source=data_source_by_name_scope_class,
-            volume_name=data_source_referenced_volume_scope_class,
+            pvc_name=data_source_referenced_pvc_scope_class,
         )
 
     @pytest.mark.polarion("CNV-8253")
@@ -652,7 +652,7 @@ class TestDataSourcesOptInLabel:
 @pytest.mark.usefixtures(
     "data_source_by_name_scope_class",
     "data_source_by_name_managing_data_import_cron_scope_class",
-    "data_source_referenced_volume_scope_class",
+    "data_source_referenced_pvc_scope_class",
     "disabled_common_boot_image_import_feature_gate_scope_class",
     "created_dv_for_data_import_cron_managed_data_source_scope_class",
     "enabled_common_boot_image_import_feature_gate_scope_class",
@@ -726,5 +726,5 @@ class TestDataSourcesOptOutLabel:
         wait_for_data_source_reconciliation_after_update(
             data_source=data_source_by_name_scope_class,
             opt_in=True,
-            volume_name_before_reconcile=created_dv_for_data_import_cron_managed_data_source_scope_class.name,
+            pvc_name_before_reconcile=created_dv_for_data_import_cron_managed_data_source_scope_class.name,
         )

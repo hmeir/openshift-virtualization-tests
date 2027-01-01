@@ -2,7 +2,6 @@ import json
 import logging
 from contextlib import contextmanager
 
-from kubernetes.dynamic.exceptions import ResourceNotFoundError
 from ocp_resources.cdi import CDI
 from ocp_resources.data_source import DataSource
 from ocp_resources.hyperconverged import HyperConverged
@@ -11,9 +10,10 @@ from ocp_resources.namespace import Namespace
 from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.resource import Resource, ResourceEditor, get_client
 from ocp_resources.ssp import SSP
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_utilities.infra import cluster_resource
+from openshift.dynamic.exceptions import ResourceNotFoundError
 from pytest_testconfig import py_config
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 import utilities.infra
 from utilities.constants import (

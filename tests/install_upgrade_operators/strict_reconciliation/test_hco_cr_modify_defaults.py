@@ -1,7 +1,7 @@
 import logging
 
 import pytest
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 
 from tests.install_upgrade_operators.constants import (
     HCO_CR_CERT_CONFIG_CA_KEY,
@@ -24,6 +24,7 @@ from tests.install_upgrade_operators.strict_reconciliation.constants import (
     COMPLETION_TIMEOUT_PER_GIB_KEY,
     EXPCT_CERTC_DEFAULTS,
     EXPCT_LM_DEFAULTS,
+    FEATURE_GATES,
     FG_WITHHOSTPASSTHROUGHCPU_DEFAULT,
     HCO_MOD_DEFAULT_CA_DUR,
     HCO_MOD_DEFAULT_CA_RB,
@@ -56,7 +57,6 @@ from tests.install_upgrade_operators.utils import (
     get_network_addon_config,
     wait_for_spec_change,
 )
-from utilities.constants import FEATURE_GATES
 from utilities.hco import get_hco_spec
 from utilities.storage import get_hyperconverged_cdi
 from utilities.virt import get_hyperconverged_kubevirt

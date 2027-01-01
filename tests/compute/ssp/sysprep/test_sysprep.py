@@ -7,13 +7,13 @@ import pytest
 from ocp_resources.configmap import ConfigMap
 from ocp_resources.resource import ResourceEditor
 from ocp_resources.secret import Secret
+from ocp_resources.utils import TimeoutSampler
 from ocp_resources.virtual_machine_cluster_preferences import (
     VirtualMachineClusterPreference,
 )
 from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 from pytest_testconfig import py_config
-from timeout_sampler import TimeoutSampler
 
 from tests.os_params import WINDOWS_2019, WINDOWS_2019_OS
 from utilities.constants import OS_FLAVOR_WINDOWS, TCP_TIMEOUT_30SEC, TIMEOUT_5MIN

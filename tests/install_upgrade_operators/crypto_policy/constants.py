@@ -101,8 +101,7 @@ CRYPTO_POLICY_EXPECTED_DICT = {
 }
 
 MIN_TLS_VERSIONS = {
-    # services can't connect with 1.0/1.1, so TLS_OLD_POLICY is set with "1.2"
-    TLS_OLD_POLICY: "1.2",
+    TLS_OLD_POLICY: "1",
     TLS_INTERMEDIATE_POLICY: "1.2",
     TLS_MODERN_POLICY: "1.3",
     TLS_CUSTOM_POLICY: str(float(TLS_CUSTOM_VERSION[-2:]) / 10),

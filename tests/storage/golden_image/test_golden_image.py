@@ -8,7 +8,8 @@ from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 
 from tests.os_params import RHEL_LATEST, RHEL_LATEST_LABELS
-from utilities.constants import PVC, TIMEOUT_20MIN
+from tests.storage.restricted_namespace_cloning.constants import PVC
+from utilities.constants import TIMEOUT_20MIN
 from utilities.storage import ErrorMsg, create_dv, get_images_server_url
 from utilities.virt import wait_for_ssh_connectivity
 

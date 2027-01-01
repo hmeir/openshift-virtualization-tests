@@ -2,9 +2,9 @@
 import logging
 
 import pytest
-from kubernetes.dynamic.exceptions import UnprocessibleEntityError
 from ocp_resources.kubevirt import KubeVirt
 from ocp_utilities.infra import cluster_resource
+from openshift.dynamic.exceptions import UnprocessibleEntityError
 from pytest_testconfig import config as py_config
 
 from tests.compute.ssp.constants import MachineTypesNames

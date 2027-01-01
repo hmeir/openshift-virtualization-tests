@@ -7,7 +7,7 @@ Base templates test
 import logging
 
 import pytest
-from kubernetes.dynamic.exceptions import UnprocessibleEntityError
+from openshift.dynamic.exceptions import UnprocessibleEntityError
 
 from tests.os_params import RHEL_LATEST_LABELS
 from utilities.constants import Images

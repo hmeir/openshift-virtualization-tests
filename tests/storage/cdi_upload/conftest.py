@@ -43,9 +43,10 @@ def download_specified_image(request, tmpdir_factory):
 def uploaded_dv(
     request,
     namespace,
-    storage_class_name_scope_module,
+    storage_class_matrix__module__,
     tmpdir,
 ):
+    storage_class = [*storage_class_matrix__module__][0]
     image_file = request.param.get("image_file")
     dv_name = image_file.split(".")[0].replace("_", "-").lower()
     local_path = f"{tmpdir}/{image_file}"
@@ -56,7 +57,7 @@ def uploaded_dv(
         namespace=namespace.name,
         name=dv_name,
         size=request.param.get("dv_size"),
-        storage_class=storage_class_name_scope_module,
+        storage_class=storage_class,
         image_path=local_path,
         insecure=True,
     ) as res:

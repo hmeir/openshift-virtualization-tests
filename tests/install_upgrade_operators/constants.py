@@ -1,7 +1,5 @@
 from utilities.constants import ENABLE_COMMON_BOOT_IMAGE_IMPORT
 
-SECTION_TITLE = "section_title"
-FILE_SUFFIX = "file_suffix"
 HCO_CR_CERT_CONFIG_CA_KEY = "ca"
 HCO_CR_CERT_CONFIG_KEY = "certConfig"
 HCO_CR_CERT_CONFIG_SERVER_KEY = "server"
@@ -40,7 +38,6 @@ EXPECTED_KUBEVIRT_HARDCODED_FEATUREGATES = [
     "HostDevices",
     "DownwardMetrics",
     "NUMA",
-    "NetworkBindingPlugins",
     "WithHostModelCPU",
     "HypervStrictCheck",
     "VMExport",
@@ -61,8 +58,12 @@ HCO_DEFAULT_FEATUREGATES = {
     WITH_HOST_PASSTHROUGH_CPU: FG_DISABLED,
     "deployVmConsoleProxy": FG_DISABLED,
     "enableManagedTenantQuota": FG_DISABLED,
-    "autoResourceLimits": FG_DISABLED,
-    "alignCPUs": FG_DISABLED,
-    "enableApplicationAwareQuota": FG_DISABLED,
 }
 CUSTOM_DATASOURCE_NAME = "custom-datasource"
+WORKLOAD_UPDATE_STRATEGY_KEY_NAME = "workloadUpdateStrategy"
+
+KONFLUX_IDMS_NAME = "zz-cnv-icsp-fallback"
+KONFLUX_MIRROR_BASE_URL = "quay.io/openshift-virtualization/konflux-builds"
+RH_IDMS_SOURCE = "registry.redhat.io/container-native-virtualization"
+KONFLUX_PIPELINE = "Konflux"
+BREW_MIRROR_BASE_URL = "brew.registry.redhat.io/container-native-virtualization"

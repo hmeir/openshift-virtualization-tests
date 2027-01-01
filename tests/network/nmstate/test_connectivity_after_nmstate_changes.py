@@ -3,8 +3,8 @@ from collections import OrderedDict
 
 import pytest
 from ocp_resources.resource import ResourceEditor
+from ocp_resources.utils import TimeoutSampler
 from ocp_utilities.infra import cluster_resource
-from timeout_sampler import TimeoutSampler
 
 from tests.network.utils import (
     assert_nncp_successfully_configured,

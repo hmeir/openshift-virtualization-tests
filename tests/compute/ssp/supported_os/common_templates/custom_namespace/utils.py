@@ -3,7 +3,7 @@ from contextlib import contextmanager
 
 from ocp_resources.resource import Resource, ResourceEditor
 from ocp_resources.template import Template
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 
 from utilities.constants import TIMEOUT_1MIN, TIMEOUT_2MIN, TIMEOUT_3MIN
 from utilities.hco import wait_for_hco_conditions

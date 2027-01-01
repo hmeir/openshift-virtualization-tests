@@ -3,10 +3,10 @@ import re
 import shlex
 
 import pytest
+from ocp_resources.utils import TimeoutSampler
 from paramiko import ProxyCommandFailure
 from pyhelper_utils.shell import run_ssh_commands
 from pytest_testconfig import py_config
-from timeout_sampler import TimeoutSampler
 
 from tests.compute.utils import get_linux_timezone
 from tests.os_params import (

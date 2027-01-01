@@ -7,12 +7,12 @@ Upload using virtctl
 import logging
 
 import pytest
-from kubernetes.dynamic.exceptions import NotFoundError
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.route import Route
 from ocp_resources.storage_class import StorageClass
 from ocp_utilities.infra import cluster_resource
+from openshift.dynamic.exceptions import NotFoundError
 from pytest_testconfig import config as py_config
 
 import tests.storage.utils as storage_utils
@@ -173,18 +173,19 @@ def test_virtctl_image_upload_dv(
     skip_if_sc_volume_binding_mode_is_wffc,
     download_image,
     namespace,
-    storage_class_name_scope_module,
+    storage_class_matrix__module__,
 ):
     """
     Check that upload a local disk image to a newly created DataVolume
     """
-    dv_name = f"cnv-3724-{storage_class_name_scope_module}"
+    storage_class = [*storage_class_matrix__module__][0]
+    dv_name = f"cnv-3724-{storage_class}"
     with virtctl_upload_dv(
         namespace=namespace.name,
         name=dv_name,
         size="1Gi",
         image_path=LOCAL_PATH,
-        storage_class=storage_class_name_scope_module,
+        storage_class=storage_class,
         insecure=True,
     ) as res:
         check_upload_virtctl_result(result=res)
@@ -246,7 +247,7 @@ def test_virtctl_image_upload_with_exist_dv_image(
 @pytest.mark.gating
 @pytest.mark.polarion("CNV-3728")
 def test_virtctl_image_upload_pvc(
-    download_image, namespace, storage_class_name_scope_module
+    download_image, namespace, storage_class_matrix__module__
 ):
     """
     Check that virtctl can create a new PVC and upload an image to it
@@ -258,7 +259,7 @@ def test_virtctl_image_upload_pvc(
         name=pvc_name,
         size="1Gi",
         image_path=LOCAL_PATH,
-        storage_class=storage_class_name_scope_module,
+        storage_class=[*storage_class_matrix__module__][0],
         insecure=True,
     ) as res:
         check_upload_virtctl_result(result=res)
@@ -271,18 +272,19 @@ def test_virtctl_image_upload_pvc(
 @pytest.mark.sno
 @pytest.mark.polarion("CNV-3725")
 def test_virtctl_image_upload_with_exist_dv(
-    download_image, namespace, storage_class_name_scope_module
+    download_image, namespace, storage_class_matrix__module__
 ):
     """
     Check that virtctl is able to upload a local disk image to an existing DataVolume
     """
+    storage_class = [*storage_class_matrix__module__][0]
     dv_name = "cnv-3725"
     with create_dv(
         source="upload",
         dv_name=dv_name,
         namespace=namespace.name,
         size="1Gi",
-        storage_class=storage_class_name_scope_module,
+        storage_class=storage_class,
     ) as dv:
         dv.wait_for_status(status=DataVolume.Status.UPLOAD_READY, timeout=120)
         with virtctl_upload_dv(
@@ -291,38 +293,30 @@ def test_virtctl_image_upload_with_exist_dv(
             size="1Gi",
             image_path=LOCAL_PATH,
             insecure=True,
-            storage_class=storage_class_name_scope_module,
+            storage_class=storage_class,
             no_create=True,
         ) as res:
             check_upload_virtctl_result(result=res)
-            if not sc_volume_binding_mode_is_wffc(sc=storage_class_name_scope_module):
+            if not sc_volume_binding_mode_is_wffc(sc=storage_class):
                 with storage_utils.create_vm_from_dv(dv=dv, start=True) as vm:
                     check_disk_count_in_vm(vm=vm)
 
 
 @pytest.fixture()
-def empty_pvc(
-    namespace,
-    storage_class_matrix__module__,
-    storage_class_name_scope_module,
-    worker_node1,
-):
+def empty_pvc(namespace, storage_class_matrix__module__, worker_node1):
+    storage_class = [*storage_class_matrix__module__][0]
     with cluster_resource(PersistentVolumeClaim)(
         name="empty-pvc",
         namespace=namespace.name,
-        storage_class=storage_class_name_scope_module,
-        volume_mode=storage_class_matrix__module__[storage_class_name_scope_module][
-            "volume_mode"
-        ],
-        accessmodes=storage_class_matrix__module__[storage_class_name_scope_module][
-            "access_mode"
-        ],
+        storage_class=storage_class,
+        volume_mode=storage_class_matrix__module__[storage_class]["volume_mode"],
+        accessmodes=storage_class_matrix__module__[storage_class]["access_mode"],
         size="1Gi",
         hostpath_node=worker_node1.name
-        if sc_is_hpp_with_immediate_volume_binding(sc=storage_class_name_scope_module)
+        if sc_is_hpp_with_immediate_volume_binding(sc=storage_class)
         else None,
     ) as pvc:
-        if sc_volume_binding_mode_is_wffc(sc=storage_class_name_scope_module):
+        if sc_volume_binding_mode_is_wffc(sc=storage_class):
             # For PVC to bind on WFFC, it must be consumed
             # (this was previously solved by hard coding hostpath_node at all times)
             create_dummy_first_consumer_pod(pvc=pvc)
@@ -336,24 +330,25 @@ def test_virtctl_image_upload_with_exist_pvc(
     empty_pvc,
     download_image,
     namespace,
-    storage_class_name_scope_module,
+    storage_class_matrix__module__,
     schedulable_nodes,
 ):
     """
     Check that virtctl can upload an local disk image to an existing empty PVC
     """
+    storage_class = [*storage_class_matrix__module__][0]
     with virtctl_upload_dv(
         namespace=namespace.name,
         name=empty_pvc.name,
         size="1Gi",
         pvc=True,
         image_path=LOCAL_PATH,
-        storage_class=storage_class_name_scope_module,
+        storage_class=storage_class,
         insecure=True,
         no_create=True,
     ) as res:
         check_upload_virtctl_result(result=res)
-        if not sc_volume_binding_mode_is_wffc(sc=storage_class_name_scope_module):
+        if not sc_volume_binding_mode_is_wffc(sc=storage_class):
             with cluster_resource(VirtualMachineForTests)(
                 name="cnv-3727-vm",
                 namespace=empty_pvc.namespace,
@@ -412,19 +407,20 @@ def test_virtctl_image_upload_dv_with_exist_pvc(
     empty_pvc,
     download_image,
     namespace,
-    storage_class_name_scope_module,
+    storage_class_matrix__module__,
     schedulable_nodes,
 ):
     """
     Check that virtctl fails gracefully when attempting to upload an image to a new data volume
     - PVC with the same name already exists.
     """
+    storage_class = [*storage_class_matrix__module__][0]
     with virtctl_upload_dv(
         namespace=namespace.name,
         name=empty_pvc.name,
         size="1Gi",
         image_path=LOCAL_PATH,
-        storage_class=storage_class_name_scope_module,
+        storage_class=storage_class,
         insecure=True,
     ) as res:
         check_upload_virtctl_result(
@@ -481,16 +477,17 @@ def test_disk_image_after_upload_virtctl(
     unprivileged_client,
     namespace,
     download_image,
-    storage_class_name_scope_module,
+    storage_class_matrix__module__,
     cluster_csi_drivers_names,
 ):
-    dv_name = f"cnv-4033-{storage_class_name_scope_module}"
+    storage_class = [*storage_class_matrix__module__][0]
+    dv_name = f"cnv-4033-{storage_class}"
     with virtctl_upload_dv(
         namespace=namespace.name,
         name=dv_name,
         size="1Gi",
         image_path=LOCAL_PATH,
-        storage_class=storage_class_name_scope_module,
+        storage_class=storage_class,
         insecure=True,
     ) as res:
         check_upload_virtctl_result(result=res)
@@ -498,7 +495,7 @@ def test_disk_image_after_upload_virtctl(
         create_vm_and_verify_image_permission(dv=dv)
         assert_use_populator(
             pvc=dv.pvc,
-            storage_class=storage_class_name_scope_module,
+            storage_class=storage_class,
             cluster_csi_drivers_names=cluster_csi_drivers_names,
         )
 
@@ -517,19 +514,20 @@ def test_disk_image_after_upload_virtctl(
     indirect=True,
 )
 def test_print_response_body_on_error_upload_virtctl(
-    namespace, download_specified_image, storage_class_name_scope_module
+    namespace, download_specified_image, storage_class_matrix__module__
 ):
     """
     Check that CDI now reports validation failures as part of the body response
     in case for instance the disk image virtual size > PVC size > disk size
     """
-    dv_name = f"cnv-4512-{storage_class_name_scope_module}"
+    storage_class = [*storage_class_matrix__module__][0]
+    dv_name = f"cnv-4512-{storage_class}"
     with virtctl_upload_dv(
         namespace=namespace.name,
         name=dv_name,
         size="3G",
         image_path=download_specified_image,
-        storage_class=storage_class_name_scope_module,
+        storage_class=storage_class,
         insecure=True,
     ) as res:
         check_upload_virtctl_result(

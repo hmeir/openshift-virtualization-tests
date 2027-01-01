@@ -26,19 +26,27 @@ COMPUTE_VMS_RUNNING_AFTER_UPGRADE_TEST_NODE_ID = (
     f"{COMPUTE_NODE_ID_PREFIX}::test_is_vm_running_after_upgrade"
 )
 
+VM_RUN_STRATEGY_BEFORE_UPGRADE_NODE_ID = (
+    f"{COMPUTE_NODE_ID_PREFIX}::test_vm_run_strategy_before_upgrade"
+)
 VMS_RUNNING_BEFORE_UPGRADE_TEST_NODE_ID = (
     f"{COMPUTE_NODE_ID_PREFIX}::test_is_vm_running_before_upgrade"
 )
-
+MIGRATION_BEFORE_UPGRADE_TEST_NODE_ID = (
+    f"{COMPUTE_NODE_ID_PREFIX}::test_migration_before_upgrade"
+)
 MIGRATION_AFTER_UPGRADE_TEST_NODE_ID = (
     f"{COMPUTE_NODE_ID_PREFIX}::test_migration_after_upgrade"
 )
-VMI_POD_IMAGE_UPDATES_AFTER_UPGRADE_OPTIN = (
-    f"{COMPUTE_NODE_ID_PREFIX}::test_vmi_pod_image_updates_after_upgrade_optin"
+VM_CONSOLE_BEFORE_UPGRADE_NODE_ID = (
+    f"{COMPUTE_NODE_ID_PREFIX}::test_vm_console_before_upgrade"
+)
+VM_SSH_BEFORE_UPGRADE_NODE_ID = f"{COMPUTE_NODE_ID_PREFIX}::test_vm_ssh_before_upgrade"
+WINDOWS_VM_BEFORE_UPGRADE_NODE_ID = (
+    f"{COMPUTE_NODE_ID_PREFIX}::test_windows_vm_before_upgrade"
 )
 
 POST_UPGRADE_START_TIME_MAX_DELTA = 0.05
-
 MIGRATION_BEFORE_UPGRADE_TEST_ORDERING = [
     IUO_UPGRADE_TEST_ORDERING_NODE_ID,
     "test_migration_before_upgrade",
@@ -61,7 +69,7 @@ class TestUpgradeCompute:
     @pytest.mark.polarion("CNV-2987")
     @pytest.mark.order(before=MIGRATION_BEFORE_UPGRADE_TEST_ORDERING)
     @pytest.mark.dependency(
-        name=f"{COMPUTE_NODE_ID_PREFIX}::test_vm_console_before_upgrade",
+        name=VM_CONSOLE_BEFORE_UPGRADE_NODE_ID,
         depends=[VMS_RUNNING_BEFORE_UPGRADE_TEST_NODE_ID],
         scope=DEPENDENCY_SCOPE_SESSION,
     )
@@ -72,7 +80,7 @@ class TestUpgradeCompute:
     @pytest.mark.polarion("CNV-4208")
     @pytest.mark.order(before=MIGRATION_BEFORE_UPGRADE_TEST_ORDERING)
     @pytest.mark.dependency(
-        name=f"{COMPUTE_NODE_ID_PREFIX}::test_vm_ssh_before_upgrade",
+        name=VM_SSH_BEFORE_UPGRADE_NODE_ID,
         depends=[VMS_RUNNING_BEFORE_UPGRADE_TEST_NODE_ID],
         scope=DEPENDENCY_SCOPE_SESSION,
     )
@@ -82,7 +90,7 @@ class TestUpgradeCompute:
     @pytest.mark.polarion("CNV-2975")
     @pytest.mark.order(before=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
     @pytest.mark.dependency(
-        name=f"{COMPUTE_NODE_ID_PREFIX}::test_migration_before_upgrade",
+        name=MIGRATION_BEFORE_UPGRADE_TEST_NODE_ID,
         depends=[VMS_RUNNING_BEFORE_UPGRADE_TEST_NODE_ID],
         scope=DEPENDENCY_SCOPE_SESSION,
     )
@@ -99,9 +107,7 @@ class TestUpgradeCompute:
 
     @pytest.mark.polarion("CNV-6999")
     @pytest.mark.order(before=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
-    @pytest.mark.dependency(
-        name=f"{COMPUTE_NODE_ID_PREFIX}::test_vm_run_strategy_before_upgrade"
-    )
+    @pytest.mark.dependency(name=VM_RUN_STRATEGY_BEFORE_UPGRADE_NODE_ID)
     def test_vm_run_strategy_before_upgrade(
         self,
         skip_if_sno_cluster,
@@ -116,9 +122,7 @@ class TestUpgradeCompute:
 
     @pytest.mark.polarion("CNV-7243")
     @pytest.mark.order(before=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
-    @pytest.mark.dependency(
-        name=f"{COMPUTE_NODE_ID_PREFIX}::test_windows_vm_before_upgrade"
-    )
+    @pytest.mark.dependency(name=WINDOWS_VM_BEFORE_UPGRADE_NODE_ID)
     def test_windows_vm_before_upgrade(
         self,
         skip_on_psi_cluster,
@@ -175,7 +179,7 @@ class TestUpgradeCompute:
         depends=[
             IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID,
             COMPUTE_VMS_RUNNING_AFTER_UPGRADE_TEST_NODE_ID,
-            f"{COMPUTE_NODE_ID_PREFIX}::test_vm_console_before_upgrade",
+            VM_CONSOLE_BEFORE_UPGRADE_NODE_ID,
         ],
         scope=DEPENDENCY_SCOPE_SESSION,
     )
@@ -185,16 +189,13 @@ class TestUpgradeCompute:
 
     @pytest.mark.polarion("CNV-4209")
     @pytest.mark.order(
-        after=[
-            IMAGE_UPDATE_AFTER_UPGRADE_NODE_ID,
-            IUO_CNV_ALERT_ORDERING_NODE_ID,
-        ]
+        after=[IMAGE_UPDATE_AFTER_UPGRADE_NODE_ID, IUO_CNV_ALERT_ORDERING_NODE_ID]
     )
     @pytest.mark.dependency(
         depends=[
             IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID,
             COMPUTE_VMS_RUNNING_AFTER_UPGRADE_TEST_NODE_ID,
-            f"{COMPUTE_NODE_ID_PREFIX}::test_vm_ssh_before_upgrade",
+            VM_SSH_BEFORE_UPGRADE_NODE_ID,
         ],
         scope=DEPENDENCY_SCOPE_SESSION,
     )
@@ -208,7 +209,7 @@ class TestUpgradeCompute:
     @pytest.mark.dependency(
         depends=[
             IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID,
-            f"{COMPUTE_NODE_ID_PREFIX}::test_vm_run_strategy_before_upgrade",
+            VM_RUN_STRATEGY_BEFORE_UPGRADE_NODE_ID,
         ],
         scope=DEPENDENCY_SCOPE_SESSION,
     )
@@ -231,7 +232,7 @@ class TestUpgradeCompute:
     @pytest.mark.dependency(
         depends=[
             IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID,
-            f"{COMPUTE_NODE_ID_PREFIX}::test_windows_vm_before_upgrade",
+            WINDOWS_VM_BEFORE_UPGRADE_NODE_ID,
         ],
         scope=DEPENDENCY_SCOPE_SESSION,
     )
@@ -252,7 +253,7 @@ class TestUpgradeCompute:
     @pytest.mark.dependency(
         depends=[
             IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID,
-            f"{COMPUTE_NODE_ID_PREFIX}::test_migration_before_upgrade",
+            MIGRATION_BEFORE_UPGRADE_TEST_NODE_ID,
         ],
         scope=DEPENDENCY_SCOPE_SESSION,
     )
@@ -305,7 +306,8 @@ class TestUpgradeCompute:
         self, base_templates, base_templates_after_upgrade
     ):
         LOGGER.info(
-            f"Comparing default value for parameter {DATA_SOURCE_NAME} in base templates before and after upgrade"
+            f"Comparing default value for parameter {DATA_SOURCE_NAME} "
+            f"in base templates before and after upgrade"
         )
         mismatching_templates = mismatching_src_pvc_names(
             pre_upgrade_templates=base_templates,
@@ -314,5 +316,6 @@ class TestUpgradeCompute:
 
         if mismatching_templates:
             raise ResourceValueError(
-                f"Golden image default {DATA_SOURCE_NAME} mismatch after upgrade:\n{mismatching_templates}"
+                f"Golden image default {DATA_SOURCE_NAME} "
+                f"mismatch after upgrade:\n{mismatching_templates}"
             )

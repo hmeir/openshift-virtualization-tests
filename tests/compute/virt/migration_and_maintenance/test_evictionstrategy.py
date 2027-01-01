@@ -3,12 +3,12 @@ import logging
 import pytest
 from ocp_resources.kubevirt import KubeVirt
 from ocp_resources.resource import ResourceEditor
+from ocp_resources.utils import TimeoutSampler
 from pytest_testconfig import config as py_config
-from timeout_sampler import TimeoutSampler
 
 from tests.os_params import RHEL_LATEST, RHEL_LATEST_LABELS, RHEL_LATEST_OS
 from utilities.constants import (
-    EVICTIONSTRATEGY,
+    EVICTION_STRATEGY,
     LIVE_MIGRATE,
     TIMEOUT_3MIN,
     TIMEOUT_5MIN,
@@ -69,7 +69,9 @@ def hco_cr_with_evictionstrategy_none(
 ):
     with ResourceEditorValidateHCOReconcile(
         patches={
-            hyperconverged_resource_scope_function: {"spec": {EVICTIONSTRATEGY: "None"}}
+            hyperconverged_resource_scope_function: {
+                "spec": {EVICTION_STRATEGY: "None"}
+            }
         },
         list_resource_reconcile=[KubeVirt],
         wait_for_reconcile_post_update=True,
@@ -91,7 +93,7 @@ def added_vm_evictionstrategy(request, vm_from_template_scope_class):
             vm_from_template_scope_class: {
                 "spec": {
                     "template": {
-                        "spec": {EVICTIONSTRATEGY: request.param["evictionstrategy"]}
+                        "spec": {EVICTION_STRATEGY: request.param["evictionstrategy"]}
                     }
                 }
             }
@@ -108,11 +110,11 @@ def test_evictionstrategy_not_in_templates(base_templates):
     templates_with_evictionstrategy = [
         template.name
         for template in base_templates
-        if EVICTIONSTRATEGY in template.instance.objects[0].spec.template.spec.keys()
+        if EVICTION_STRATEGY in template.instance.objects[0].spec.template.spec.keys()
     ]
     assert not templates_with_evictionstrategy, (
-        f"{EVICTIONSTRATEGY} field present"
-        f" in templates {templates_with_evictionstrategy}"
+        f"{EVICTION_STRATEGY} field present in "
+        f"templates {templates_with_evictionstrategy}"
     )
 
 
@@ -121,12 +123,12 @@ def test_evictionstrategy_not_in_templates(base_templates):
 @pytest.mark.polarion("CNV-10086")
 def test_evictionstrategy_in_kubevirt(sno_cluster, kubevirt_config_scope_module):
     assert (
-        EVICTIONSTRATEGY in kubevirt_config_scope_module
-    ), f"{EVICTIONSTRATEGY} not present in Kubevirt"
-    default_evictionstrategy_value = kubevirt_config_scope_module[EVICTIONSTRATEGY]
+        EVICTION_STRATEGY in kubevirt_config_scope_module
+    ), f"{EVICTION_STRATEGY} not present in Kubevirt"
+    default_evictionstrategy_value = kubevirt_config_scope_module[EVICTION_STRATEGY]
     expected_evictionstrategy_value = "None" if sno_cluster else LIVE_MIGRATE
     assert default_evictionstrategy_value == expected_evictionstrategy_value, (
-        f"Default {EVICTIONSTRATEGY} is not correct,"
+        f"Default {EVICTION_STRATEGY} is not correct,"
         f"Expected: {expected_evictionstrategy_value}, Current: {default_evictionstrategy_value}"
     )
 

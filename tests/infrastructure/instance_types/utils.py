@@ -1,27 +1,58 @@
-from ocp_resources.resource import Resource
+from ocp_resources.virtual_machine_cluster_instance_types import (
+    VirtualMachineClusterInstancetype,
+)
 from ocp_resources.virtual_machine_cluster_preferences import (
     VirtualMachineClusterPreference,
 )
 
-from tests.utils import VirtualMachinePreferenceCommonFunctionClass
+from tests.utils import (
+    InstanceTypeCommonFunctionClass,
+    VirtualMachinePreferenceCommonFunctionClass,
+)
 
 
-def get_mismatch_vendor_label(resources_list):
-    failed_labels = {}
-    for resource in resources_list:
-        vendor_label = resource.labels[
-            f"{Resource.ApiGroup.INSTANCETYPE_KUBEVIRT_IO}/vendor"
-        ]
-        if vendor_label != "redhat.com":
-            failed_labels[resource.name] = vendor_label
-    return failed_labels
-
-
-def assert_mismatch_vendor_label(resources_list):
-    failed_labels = get_mismatch_vendor_label(resources_list=resources_list)
-    assert (
-        not failed_labels
-    ), f"The following resources have miss match vendor label: {failed_labels}"
+class VirtualMachineClusterInstanceTypeForTest(
+    InstanceTypeCommonFunctionClass, VirtualMachineClusterInstancetype
+):
+    def __init__(
+        self,
+        name,
+        preferred_cpu_topology_value,
+        memory_requests,
+        client=None,
+        teardown=True,
+        yaml_file=None,
+        dedicated_cpu_placement=None,
+        cpu_model=None,
+        cpu_isolate_emulator_thread=None,
+        cpu_numa=None,
+        cpu_realtime=None,
+        gpus_list=None,
+        host_devices_list=None,
+        io_thread_policy=None,
+        launch_security=None,
+        memory_huge_pages=None,
+        **kwargs,
+    ):
+        self.preferred_cpu_topology_value = preferred_cpu_topology_value
+        self.memory_requests = memory_requests
+        self.dedicated_cpu_placement = dedicated_cpu_placement
+        self.cpu_model = cpu_model
+        self.cpu_isolate_emulator_thread = cpu_isolate_emulator_thread
+        self.cpu_numa = cpu_numa
+        self.cpu_realtime = cpu_realtime
+        self.gpus_list = gpus_list
+        self.host_devices_list = host_devices_list
+        self.io_thread_policy = io_thread_policy
+        self.launch_security = launch_security
+        self.memory_huge_pages = memory_huge_pages
+        super(VirtualMachineClusterInstancetype, self).__init__(
+            name=name,
+            client=client,
+            teardown=teardown,
+            yaml_file=yaml_file,
+            **kwargs,
+        )
 
 
 class VirtualMachineClusterPreferenceForTest(
@@ -40,28 +71,11 @@ class VirtualMachineClusterPreferenceForTest(
         devices=None,
         features=None,
         firmware=None,
-        machine_type=None,
+        machine=None,
         storage_class=None,
+        preference_spec_file_to_load=None,
         **kwargs,
     ):
-        """
-        Virtual machine cluster preference creation
-
-        Args:
-            name (str): VM name
-            client (:obj:`DynamicClient`, optional): admin client or unprivileged client
-            teardown (bool, default: True)
-            yaml_file (str, optional): yaml file for the resource
-            clock_timezone (str, optional): preferred time zone
-            clock_utc_seconds_offset (int, optional): preferred offset in seconds relative to UTC
-            clock_preferred_timer (dict, optional): preferences of timers attached to the vmi
-            cpu_topology (str, optional): preferred CPU topology
-            devices (dict, optional): preferences associated with the Devices attribute of a VMI DomainSpec
-            features (dict, optional): preferences associated with the Features attribute of a VMI DomainSpec
-            firmware (dict, optional): preferences associated with the Firmware attribute of a VMI DomainSpec
-            machine_type (str, optional): preferred machine type to use
-            storage_class (str, optional): preferred storage class name to use
-        """
         self.clock_timezone = clock_timezone
         self.clock_utc_seconds_offset = clock_utc_seconds_offset
         self.clock_preferred_timer = clock_preferred_timer
@@ -69,8 +83,9 @@ class VirtualMachineClusterPreferenceForTest(
         self.devices = devices
         self.features = features
         self.firmware = firmware
-        self.machine_type = machine_type
+        self.machine = machine
         self.storage_class = storage_class
+        self.preference_spec_file_to_load = preference_spec_file_to_load
         super(VirtualMachineClusterPreference, self).__init__(
             name=name, client=client, teardown=teardown, yaml_file=yaml_file, **kwargs
         )

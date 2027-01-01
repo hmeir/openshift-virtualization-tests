@@ -3,11 +3,11 @@ Report VM IP
 """
 
 import pytest
+from ocp_resources.utils import TimeoutSampler
 from ocp_resources.virtual_machine_instance_migration import (
     VirtualMachineInstanceMigration,
 )
 from ocp_utilities.infra import cluster_resource
-from timeout_sampler import TimeoutSampler
 
 from utilities.constants import TIMEOUT_12MIN
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm

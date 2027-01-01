@@ -2,23 +2,21 @@ import time
 
 import pytest
 
-from tests.network.constants import IPV4_ADDRESS_SUBNET_PREFIX
 from tests.network.l2_bridge.utils import (
     check_mac_released,
     create_bridge_interface_for_hot_plug,
     create_vm_for_hot_plug,
-    create_vm_with_hot_plugged_sriov_interface,
     create_vm_with_secondary_interface_on_setup,
     get_kubemacpool_controller_log,
     get_primary_and_hot_plugged_mac_addresses,
     hot_plug_interface,
     hot_plug_interface_and_set_address,
     hot_unplug_interface,
-    search_hot_plugged_interface_in_vmi,
+    search_hot_plugged_interface_in_vm,
     set_secondary_static_ip_address,
     wait_for_interface_hot_plug_completion,
 )
-from utilities.constants import FLAT_OVERLAY_STR, LINUX_BRIDGE, SRIOV
+from utilities.constants import FLAT_OVERLAY_STR, LINUX_BRIDGE
 from utilities.network import (
     IfaceNotFound,
     assert_ping_successful,
@@ -32,6 +30,7 @@ pytestmark = pytest.mark.usefixtures(
     "label_schedulable_nodes",
 )
 
+IPV4_ADDRESS_SUBNET_PREFIX = "10.200.0"
 HOT_PLUG_STR = "hot-plug"
 TEST_BASIC_HOT_PLUGGED_INTERFACE_CONNECTIVITY = (
     "test_basic_connectivity_of_hot_plugged_interface"
@@ -42,12 +41,11 @@ SECONDARY_SETUP_INTERFACE_NAME = "eth1"
 @pytest.fixture(scope="class")
 def running_vm_for_nic_hot_plug(namespace, unprivileged_client):
     vm_name = f"{HOT_PLUG_STR}-test-vm"
-    with create_vm_for_hot_plug(
+    yield from create_vm_for_hot_plug(
         namespace_name=namespace.name,
         vm_name=vm_name,
         client=unprivileged_client,
-    ) as vm:
-        yield vm
+    )
 
 
 @pytest.fixture(scope="module")
@@ -72,16 +70,17 @@ def network_attachment_definition_for_hot_plug(
         yield nad
 
 
-@pytest.fixture(scope="class")
+@pytest.fixture()
 def hot_plugged_interface_name(
     running_vm_for_nic_hot_plug,
     network_attachment_definition_for_hot_plug,
 ):
     hot_plugged_interface_name = f"{HOT_PLUG_STR}-iface"
     hot_plug_interface(
-        vm=running_vm_for_nic_hot_plug,
+        vm_name=running_vm_for_nic_hot_plug.name,
         hot_plugged_interface_name=hot_plugged_interface_name,
         net_attach_def_name=network_attachment_definition_for_hot_plug.name,
+        namespace_name=running_vm_for_nic_hot_plug.namespace,
     )
 
     return hot_plugged_interface_name
@@ -96,9 +95,10 @@ def multiple_hot_plugged_interfaces(
     for index in range(3):
         hot_plugged_interface_name = f"{HOT_PLUG_STR}-{index}"
         hot_plug_interface(
-            vm=running_vm_for_nic_hot_plug,
+            vm_name=running_vm_for_nic_hot_plug.name,
             hot_plugged_interface_name=hot_plugged_interface_name,
             net_attach_def_name=network_attachment_definition_for_hot_plug.name,
+            namespace_name=running_vm_for_nic_hot_plug.namespace,
         )
         hot_plugged_interfaces.append(hot_plugged_interface_name)
 
@@ -159,9 +159,10 @@ def hot_plugged_interface_name_on_vm_created_with_secondary_interface(
 ):
     hot_plugged_interface_name = f"{HOT_PLUG_STR}-additional-iface"
     hot_plug_interface(
-        vm=running_vm_with_secondary_and_hot_plugged_interfaces,
+        vm_name=running_vm_with_secondary_and_hot_plugged_interfaces.name,
         hot_plugged_interface_name=hot_plugged_interface_name,
         net_attach_def_name=network_attachment_definition_for_hot_plug.name,
+        namespace_name=running_vm_with_secondary_and_hot_plugged_interfaces.namespace,
     )
     # In order to complete the interface hot-plug, and have the interface available in the guest VM -
     # the VM must be migrated.
@@ -194,12 +195,11 @@ def migrated_vm_with_hot_plugged_interface_attached(running_vm_for_nic_hot_plug)
 @pytest.fixture()
 def running_vm_for_jumbo_nic_hot_plug(namespace, unprivileged_client):
     vm_name = f"jumbo-{HOT_PLUG_STR}-test-vm"
-    with create_vm_for_hot_plug(
+    yield from create_vm_for_hot_plug(
         namespace_name=namespace.name,
         vm_name=vm_name,
         client=unprivileged_client,
-    ) as vm:
-        yield vm
+    )
 
 
 @pytest.fixture()
@@ -265,8 +265,9 @@ def hot_plugged_jumbo_interface_in_utility_vm(
     yield hot_plugged_interface_name
 
     hot_unplug_interface(
-        vm=running_utility_vm_for_connectivity_check,
+        vm_name=running_utility_vm_for_connectivity_check.name,
         hot_plugged_interface_name=hot_plugged_interface_name,
+        namespace_name=running_utility_vm_for_connectivity_check.namespace,
     )
 
 
@@ -277,9 +278,10 @@ def hot_plugged_interface_name_from_flat_overlay_network(
 ):
     hot_plugged_flat_interface_name = f"flat-{HOT_PLUG_STR}-iface"
     hot_plug_interface(
-        vm=running_vm_for_nic_hot_plug,
+        vm_name=running_vm_for_nic_hot_plug.name,
         hot_plugged_interface_name=hot_plugged_flat_interface_name,
         net_attach_def_name=flat_overlay_network_attachment_definition_for_hot_plug.name,
+        namespace_name=running_vm_for_nic_hot_plug.namespace,
     )
 
     return hot_plugged_flat_interface_name
@@ -294,19 +296,17 @@ def flat_overlay_network_attachment_definition_for_hot_plug(
         nad_type=FLAT_OVERLAY_STR,
         nad_name=f"{FLAT_OVERLAY_STR}-nad",
         network_name=f"{FLAT_OVERLAY_STR}-network",
-        topology=FLAT_OVERLAY_STR,
     ) as nad:
         yield nad
 
 
 @pytest.fixture()
 def vm_for_hot_plug_and_kmp(namespace, unprivileged_client):
-    with create_vm_for_hot_plug(
+    yield from create_vm_for_hot_plug(
         namespace_name=namespace.name,
         vm_name=f"{HOT_PLUG_STR}-kmp-release-vm",
         client=unprivileged_client,
-    ) as vm:
-        yield vm
+    )
 
 
 @pytest.fixture()
@@ -316,9 +316,10 @@ def hot_plugged_interface_for_kmp_removal(
 ):
     hot_plugged_interface_name = f"{HOT_PLUG_STR}-and-kmp-iface"
     hot_plug_interface(
-        vm=vm_for_hot_plug_and_kmp,
+        vm_name=vm_for_hot_plug_and_kmp.name,
         hot_plugged_interface_name=hot_plugged_interface_name,
         net_attach_def_name=network_attachment_definition_for_hot_plug.name,
+        namespace_name=vm_for_hot_plug_and_kmp.namespace,
     )
 
     return hot_plugged_interface_name
@@ -329,7 +330,7 @@ def hot_plugged_kmp_interface_mac_for_vm_deletion(
     vm_for_hot_plug_and_kmp,
     hot_plugged_interface_for_kmp_removal,
 ):
-    return search_hot_plugged_interface_in_vmi(
+    return search_hot_plugged_interface_in_vm(
         vm=vm_for_hot_plug_and_kmp,
         interface_name=hot_plugged_interface_for_kmp_removal,
     ).macAddress
@@ -360,8 +361,9 @@ def hot_unplugged_additional_interface(
     hot_plugged_interface_name_on_vm_created_with_secondary_interface,
 ):
     hot_unplug_interface(
-        vm=running_vm_with_secondary_and_hot_plugged_interfaces,
+        vm_name=running_vm_with_secondary_and_hot_plugged_interfaces.name,
         hot_plugged_interface_name=hot_plugged_interface_name_on_vm_created_with_secondary_interface,
+        namespace_name=namespace.name,
     )
     migrate_vm_and_verify(vm=running_vm_with_secondary_and_hot_plugged_interfaces)
     return hot_plugged_interface_name_on_vm_created_with_secondary_interface
@@ -372,7 +374,7 @@ def hot_unplugged_interface_mac_address(
     hot_plugged_interface_name_on_vm_created_with_secondary_interface,
     running_vm_with_secondary_and_hot_plugged_interfaces,
 ):
-    return search_hot_plugged_interface_in_vmi(
+    return search_hot_plugged_interface_in_vm(
         vm=running_vm_with_secondary_and_hot_plugged_interfaces,
         interface_name=hot_plugged_interface_name_on_vm_created_with_secondary_interface,
     ).macAddress
@@ -424,54 +426,11 @@ def hot_unplug_secondary_interface_from_setup(
     namespace,
 ):
     hot_unplug_interface(
-        vm=running_vm_with_secondary_and_hot_plugged_interfaces,
+        vm_name=running_vm_with_secondary_and_hot_plugged_interfaces.name,
         hot_plugged_interface_name=network_attachment_definition_for_hot_plug.name,
+        namespace_name=namespace.name,
     )
     migrate_vm_and_verify(vm=running_vm_with_secondary_and_hot_plugged_interfaces)
-
-
-@pytest.fixture()
-def vm1_with_hot_plugged_sriov_interface(
-    namespace,
-    unprivileged_client,
-    sriov_network_for_hot_plug,
-    index_number,
-):
-    yield from create_vm_with_hot_plugged_sriov_interface(
-        namespace_name=namespace.name,
-        vm_name=f"{SRIOV}-{HOT_PLUG_STR}-vm1",
-        sriov_network_for_hot_plug=sriov_network_for_hot_plug,
-        ipv4_address=f"{IPV4_ADDRESS_SUBNET_PREFIX}.{next(index_number)}",
-        client=unprivileged_client,
-    )
-
-
-@pytest.fixture()
-def vm2_with_hot_plugged_sriov_interface(
-    namespace,
-    unprivileged_client,
-    sriov_network_for_hot_plug,
-    index_number,
-):
-    yield from create_vm_with_hot_plugged_sriov_interface(
-        namespace_name=namespace.name,
-        vm_name=f"{SRIOV}-{HOT_PLUG_STR}-vm2",
-        sriov_network_for_hot_plug=sriov_network_for_hot_plug,
-        ipv4_address=f"{IPV4_ADDRESS_SUBNET_PREFIX}.{next(index_number)}",
-        client=unprivileged_client,
-    )
-
-
-@pytest.fixture(scope="module")
-def sriov_network_for_hot_plug(sriov_node_policy, namespace, sriov_namespace):
-    with network_nad(
-        nad_type=SRIOV,
-        nad_name="sriov-hot-plug-test-network",
-        sriov_resource_name=sriov_node_policy.resource_name,
-        namespace=sriov_namespace,
-        sriov_network_namespace=namespace.name,
-    ) as sriov_network:
-        yield sriov_network
 
 
 class TestHotPlugInterfaceToVmWithOnlyPrimaryInterface:
@@ -555,7 +514,7 @@ class TestHotPlugInterfaceToVmWithOnlyPrimaryInterface:
         mac_pool,
         hot_plugged_interface_name,
     ):
-        interface = search_hot_plugged_interface_in_vmi(
+        interface = search_hot_plugged_interface_in_vm(
             vm=running_vm_for_nic_hot_plug, interface_name=hot_plugged_interface_name
         )
         assert mac_pool.mac_is_within_range(interface.macAddress), (
@@ -624,22 +583,6 @@ class TestHotPlugInterfaceToVmWithOnlyPrimaryInterface:
             f"of hot-plugged interface was not released upon VM deletion."
         )
 
-    @pytest.mark.polarion("CNV-10647")
-    def test_connectivity_of_hot_plugged_sriov_interface(
-        self,
-        skip_when_no_sriov,
-        vm1_with_hot_plugged_sriov_interface,
-        vm2_with_hot_plugged_sriov_interface,
-        sriov_network_for_hot_plug,
-    ):
-        assert_ping_successful(
-            src_vm=vm1_with_hot_plugged_sriov_interface,
-            dst_ip=get_vmi_ip_v4_by_name(
-                vm=vm2_with_hot_plugged_sriov_interface,
-                name=sriov_network_for_hot_plug.name,
-            ),
-        )
-
 
 @pytest.mark.usefixtures(
     "secondary_interfaces_tests_start_time", "hot_unplugged_interface_mac_address"
@@ -692,7 +635,7 @@ class TestHotPlugInterfaceToVmWithSecondaryInterface:
         running_vm_with_secondary_and_hot_plugged_interfaces,
     ):
         with pytest.raises(IfaceNotFound):
-            search_hot_plugged_interface_in_vmi(
+            search_hot_plugged_interface_in_vm(
                 vm=running_vm_with_secondary_and_hot_plugged_interfaces,
                 interface_name=hot_unplugged_additional_interface,
             )
@@ -743,7 +686,7 @@ class TestHotPlugInterfaceToVmWithSecondaryInterface:
         network_attachment_definition_for_hot_plug,
     ):
         with pytest.raises(IfaceNotFound):
-            search_hot_plugged_interface_in_vmi(
+            search_hot_plugged_interface_in_vm(
                 vm=running_vm_with_secondary_and_hot_plugged_interfaces,
                 interface_name=network_attachment_definition_for_hot_plug.name,
             )

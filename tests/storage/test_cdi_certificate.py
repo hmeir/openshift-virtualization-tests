@@ -18,9 +18,9 @@ from ocp_resources.namespace import Namespace
 from ocp_resources.network_addons_config import NetworkAddonsConfig
 from ocp_resources.resource import ResourceEditor
 from ocp_resources.secret import Secret
+from ocp_resources.utils import TimeoutSampler
 from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
-from timeout_sampler import TimeoutSampler
 
 import tests.storage.utils as storage_utils
 from utilities.constants import (
@@ -217,7 +217,7 @@ def test_upload_after_certs_renewal(
     refresh_cdi_certificates,
     download_image,
     namespace,
-    storage_class_name_scope_module,
+    storage_class_matrix__module__,
 ):
     """
     Check that CDI can do upload operation after certs get refreshed
@@ -228,7 +228,7 @@ def test_upload_after_certs_renewal(
         name=dv_name,
         size="1Gi",
         image_path=LOCAL_QCOW2_IMG_PATH,
-        storage_class=storage_class_name_scope_module,
+        storage_class=[*storage_class_matrix__module__][0],
         insecure=True,
     ) as res:
         check_upload_virtctl_result(result=res)
@@ -281,7 +281,7 @@ def test_upload_after_validate_aggregated_api_cert(
     skip_if_sc_volume_binding_mode_is_wffc,
     valid_aggregated_api_client_cert,
     namespace,
-    storage_class_name_scope_module,
+    storage_class_matrix__module__,
     download_image,
 ):
     """
@@ -293,7 +293,7 @@ def test_upload_after_validate_aggregated_api_cert(
         name=dv_name,
         size="1Gi",
         image_path=LOCAL_QCOW2_IMG_PATH,
-        storage_class=storage_class_name_scope_module,
+        storage_class=[*storage_class_matrix__module__][0],
         insecure=True,
     ) as res:
         check_upload_virtctl_result(result=res)

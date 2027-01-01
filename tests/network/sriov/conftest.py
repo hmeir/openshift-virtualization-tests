@@ -82,7 +82,7 @@ def sriov_vm(
     if worker:
         vm_kwargs["node_selector"] = worker.name
     with cluster_resource(VirtualMachineForTests)(**vm_kwargs) as vm:
-        running_vm(vm=vm, wait_for_cloud_init=True)
+        vm.start(wait=True)
         yield vm
 
 

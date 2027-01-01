@@ -6,14 +6,14 @@ import shlex
 import urllib.request
 from contextlib import contextmanager
 
-from kubernetes.dynamic.exceptions import NotFoundError
 from ocp_resources.data_import_cron import DataImportCron
 from ocp_resources.ssp import SSP
 from ocp_resources.template import Template
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_utilities.infra import cluster_resource
+from openshift.dynamic.exceptions import NotFoundError
 from pyhelper_utils.shell import run_ssh_commands
 from pytest_testconfig import config as py_config
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 import utilities.infra
 import utilities.storage

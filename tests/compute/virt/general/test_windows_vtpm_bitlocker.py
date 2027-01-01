@@ -3,13 +3,15 @@ import os
 import shlex
 
 import pytest
+from ocp_resources.kubevirt import KubeVirt
 from ocp_resources.template import Template
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 from pytest_testconfig import config as py_config
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
-from utilities.constants import TIMEOUT_1MIN, TIMEOUT_40MIN, Images
+from utilities.constants import TIMEOUT_1MIN, TIMEOUT_40MIN, Images, StorageClassNames
+from utilities.hco import ResourceEditorValidateHCOReconcile
 from utilities.virt import (
     VirtualMachineForTestsFromTemplate,
     get_windows_os_dict,
@@ -21,7 +23,7 @@ from utilities.virt import (
 pytestmark = [
     pytest.mark.usefixtures(
         "skip_if_workers_vms",
-        "skip_if_no_rwx_fs_storage",
+        "skip_if_no_cephfs_storage",
         "persistent_tpm_storage_hco_config",
     ),
     pytest.mark.tier3,
@@ -79,6 +81,29 @@ def enable_bitlocker(vm):
     )
     run_ssh_commands(host=vm.ssh_exec, commands=shlex.split("manage-bde -on c: -s"))
     _wait_encryption_finish(vm=vm)
+
+
+@pytest.fixture(scope="module")
+def skip_if_no_cephfs_storage(cluster_storage_classes_names):
+    if StorageClassNames.CEPHFS not in cluster_storage_classes_names:
+        pytest.skip(
+            f"Skipping test, {StorageClassNames.CEPHFS} storage class is not deployed,"
+            f"deployed storage classes: {cluster_storage_classes_names}"
+        )
+
+
+@pytest.fixture(scope="module")
+def persistent_tpm_storage_hco_config(hyperconverged_resource_scope_module):
+    with ResourceEditorValidateHCOReconcile(
+        patches={
+            hyperconverged_resource_scope_module: {
+                "spec": {"vmStateStorageClass": StorageClassNames.CEPHFS}
+            }
+        },
+        list_resource_reconcile=[KubeVirt],
+        wait_for_reconcile_post_update=True,
+    ):
+        yield
 
 
 @pytest.fixture(scope="class")

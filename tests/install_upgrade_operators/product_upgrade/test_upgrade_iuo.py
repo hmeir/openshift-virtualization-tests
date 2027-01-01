@@ -3,7 +3,6 @@ import logging
 import pytest
 
 from tests.install_upgrade_operators.product_upgrade.utils import (
-    process_alerts_fired_during_upgrade,
     verify_nodes_labels_after_upgrade,
     verify_nodes_taints_after_upgrade,
 )
@@ -13,11 +12,8 @@ from tests.upgrade_params import (
     IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID,
 )
 from utilities.constants import DEPENDENCY_SCOPE_SESSION
-from utilities.data_collector import collect_alerts_data, collect_cnv_information
 
 LOGGER = logging.getLogger(__name__)
-
-DEPENDENCIES_NODE_ID_PREFIX = "tests/install_upgrade_operators/product_upgrade/test_upgrade_iuo.py::TestUpgradeIUO"
 
 
 @pytest.mark.sno
@@ -33,20 +29,13 @@ class TestUpgradeIUO:
     )
     def test_alerts_fired_during_upgrade(
         self,
-        prometheus_scope_function,
+        skip_on_eus_upgrade,
         fired_alerts_during_upgrade,
     ):
-        LOGGER.info("Verify if any alerts were fired during ocp upgrades")
-        process_alerts_fired_during_upgrade(
-            prometheus=prometheus_scope_function,
-            fired_alerts_during_upgrade=fired_alerts_during_upgrade,
-        )
-        if fired_alerts_during_upgrade:
-            collect_alerts_data()
-            collect_cnv_information()
-            raise AssertionError(
-                f"Following alerts were fired during upgrade: {fired_alerts_during_upgrade}"
-            )
+        fired_alert_names = list(fired_alerts_during_upgrade.keys())
+        assert (
+            not fired_alerts_during_upgrade
+        ), f"Following alerts were fired during upgrade: {fired_alert_names}"
 
     @pytest.mark.polarion("CNV-6866")
     @pytest.mark.order(

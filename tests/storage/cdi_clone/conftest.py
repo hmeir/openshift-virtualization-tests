@@ -2,10 +2,21 @@ import pytest
 from ocp_resources.datavolume import DataVolume
 
 from tests.storage.constants import REGISTRY_STR
+from tests.storage.utils import (
+    get_storage_class_with_specified_volume_mode,
+)
 from utilities.constants import Images
 from utilities.storage import create_dv, data_volume
 
 QUAY_FEDORA_CONTAINER_IMAGE = f"docker://{Images.Fedora.FEDORA_CONTAINER_IMAGE}"
+
+
+@pytest.fixture(scope="session")
+def storage_class_with_block_volume_mode(available_storage_classes_names):
+    yield get_storage_class_with_specified_volume_mode(
+        volume_mode=DataVolume.VolumeMode.BLOCK,
+        sc_names=available_storage_classes_names,
+    )
 
 
 @pytest.fixture()
@@ -21,6 +32,12 @@ def data_volume_snapshot_capable_storage_scope_function(
         storage_class_matrix=storage_class_matrix_snapshot_matrix__function__,
         schedulable_nodes=schedulable_nodes,
     )
+
+
+@pytest.fixture(scope="module")
+def skip_test_if_no_block_sc(storage_class_with_block_volume_mode):
+    if not storage_class_with_block_volume_mode:
+        pytest.skip("Skip the test: no Storage class with Block volume mode")
 
 
 @pytest.fixture(scope="module")

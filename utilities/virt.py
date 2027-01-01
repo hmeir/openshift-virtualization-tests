@@ -24,20 +24,18 @@ from ocp_resources.pod import Pod
 from ocp_resources.pod_disruption_budget import PodDisruptionBudget
 from ocp_resources.resource import Resource, ResourceEditor, get_client
 from ocp_resources.service import Service
-from ocp_resources.storage_class import StorageClass
 from ocp_resources.storage_profile import StorageProfile
 from ocp_resources.template import Template
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_resources.virtual_machine import VirtualMachine
 from ocp_resources.virtual_machine_clone import VirtualMachineClone
 from ocp_resources.virtual_machine_instance_migration import (
     VirtualMachineInstanceMigration,
 )
 from ocp_utilities.exceptions import CommandExecFailed
-from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_command, run_ssh_commands
 from pytest_testconfig import config as py_config
 from rrmngmnt import Host, ssh, user
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 import utilities.infra
 import utilities.storage
@@ -50,7 +48,7 @@ from utilities.constants import (
     DATA_SOURCE_NAMESPACE,
     DEFAULT_KUBEVIRT_CONDITIONS,
     DV_DISK,
-    EVICTIONSTRATEGY,
+    EVICTION_STRATEGY,
     IP_FAMILY_POLICY_PREFER_DUAL_STACK,
     LINUX_AMD_64,
     LIVE_MIGRATE,
@@ -87,14 +85,6 @@ K8S_TAINT = "node.kubernetes.io/unschedulable"
 NO_SCHEDULE = "NoSchedule"
 CIRROS_IMAGE = "kubevirt/cirros-container-disk-demo:latest"
 FLAVORS_EXCLUDED_FROM_CLOUD_INIT = (OS_FLAVOR_WINDOWS, OS_FLAVOR_CIRROS)
-VM_ERROR_STATUSES = [
-    VirtualMachine.Status.CRASH_LOOPBACK_OFF,
-    VirtualMachine.Status.ERROR_UNSCHEDULABLE,
-    VirtualMachine.Status.DATAVOLUME_ERROR,
-    VirtualMachine.Status.ERROR_PVC_NOT_FOUND,
-    VirtualMachine.Status.IMAGE_PULL_BACK_OFF,
-    VirtualMachine.Status.ERR_IMAGE_PULL,
-]
 
 
 def wait_for_guest_agent(vmi, timeout=TIMEOUT_12MIN):
@@ -273,9 +263,6 @@ class VirtualMachineForTests(VirtualMachine):
         disk_type="virtio",
         yaml_file=None,
         tpm_params=None,
-        live_update_features_cpu=None,
-        live_update_features_memory=None,
-        hugepages_page_size=None,
     ):
         """
         Virtual machine creation
@@ -353,13 +340,6 @@ class VirtualMachineForTests(VirtualMachine):
             tpm_params (dict, optional):
                 {} - for tpm not persistent state (suitable for bypassing windows install tpm check)
                 {persistent: true} - for persistent state
-            live_update_features_cpu (dict, optional):
-                pass a cpu config dict to enable hotplug cpu. for e.g. {"maxSockets": 8}. cpu.maxSockets is optional
-                if unset ({}) cpu.maxSockets value will be set to 4 times cpu.sockets value in VM spec
-            live_update_features_memory (dict, optional):
-                pass a cpu config dict to enable hotplug memory. for e.g. {"maxGuest": 8Gi}. memory.maxGuest is optional
-                if unset ({}) memory.maxGuest value will be set to 4 times memory.guest value in VM spec
-            hugepages_page_size (str, optional) defines the size of huge pages,Valid values are 2 Mi and 1 Gi
         """
         # Sets VM unique name - replaces "." with "-" in the name to handle valid values.
 
@@ -438,9 +418,6 @@ class VirtualMachineForTests(VirtualMachine):
         self.termination_grace_period = termination_grace_period
         self.disk_type = disk_type
         self.tpm_params = tpm_params
-        self.live_update_features_cpu = live_update_features_cpu
-        self.live_update_features_memory = live_update_features_memory
-        self.hugepages_page_size = hugepages_page_size
 
     def deploy(self, wait=False):
         super().deploy(wait=wait)
@@ -461,14 +438,12 @@ class VirtualMachineForTests(VirtualMachine):
         self.set_run_strategy()
         self.set_instance_type()
         self.set_vm_preference()
-        self.set_live_update_features()
         self.set_vm_validation_rule()
         self.is_vm_from_template = self._is_vm_from_template()
 
         template_spec = self.res["spec"]["template"]["spec"]
         if self.eviction_strategy:
-            template_spec[EVICTIONSTRATEGY] = self.eviction_strategy
-        template_spec = self.set_hugepages_page_size(template_spec=template_spec)
+            template_spec[EVICTION_STRATEGY] = self.eviction_strategy
         template_spec = self.update_node_selector(template_spec=template_spec)
         template_spec = self.update_vm_network_configuration(
             template_spec=template_spec
@@ -521,13 +496,6 @@ class VirtualMachineForTests(VirtualMachine):
         disable_win_reenlightenment_flag(
             spec_dict=template_spec, os_flavor=self.os_flavor
         )
-
-    def set_hugepages_page_size(self, template_spec):
-        if self.hugepages_page_size:
-            template_spec.setdefault("domain", {}).setdefault("memory", {})[
-                "hugepages"
-            ] = {"pageSize": self.hugepages_page_size}
-        return template_spec
 
     def update_node_selector(self, template_spec):
         if self.node_selector_spec:
@@ -732,17 +700,6 @@ class VirtualMachineForTests(VirtualMachine):
         if self.vm_preference_infer:
             self.res["spec"].setdefault("preference", {})["inferFromVolume"] = DV_DISK
 
-    def set_live_update_features(self):
-        if self.live_update_features_cpu is not None:
-            self.res["spec"].setdefault("liveUpdateFeatures", {})["cpu"] = (
-                self.live_update_features_cpu
-            )
-
-        if self.live_update_features_memory is not None:
-            self.res["spec"].setdefault("liveUpdateFeatures", {})["memory"] = (
-                self.live_update_features_memory
-            )
-
     def set_vm_validation_rule(self):
         if self.vm_validation_rule:
             add_validation_rule_to_annotation(
@@ -793,7 +750,7 @@ class VirtualMachineForTests(VirtualMachine):
 
         if self.memory_guest:
             template_spec.setdefault("domain", {}).setdefault("memory", {})["guest"] = (
-                str(self.memory_guest)
+                self.memory_guest
             )
 
         if self.memory_requests:
@@ -1022,9 +979,9 @@ class VirtualMachineForTests(VirtualMachine):
                 and DataVolume.AccessMode.RWX not in access_mode
             ):
                 LOGGER.info(
-                    f"{EVICTIONSTRATEGY} explicitly set to 'None' in VM because data volume access mode is not RWX"
+                    f"{EVICTION_STRATEGY} explicitly set to 'None' in VM because data volume access mode is not RWX"
                 )
-                template_spec[EVICTIONSTRATEGY] = "None"
+                template_spec[EVICTION_STRATEGY] = "None"
             if self.pvc:
                 pvc_disk_name = f"{self.pvc.name}-pvc-disk"
                 template_spec.setdefault("domain", {}).setdefault(
@@ -1259,8 +1216,6 @@ class VirtualMachineForTestsFromTemplate(VirtualMachineForTests):
         data_volume_template_from_vm_spec=False,
         sno_cluster=False,
         tpm_params=None,
-        live_update_features_cpu=None,
-        live_update_features_memory=None,
     ):
         """
         VM creation using common templates.
@@ -1324,8 +1279,6 @@ class VirtualMachineForTestsFromTemplate(VirtualMachineForTests):
             dry_run=dry_run,
             tpm_params=tpm_params,
             eviction_strategy=eviction_strategy,
-            live_update_features_cpu=live_update_features_cpu,
-            live_update_features_memory=live_update_features_memory,
         )
         self.template_labels = labels
         self.data_source = data_source
@@ -1392,28 +1345,28 @@ class VirtualMachineForTestsFromTemplate(VirtualMachineForTests):
             ) or self.data_volume_template["spec"].get("storage", {}).get(
                 "accessModes", []
             )
-        # Otherwise clone volume referenced in self.data_source
+        # Otherwise clone PVC referenced in self.data_source
         else:
-            # If storage params are not in source.spec (for e.g. source is VolumeSnapshot),
-            # params will be taken from cluster configured default storage
-            volume_source_spec = self.data_source.source.instance.spec
-            data_source_status = self.data_source.instance.status
-            storage_spec = self.res["spec"]["dataVolumeTemplates"][0]["spec"]["storage"]
-            self.access_modes = volume_source_spec.accessModes
+            pvc_from_data_source = self.data_source.instance.spec.source.pvc
+            golden_image_dv = DataVolume(
+                name=pvc_from_data_source.name,
+                namespace=pvc_from_data_source.namespace,
+            )
+            source_dv_pvc_spec = golden_image_dv.pvc.instance.spec
+            dv_storage_pvc_spec = self.res["spec"]["dataVolumeTemplates"][0]["spec"][
+                "storage"
+            ]
+            self.access_modes = source_dv_pvc_spec.accessModes
             # dataVolumeTemplates needs to be updated with the needed storage size,
             # if the size of the golden_image is more than the Template's default storage size.
             # else use the source DV storage size.
-            storage_spec.setdefault("resources", {}).setdefault("requests", {})[
+            dv_storage_pvc_spec.setdefault("resources", {}).setdefault("requests", {})[
                 "storage"
-            ] = (
-                self.cloned_dv_size
-                or volume_source_spec.get("resources", {})
-                .get("requests", {})
-                .get("storage")
-                or data_source_status.get("restoreSize")
-            )
+            ] = self.cloned_dv_size or source_dv_pvc_spec.resources.requests.storage
             if not self.use_full_storage_api:
-                storage_spec["storageClassName"] = volume_source_spec.storageClassName
+                dv_storage_pvc_spec["storageClassName"] = (
+                    source_dv_pvc_spec.storageClassName
+                )
 
         # For storage class that is not ReadWriteMany- evictionStrategy should be set as "None" in the VM
         # (Except when evictionStrategy is explicitly set)
@@ -1421,13 +1374,9 @@ class VirtualMachineForTestsFromTemplate(VirtualMachineForTests):
         if not self.sno_cluster and (
             not self.eviction_strategy
             and not (self.diskless_vm or self.non_existing_pvc)
+            and DataVolume.AccessMode.RWX not in self.access_modes
         ):
-            if not self.access_modes:
-                self.access_modes = default_storage_virt_class(
-                    client=self.client
-                ).storage_profile.first_claim_property_set_access_modes()
-            if DataVolume.AccessMode.RWX not in self.access_modes:
-                spec[EVICTIONSTRATEGY] = "None"
+            spec[EVICTION_STRATEGY] = "None"
 
         # On PSI cluster Windows VM with hyperv/reenlightenment flag can't be migrated,
         # current workaround removes the flag when VM created from the template
@@ -1748,16 +1697,6 @@ def get_rhel_os_dict(rhel_version):
     raise KeyError(f"Failed to extract {rhel_version} from system_rhel_os_matrix")
 
 
-def assert_vm_not_error_status(vm):
-    vm_status = vm.printable_status
-    error_list = VM_ERROR_STATUSES.copy()
-    vm_devices = vm.instance.spec.template.spec.domain.devices
-    error_list.remove(VirtualMachine.Status.DATAVOLUME_ERROR)
-    if vm_devices.gpus or vm_devices.tpm:
-        error_list.remove(VirtualMachine.Status.ERROR_UNSCHEDULABLE)
-    assert vm_status not in error_list, f"VM {vm.name} error status: {vm_status}"
-
-
 def wait_for_running_vm(
     vm,
     wait_until_running_timeout=TIMEOUT_4MIN,
@@ -1775,7 +1714,6 @@ def wait_for_running_vm(
         check_ssh_connectivity (bool): Enable SSh service in the VM.
         ssh_timeout (int): how much time to wait for SSH connectivity
     """
-    assert_vm_not_error_status(vm=vm)
     vm.vmi.wait_until_running(timeout=wait_until_running_timeout)
 
     if wait_for_interfaces:
@@ -1791,7 +1729,6 @@ def running_vm(
     check_ssh_connectivity=True,
     ssh_timeout=TIMEOUT_2MIN,
     wait_for_cloud_init=False,
-    dv_wait_timeout=TIMEOUT_30MIN,
 ):
     """
     Wait for the VMI to be in Running state.
@@ -1802,55 +1739,60 @@ def running_vm(
         check_ssh_connectivity (bool): Enable SSh service in the VM.
         ssh_timeout (int): how much time to wait for SSH connectivity
         wait_for_cloud_init (bool): Is waiting for cloud-init required.
-        dv_wait_timeout (int): dv success timeout.
 
     Returns:
         VirtualMachine: VM object.
     """
+    # For VMs from common templates
+    start_vm_timeout = wait_until_running_timeout = TIMEOUT_4MIN
 
-    def _wait_for_dv_success(_vm, _vm_dv_volumes_names_list, _dv_wait_timeout):
-        """
-        In case VM is not starting because it's DV is not ready, wait for DV to be succeeded.
-        """
-        assert_vm_not_error_status(vm=vm)
+    # For VMs from common templates (Linux and Windows based)
+    if vm.is_vm_from_template:
+        # Windows 10 takes longer to start
+        start_vm_timeout = (
+            2600
+            if "windows10" in vm.labels[f"{Resource.ApiGroup.VM_KUBEVIRT_IO}/template"]
+            else 2100
+        )
 
-        LOGGER.info(f"VM {_vm.name} status before dv check: {_vm.printable_status}")
-        LOGGER.info(f"Volume(s) in VM spec: {_vm_dv_volumes_names_list} ")
-        for dv_name in _vm_dv_volumes_names_list:
-            cluster_resource(DataVolume)(
-                name=dv_name, namespace=_vm.namespace
-            ).wait_for_dv_success(timeout=_dv_wait_timeout)
-
-    # To support all use cases of: 'running'/'runStrategy', container/VM from template, VM started outside this function
-    allowed_vm_start_exceptions_list = [
-        "Always does not support manual start requests",
-        "VM is already running",
-        "Internal error occurred: unable to complete request: stop/start already underway",
-    ]
-    vm_dv_volumes_names_list = [
-        volume.dataVolume.name
-        for volume in vm.instance.spec.template.spec.volumes
-        if "dataVolume" in volume.keys()
-    ]
-
+    # To support all use cases of: 'running'/'runStrategy',
+    # container/VM from template, VM started outside this function
+    allowed_vm_start_exceptions_dict = {
+        ApiException: [
+            "Always does not support manual start requests",
+            "VM is already running",
+            "Internal error occurred: unable to complete request: stop/start already underway",
+        ],
+    }
     try:
-        vm.start(wait=False)
-    except ApiException as exception:
+        vm.start(wait=True, timeout=start_vm_timeout)
+    except tuple(allowed_vm_start_exceptions_dict) as exception:
+        matched_exception = False
         if any(
-            [message in exception.body for message in allowed_vm_start_exceptions_list]
+            [
+                message in exception.body
+                for message in allowed_vm_start_exceptions_dict[type(exception)]
+            ]
         ):
             LOGGER.warning(f"VM {vm.name} is already running; will not be started.")
-        else:
-            raise
+            matched_exception = True
+            # Need to increase how much time we wait for a VMI in case a VM is started before calling this function
+            # and has a DV which is cloned from another DV
+            vm_printable_status = vm.printable_status
+            LOGGER.info(f"VM Status: {vm_printable_status}")
+            if not vm_printable_status or vm_printable_status in [
+                VirtualMachine.Status.WAITING_FOR_VOLUME_BINDING,
+                VirtualMachine.Status.STOPPED,
+                VirtualMachine.Status.PROVISIONING,
+            ]:
+                wait_until_running_timeout = start_vm_timeout
 
-    if vm_dv_volumes_names_list:
-        _wait_for_dv_success(
-            _vm=vm,
-            _vm_dv_volumes_names_list=vm_dv_volumes_names_list,
-            _dv_wait_timeout=dv_wait_timeout,
-        )
+        if not matched_exception:
+            raise exception
+
     wait_for_running_vm(
         vm=vm,
+        wait_until_running_timeout=wait_until_running_timeout,
         wait_for_interfaces=wait_for_interfaces,
         check_ssh_connectivity=check_ssh_connectivity,
         ssh_timeout=ssh_timeout,
@@ -2068,7 +2010,7 @@ def vm_instance_from_template(
     """
     params = request.param if hasattr(request, "param") else request
     vm_name = params["vm_name"].replace(".", "-").lower()
-    with cluster_resource(VirtualMachineForTestsFromTemplate)(
+    with utilities.infra.cluster_resource(VirtualMachineForTestsFromTemplate)(
         name=vm_name,
         namespace=namespace.name,
         client=unprivileged_client,
@@ -2116,7 +2058,7 @@ def node_mgmt_console(node, node_mgmt):
     try:
         LOGGER.info(f"{node_mgmt.capitalize()} the node {node.name}")
         extra_opts = (
-            "--delete-emptydir-data --ignore-daemonsets=true --force"
+            "--delete-local-data --ignore-daemonsets=true --force"
             if node_mgmt == "drain"
             else ""
         )
@@ -2156,7 +2098,7 @@ def create_vm_cloning_job(
         new_mac_addresses (dict, optional): Dict of new MAC addresses, {interface_name: mac_address}
         new_smbios_serial (str, optional): the clone's new smbios serial
     """
-    with cluster_resource(VirtualMachineClone)(
+    with utilities.infra.cluster_resource(VirtualMachineClone)(
         name=name,
         namespace=namespace,
         source_name=source_name,
@@ -2539,70 +2481,3 @@ def fetch_pid_from_linux_vm(vm, process_name):
     )[0].strip()
     assert cmd_res, f"VM {vm.name}, '{process_name}' process not found"
     return int(cmd_res)
-
-
-class VirtualMachineForCloning(VirtualMachineForTests):
-    def __init__(
-        self,
-        vm_labels=None,
-        vm_annotations=None,
-        smbios_serial=None,
-        **kwargs,
-    ):
-        super().__init__(
-            generate_unique_name=False,
-            **kwargs,
-        )
-        self.vm_labels = vm_labels
-        self.vm_annotations = vm_annotations
-        self.smbios_serial = smbios_serial
-
-    def to_dict(self):
-        super().to_dict()
-
-        if self.vm_labels:
-            self.res["metadata"].setdefault("labels", {}).update(self.vm_labels)
-
-        if self.vm_annotations:
-            self.res["metadata"].setdefault("annotations", {}).update(
-                self.vm_annotations
-            )
-
-        if self.smbios_serial:
-            self.res["spec"]["template"]["spec"].setdefault("domain", {}).setdefault(
-                "firmware", {}
-            ).update(
-                {
-                    "serial": self.smbios_serial,
-                }
-            )
-
-
-@contextmanager
-def target_vm_from_cloning_job(cloning_job):
-    cloning_job_spec = cloning_job.instance.spec
-    target_vm = cluster_resource(VirtualMachineForTests)(
-        name=cloning_job_spec.target.name,
-        namespace=cloning_job.namespace,
-        os_flavor=cloning_job_spec.source.name.split("-")[0],
-        generate_unique_name=False,
-    )
-    assert target_vm.exists, f"{target_vm.name} VM was not created."
-    running_vm(vm=target_vm)
-
-    yield target_vm
-    target_vm.clean_up()
-
-
-def default_storage_virt_class(client):
-    default_sc_list = [
-        sc
-        for sc in StorageClass.get(dyn_client=client)
-        if sc.instance.metadata.get("annotations", {}).get(
-            StorageClass.Annotations.IS_DEFAULT_VIRT_CLASS
-        )
-        == "true"
-    ]
-    if default_sc_list:
-        return default_sc_list[0]
-    raise ValueError("No default storage class defined")

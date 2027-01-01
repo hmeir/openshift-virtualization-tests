@@ -5,55 +5,37 @@ import pytest
 from tests.install_upgrade_operators.product_install.constants import (
     HCO_NOT_INSTALLED_ALERT,
 )
-from tests.install_upgrade_operators.product_install.utils import (
-    validate_hpp_installation,
-)
 from utilities.constants import (
-    KUBEVIRT_HCO_HYPERCONVERGED_CR_EXISTS,
-    PENDING_STATE,
-    TIMEOUT_10MIN,
+    CRITICAL_STR,
 )
 from utilities.hco import wait_for_hco_conditions
 from utilities.infra import wait_for_pods_running
 from utilities.monitoring import (
-    validate_alerts,
+    validate_alert_cnv_labels,
+    wait_for_alert,
     wait_for_firing_alert_clean_up,
-    wait_for_gauge_metrics_value,
 )
 
 CNV_INSTALLATION_TEST = "test_cnv_installation"
 CNV_ALERT_CLEANUP_TEST = "test_cnv_installation_alert_cleanup"
 LOGGER = logging.getLogger(__name__)
 
-pytestmark = [pytest.mark.install]
-
 
 @pytest.mark.install
 @pytest.mark.polarion("CNV-10072")
 @pytest.mark.order(before=CNV_INSTALLATION_TEST)
-def test_cnv_installation_without_hco_cr_alert(
+def test_cnv_installation_without_hco_cr(
     prometheus,
     cnv_version_to_install,
     installed_openshift_virtualization,
-    alert_dictionary_hco_not_installed,
 ):
-    validate_alerts(
-        prometheus=prometheus,
-        alert_dict=alert_dictionary_hco_not_installed,
-        state=PENDING_STATE,
-        timeout=TIMEOUT_10MIN,
-    )
-
-
-@pytest.mark.polarion("CNV-10437")
-@pytest.mark.order(before=CNV_INSTALLATION_TEST)
-def test_cnv_installation_without_hco_cr_metrics(
-    prometheus,
-):
-    wait_for_gauge_metrics_value(
-        prometheus=prometheus,
-        query=KUBEVIRT_HCO_HYPERCONVERGED_CR_EXISTS,
-        expected_value="0",
+    alerts = wait_for_alert(prometheus=prometheus, alert=HCO_NOT_INSTALLED_ALERT)
+    validate_alert_cnv_labels(
+        alerts=alerts,
+        labels={
+            "severity": "info",
+            "operator_health_impact": CRITICAL_STR,
+        },
     )
 
 
@@ -74,21 +56,11 @@ def test_cnv_installation(
     wait_for_pods_running(admin_client=admin_client, namespace=created_cnv_namespace)
 
 
+@pytest.mark.install
 @pytest.mark.polarion("CNV-10074")
 @pytest.mark.order(after=CNV_INSTALLATION_TEST)
 @pytest.mark.dependency(name=CNV_ALERT_CLEANUP_TEST)
 def test_cnv_installation_alert_cleanup(prometheus):
     wait_for_firing_alert_clean_up(
         prometheus=prometheus, alert_name=HCO_NOT_INSTALLED_ALERT
-    )
-
-
-@pytest.mark.polarion("CNV-10528")
-def test_install_hpp(
-    admin_client, schedulable_nodes, installed_hpp, created_cnv_namespace
-):
-    validate_hpp_installation(
-        admin_client=admin_client,
-        schedulable_nodes=schedulable_nodes,
-        cnv_namespace=created_cnv_namespace,
     )

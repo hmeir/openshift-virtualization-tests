@@ -3,6 +3,7 @@ import logging
 import pytest
 
 from tests.install_upgrade_operators.strict_reconciliation.constants import (
+    FEATURE_GATES,
     KV_WITH_HOST_PASSTHROUGH_CPU_FG,
     WITH_HOST_PASSTHROUGH_CPU,
 )
@@ -10,7 +11,6 @@ from tests.install_upgrade_operators.strict_reconciliation.utils import (
     validate_featuregates_not_in_cdi_cr,
     wait_for_fg_update,
 )
-from utilities.constants import FEATURE_GATES
 from utilities.hco import get_hco_spec, wait_for_hco_conditions
 from utilities.virt import (
     get_kubevirt_hyperconverged_spec,
@@ -20,6 +20,11 @@ from utilities.virt import (
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 
 LOGGER = logging.getLogger(__name__)
+
+
+@pytest.fixture(scope="module")
+def kubevirt_feature_gates_scope_module(kubevirt_config_scope_module):
+    return kubevirt_config_scope_module["developerConfiguration"][FEATURE_GATES]
 
 
 class TestNegativeFeatureGates:

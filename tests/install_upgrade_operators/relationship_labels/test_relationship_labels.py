@@ -6,11 +6,11 @@ import pytest
 from tests.install_upgrade_operators.relationship_labels.constants import (
     EXPECTED_COMPONENT_LABELS_DICT_MAP,
     EXPECTED_RELATED_OBJECTS_LABELS_DICT_MAP,
+    VERSION_LABEL_KEY,
 )
 from tests.install_upgrade_operators.relationship_labels.utils import (
     verify_component_labels_by_resource,
 )
-from utilities.constants import VERSION_LABEL_KEY
 
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno, pytest.mark.gating]
 LOGGER = logging.getLogger(__name__)

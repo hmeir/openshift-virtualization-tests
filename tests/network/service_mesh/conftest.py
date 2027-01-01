@@ -8,8 +8,8 @@ from ocp_resources.peer_authentication import PeerAuthentication
 from ocp_resources.resource import ResourceEditor
 from ocp_resources.service import Service
 from ocp_resources.service_account import ServiceAccount
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_resources.virtual_service import VirtualService
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from tests.network.constants import HTTPBIN_COMMAND, HTTPBIN_IMAGE, SERVICE_MESH_PORT
 from tests.network.service_mesh.constants import (

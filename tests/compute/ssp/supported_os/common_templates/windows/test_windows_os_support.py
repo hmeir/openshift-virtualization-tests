@@ -46,7 +46,6 @@ class TestCommonTemplatesWindows:
     def test_create_vm(
         self,
         skip_upstream,
-        persistent_tpm_storage_hco_config,
         cluster_modern_cpu_model_scope_class,
         unprivileged_client,
         namespace,

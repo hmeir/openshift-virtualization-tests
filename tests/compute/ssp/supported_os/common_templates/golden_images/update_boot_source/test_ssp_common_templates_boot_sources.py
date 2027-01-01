@@ -4,10 +4,9 @@ import re
 import pytest
 from ocp_resources.data_source import DataSource
 from ocp_resources.datavolume import DataVolume
-from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
+from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import py_config
-from timeout_sampler import TimeoutExpiredError, TimeoutSampler
 
 from tests.compute.ssp.supported_os.common_templates.golden_images.update_boot_source.utils import (
     template_labels,
@@ -19,7 +18,7 @@ from tests.compute.ssp.supported_os.common_templates.golden_images.utils import 
 from tests.compute.ssp.supported_os.common_templates.utils import (
     validate_os_info_vmi_vs_linux_os,
 )
-from utilities.constants import OS_FLAVOR_RHEL, TIMEOUT_5MIN, TIMEOUT_5SEC, Images
+from utilities.constants import OS_FLAVOR_RHEL, TIMEOUT_5MIN, Images
 from utilities.infra import (
     cleanup_artifactory_secret_and_config_map,
     get_artifactory_config_map,
@@ -58,7 +57,7 @@ def boot_source_os_from_data_source_dict(auto_update_data_source_matrix__functio
 def matrix_data_source(
     auto_update_data_source_matrix__function__, golden_images_namespace
 ):
-    return cluster_resource(DataSource)(
+    return DataSource(
         name=[*auto_update_data_source_matrix__function__][0],
         namespace=golden_images_namespace.name,
     )
@@ -66,39 +65,35 @@ def matrix_data_source(
 
 @pytest.fixture()
 def rhel9_data_source(golden_images_namespace):
-    return cluster_resource(DataSource)(
+    return DataSource(
         name=RHEL9_NAME,
         namespace=golden_images_namespace.name,
     )
 
 
 @pytest.fixture()
-def existing_data_source_volume(
-    golden_images_persistent_volume_claims_scope_function,
-    golden_images_volume_snapshot_scope_function,
-    matrix_data_source,
+def existing_data_source_pvc(
+    golden_images_persistent_volume_claims_scope_function, matrix_data_source
 ):
-    source = matrix_data_source.source
-    if source.kind == PersistentVolumeClaim.kind:
-        cluster_volumes = golden_images_persistent_volume_claims_scope_function
-    else:
-        cluster_volumes = golden_images_volume_snapshot_scope_function
+    pvc_name = matrix_data_source.instance.spec.source.pvc.name
     assert any(
-        [source.name in volume.name for volume in cluster_volumes]
-    ), f"DataSource source {source.kind} {source.name} is missing"
-    return matrix_data_source
+        [
+            pvc_name in pvc.name
+            for pvc in golden_images_persistent_volume_claims_scope_function
+        ]
+    ), f"PVC {pvc_name} is missing"
 
 
 @pytest.fixture()
 def auto_update_boot_source_vm(
     unprivileged_client,
     namespace,
-    existing_data_source_volume,
+    matrix_data_source,
     boot_source_os_from_data_source_dict,
 ):
-    LOGGER.info(f"Create a VM using {existing_data_source_volume.name} dataSource")
+    LOGGER.info(f"Create a VM using {matrix_data_source.name} dataSource")
     with vm_with_data_source(
-        data_source=existing_data_source_volume,
+        data_source=matrix_data_source,
         namespace=namespace,
         client=unprivileged_client,
         template_labels=template_labels(os=boot_source_os_from_data_source_dict),
@@ -127,13 +122,13 @@ def opted_out_rhel9_data_source(rhel9_data_source):
     try:
         for sample in TimeoutSampler(
             wait_timeout=TIMEOUT_5MIN,
-            sleep=TIMEOUT_5SEC,
-            func=lambda: rhel9_data_source.source.name == RHEL9_NAME,
+            sleep=5,
+            func=lambda: rhel9_data_source.instance.spec.source.pvc.name == RHEL9_NAME,
         ):
             if sample:
                 return
     except TimeoutExpiredError:
-        LOGGER.error(f"{rhel9_data_source.name} DataSource source was not updated.")
+        LOGGER.error(f"{rhel9_data_source.name} DataSource source PVC was not updated.")
         raise
 
 
@@ -147,7 +142,7 @@ def rhel9_dv(
     )
     with cluster_resource(DataVolume)(
         client=admin_client,
-        name=rhel9_data_source.source.name,
+        name=rhel9_data_source.instance.spec.source.pvc.name,
         namespace=golden_images_namespace.name,
         url=rhel9_http_image_url,
         secret=artifactory_secret,
@@ -168,6 +163,7 @@ def rhel9_dv(
 
 @pytest.mark.polarion("CNV-7586")
 def test_vm_from_auto_update_boot_source(
+    existing_data_source_pvc,
     auto_update_boot_source_vm,
     boot_source_os_from_data_source_dict,
     latest_fedora_release_version,

@@ -1,6 +1,6 @@
 import pytest
-from kubernetes.dynamic.exceptions import UnprocessibleEntityError
 from ocp_utilities.infra import cluster_resource
+from openshift.dynamic.exceptions import UnprocessibleEntityError
 
 from utilities.virt import VirtualMachineForTests, fedora_vm_body
 
