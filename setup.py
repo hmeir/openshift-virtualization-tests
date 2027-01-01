@@ -3,6 +3,7 @@
 
 from setuptools import find_packages, setup
 
+
 setup(
     name="cnv-utilities",
     version="1.0",
