@@ -1,8 +1,0 @@
-root-approvers: False
-approvers:
-  - hmeir
-reviewers:
-  - hmeir
-  - OhadRevah
-  - rlobillo
-  - albarker-rh
