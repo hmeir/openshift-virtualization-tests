@@ -7,6 +7,7 @@ import logging
 import shlex
 
 import pytest
+from ocp_resources.datavolume import DataVolume
 from ocp_resources.role_binding import RoleBinding
 from ocp_resources.virtual_machine_snapshot import VirtualMachineSnapshot
 from ocp_utilities.infra import cluster_resource
@@ -28,6 +29,7 @@ def permissions_for_dv(namespace):
     """
     with set_permissions(
         role_name="datavolume-cluster-role",
+        role_api_groups=[DataVolume.api_group],
         verbs=["*"],
         permissions_to_resources=["datavolumes", "datavolumes/source"],
         binding_name="role-bind-data-volume",
@@ -44,7 +46,7 @@ def windows_vm_for_snapshot(
     request,
     namespace,
     unprivileged_client,
-    nodes_common_modern_cpu_models,
+    nodes_common_cpu_model,
     storage_class_matrix_snapshot_matrix__module__,
 ):
     with create_windows19_vm(
@@ -52,7 +54,7 @@ def windows_vm_for_snapshot(
         namespace=namespace.name,
         client=unprivileged_client,
         vm_name=request.param["vm_name"],
-        cpu_model=nodes_common_modern_cpu_models,
+        cpu_model=nodes_common_cpu_model,
         storage_class=[*storage_class_matrix_snapshot_matrix__module__][0],
     ) as vm:
         yield vm

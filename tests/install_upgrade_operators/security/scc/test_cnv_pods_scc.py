@@ -17,7 +17,7 @@ from utilities.constants import (
 )
 
 
-pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno, pytest.mark.gating]
+pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 
 
 LOGGER = logging.getLogger(__name__)

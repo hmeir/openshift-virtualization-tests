@@ -88,7 +88,7 @@ class TestUpgradeStorage:
         skip_if_no_storage_class_for_snapshot,
         snapshots_for_upgrade_b,
     ):
-        assert snapshots_for_upgrade_b.instance.status.readyToUse
+        snapshots_for_upgrade_b.wait_snapshot_done()
 
     @pytest.mark.polarion("CNV-7258")
     @pytest.mark.order(before=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
@@ -110,6 +110,16 @@ class TestUpgradeStorage:
         )
 
     """ Post-upgrade tests """
+
+    @pytest.mark.polarion("CNV-4725")
+    @pytest.mark.order(after=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
+    @pytest.mark.dependency(
+        depends=[IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID],
+        scope=DEPENDENCY_SCOPE_SESSION,
+    )
+    def test_dv_api_version_after_upgrade(self, dvs_for_upgrade):
+        for dv in dvs_for_upgrade:
+            assert dv.api_version == f"{dv.api_group}/{dv.ApiVersion.V1BETA1}"
 
     @pytest.mark.sno
     @pytest.mark.polarion("CNV-2952")
@@ -215,8 +225,7 @@ class TestUpgradeStorage:
     def test_install_ocs_virtualization_storage_class(
         self,
         skip_on_ocp_upgrade,
-        skip_on_zstream_upgrade,
-        dvs_for_upgrade,
+        skip_on_cnv_upgrade,
     ):
         storage_class_name = f"{StorageClassNames.CEPH_RBD}-virtualization"
         storage_class = cluster_resource(OCSVirtualizationStorageClass)(

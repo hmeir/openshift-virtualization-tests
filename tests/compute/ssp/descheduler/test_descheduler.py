@@ -3,7 +3,7 @@ import logging
 import pytest
 from ocp_resources.resource import ResourceEditor
 
-from tests.infrastructure.descheduler.utils import (
+from tests.compute.ssp.descheduler.utils import (
     assert_running_process_after_failover,
     assert_vms_consistent_virt_launcher_pods,
     assert_vms_distribution_after_failover,
@@ -15,7 +15,6 @@ LOGGER = logging.getLogger(__name__)
 
 pytestmark = [
     pytest.mark.tier3,
-    pytest.mark.post_upgrade,
     pytest.mark.usefixtures(
         "skip_if_1tb_memory_or_more_node",
         "skip_when_one_node",
@@ -38,6 +37,25 @@ NO_MIGRATION_STORM_ASSERT_MESSAGE = (
 )
 class TestDeschedulerEvictsVMAfterDrainUncordon:
     TESTS_CLASS_NAME = "TestDeschedulerEvictsVMAfterDrainUncordon"
+
+    @pytest.mark.polarion("CNV-7415")
+    def test_descheduler_node_labels(
+        self,
+        updated_profile_strategy_static_low_node_utilization_for_node_drain,
+        node_with_most_available_memory,
+        node_labeled_for_test,
+        deployed_vms_on_labeled_node,
+    ):
+        with ResourceEditor(
+            patches={
+                node_with_most_available_memory: {
+                    "metadata": {"labels": {"testnode": "true"}}
+                }
+            }
+        ):
+            verify_at_least_one_vm_migrated(
+                vms=deployed_vms_on_labeled_node, node_before=node_labeled_for_test
+            )
 
     @pytest.mark.dependency(
         name=f"{TESTS_CLASS_NAME}::test_descheduler_evicts_vm_after_drain_uncordon"
@@ -170,24 +188,3 @@ class TestDeschedulerDoesNotEvictVMWithNoAnnotationFromUtilizationImbalance:
         assert_vms_consistent_virt_launcher_pods(
             running_vms=deployed_no_annotation_vms_for_utilization_imbalance
         )
-
-
-class TestDeschedulerNodeLabel:
-    @pytest.mark.polarion("CNV-7415")
-    def test_descheduler_node_labels(
-        self,
-        updated_profile_strategy_static_low_node_utilization_for_node_drain,
-        node_with_most_available_memory,
-        node_labeled_for_test,
-        deployed_vms_on_labeled_node,
-    ):
-        with ResourceEditor(
-            patches={
-                node_with_most_available_memory: {
-                    "metadata": {"labels": {"testnode": "true"}}
-                }
-            }
-        ):
-            verify_at_least_one_vm_migrated(
-                vms=deployed_vms_on_labeled_node, node_before=node_labeled_for_test
-            )

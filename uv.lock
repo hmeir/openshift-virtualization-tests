@@ -25,7 +25,6 @@ constraints = [
     { name = "decorator", specifier = "==5.2.1" },
     { name = "deepdiff", specifier = "==8.4.2" },
     { name = "defusedxml", specifier = "==0.7.1" },
-    { name = "deprecation", specifier = "==2.1.0" },
     { name = "dictdiffer", specifier = "==0.9.0" },
     { name = "distlib", specifier = "==0.3.9" },
     { name = "docker", specifier = "==7.1.0" },
@@ -33,6 +32,8 @@ constraints = [
     { name = "executing", specifier = "==2.2.0" },
     { name = "fastjsonschema", specifier = "==2.21.1" },
     { name = "filelock", specifier = "==3.16.1" },
+    { name = "gitdb", specifier = "==4.0.12" },
+    { name = "gitpython", specifier = "==3.1.44" },
     { name = "google-auth", specifier = "==2.38.0" },
     { name = "idna", specifier = "==3.10" },
     { name = "importlib-metadata", specifier = "==8.5.0" },
@@ -47,7 +48,6 @@ constraints = [
     { name = "jeepney", specifier = "==0.9.0" },
     { name = "jinja2", specifier = "==3.1.6" },
     { name = "jira", specifier = "==3.8.0" },
-    { name = "jsons", specifier = "==1.6.3" },
     { name = "keyring", specifier = "==24.3.1" },
     { name = "kubernetes", specifier = "==27.2.0" },
     { name = "markdown-it-py", specifier = "==3.0.0" },
@@ -60,8 +60,8 @@ constraints = [
     { name = "netaddr", specifier = "==1.3.0" },
     { name = "oauthlib", specifier = "==3.2.2" },
     { name = "openshift", specifier = "==0.13.2" },
-    { name = "openshift-python-utilities", specifier = "==5.0.73" },
-    { name = "openshift-python-wrapper", specifier = "==4.13.16" },
+    { name = "openshift-python-utilities", specifier = "==4.12.22" },
+    { name = "openshift-python-wrapper", specifier = "==4.12.37" },
     { name = "openshift-python-wrapper-data-collector", specifier = "==1.0.83" },
     { name = "orderly-set", specifier = "==5.3.0" },
     { name = "packaging", specifier = "==24.2" },
@@ -95,11 +95,13 @@ constraints = [
     { name = "pytest-dependency", specifier = "==0.6.0" },
     { name = "pytest-jira", specifier = "==0.3.24" },
     { name = "pytest-lazy-fixture", specifier = "==0.6.3" },
+    { name = "pytest-marker-bugzilla", specifier = "==0.9.5" },
     { name = "pytest-mock", specifier = "==3.14.0" },
     { name = "pytest-order", specifier = "==1.3.0" },
     { name = "pytest-progress", specifier = "==1.3.0" },
     { name = "pytest-testconfig", specifier = "==0.2.0" },
     { name = "python-benedict", specifier = "==0.34.1" },
+    { name = "python-bugzilla", specifier = "==3.3.0" },
     { name = "python-dateutil", specifier = "==2.9.0.post0" },
     { name = "python-fsutil", specifier = "==0.15.0" },
     { name = "python-rrmngmnt", specifier = "==0.1.32" },
@@ -117,22 +119,21 @@ constraints = [
     { name = "rich", specifier = "==14.3.3" },
     { name = "rsa", specifier = "==4.9" },
     { name = "secretstorage", specifier = "==3.3.3" },
-    { name = "semver", specifier = "==3.0.4" },
     { name = "setuptools", specifier = "==75.3.2" },
     { name = "sh", specifier = "==1.14.3" },
     { name = "shellingham", specifier = "==1.5.4" },
     { name = "shortuuid", specifier = "==1.0.13" },
     { name = "six", specifier = "==1.17.0" },
+    { name = "smmap", specifier = "==5.0.2" },
     { name = "soupsieve", specifier = "==2.6" },
     { name = "stack-data", specifier = "==0.6.3" },
     { name = "suds", specifier = "==1.2.0" },
     { name = "tenacity", specifier = "==9.0.0" },
     { name = "text-unidecode", specifier = "==1.3" },
-    { name = "timeout-sampler", specifier = "==0.0.48" },
+    { name = "timeout-sampler", specifier = "==1.0.3" },
     { name = "tomlkit", specifier = "==0.13.2" },
     { name = "traitlets", specifier = "==5.14.3" },
     { name = "trove-classifiers", specifier = "==2025.3.19.19" },
-    { name = "typish", specifier = "==1.9.3" },
     { name = "urllib3", specifier = "==2.2.3" },
     { name = "virtualenv", specifier = "==20.30.0" },
     { name = "wcwidth", specifier = "==0.2.13" },
@@ -399,18 +400,6 @@ wheels = [
 ]
 
 [[package]]
-name = "deprecation"
-version = "2.1.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "packaging" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/5a/d3/8ae2869247df154b64c1884d7346d412fed0c49df84db635aab2d1c40e62/deprecation-2.1.0.tar.gz", hash = "sha256:72b3bde64e5d778694b0cf68178aed03d15e15477116add3fb773e581f9518ff", size = 173788, upload-time = "2020-04-20T14:23:38.738Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/02/c3/253a89ee03fc9b9682f1541728eb66db7db22148cd94f89ab22528cd1e1b/deprecation-2.1.0-py2.py3-none-any.whl", hash = "sha256:a10811591210e1fb0e768a8c25517cabeabcba6f0bf96564f8ff45189f90b14a", size = 11178, upload-time = "2020-04-20T14:23:36.581Z" },
-]
-
-[[package]]
 name = "dictdiffer"
 version = "0.9.0"
 source = { registry = "https://pypi.org/simple" }
@@ -440,6 +429,30 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/91/50/a9d80c47ff289c611ff12e63f7c5d13942c65d68125160cefd768c73e6e4/executing-2.2.0.tar.gz", hash = "sha256:5d108c028108fe2551d1a7b2e8b713341e2cb4fc0aa7dcf966fa4327a5226755", size = 978693, upload-time = "2025-01-22T15:41:29.403Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/7b/8f/c4d9bafc34ad7ad5d8dc16dd1347ee0e507a52c3adb6bfa8887e1c6a26ba/executing-2.2.0-py2.py3-none-any.whl", hash = "sha256:11387150cad388d62750327a53d3339fad4888b39a6fe233c3afbb54ecffd3aa", size = 26702, upload-time = "2025-01-22T15:41:25.929Z" },
+]
+
+[[package]]
+name = "gitdb"
+version = "4.0.12"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "smmap" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/72/94/63b0fc47eb32792c7ba1fe1b694daec9a63620db1e313033d18140c2320a/gitdb-4.0.12.tar.gz", hash = "sha256:5ef71f855d191a3326fcfbc0d5da835f26b13fbcba60c32c21091c349ffdb571", size = 394684, upload-time = "2025-01-02T07:20:46.413Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a0/61/5c78b91c3143ed5c14207f463aecfc8f9dbb5092fb2869baf37c273b2705/gitdb-4.0.12-py3-none-any.whl", hash = "sha256:67073e15955400952c6565cc3e707c554a4eea2e428946f7a4c162fab9bd9bcf", size = 62794, upload-time = "2025-01-02T07:20:43.624Z" },
+]
+
+[[package]]
+name = "gitpython"
+version = "3.1.44"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "gitdb" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c0/89/37df0b71473153574a5cdef8f242de422a0f5d26d7a9e231e6f169b4ad14/gitpython-3.1.44.tar.gz", hash = "sha256:c87e30b26253bf5418b01b0660f818967f3c503193838337fe5e573331249269", size = 214196, upload-time = "2025-01-02T07:32:43.59Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1d/9a/4114a9057db2f1462d5c8f8390ab7383925fe1ac012eaa42402ad65c2963/GitPython-3.1.44-py3-none-any.whl", hash = "sha256:9e0e10cda9bed1ee64bc9a6de50e7e38a9c9943241cd7f585f6df3ed28011110", size = 207599, upload-time = "2025-01-02T07:32:40.731Z" },
 ]
 
 [[package]]
@@ -583,18 +596,6 @@ wheels = [
 ]
 
 [[package]]
-name = "jsons"
-version = "1.6.3"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "typish" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/ef/38/c1c4e06725568c21b2cdab96f95450caa257b73aac90f8041af18756f3bf/jsons-1.6.3.tar.gz", hash = "sha256:cd5815c7c6790ae11c70ad9978e0aa850d0d08a643a5105cc604eac8b29a30d7", size = 39884, upload-time = "2022-06-09T19:52:01.861Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/9a/22/e18585ccbf9f8c42f8c26435df0e551a924aae33488227eb686876d0bffd/jsons-1.6.3-py3-none-any.whl", hash = "sha256:f07f8919316f72a3843c7ca6cc6c900513089f10092626934d1bfe4b5cf15401", size = 60701, upload-time = "2022-06-09T19:51:59.266Z" },
-]
-
-[[package]]
 name = "kubernetes"
 version = "27.2.0"
 source = { registry = "https://pypi.org/simple" }
@@ -709,38 +710,31 @@ wheels = [
 
 [[package]]
 name = "openshift-python-utilities"
-version = "5.0.73"
+version = "4.12.22"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "beautifulsoup4" },
     { name = "colorlog" },
-    { name = "deprecation" },
-    { name = "openshift-python-wrapper" },
+    { name = "openshift" },
     { name = "openshift-python-wrapper-data-collector" },
-    { name = "pyhelper-utils" },
-    { name = "python-simple-logger" },
+    { name = "pytest" },
+    { name = "pytest-testconfig" },
     { name = "pyyaml" },
-    { name = "requests" },
-    { name = "semver" },
-    { name = "timeout-sampler" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/81/83/aaba0e774e90612814c105a9badc57f65b996c82c5f857564a6497c3b8af/openshift_python_utilities-5.0.73.tar.gz", hash = "sha256:56ef35996b6f46f4589442bcc52074a536ed3c2625b8acdad58df50906369588", size = 18369, upload-time = "2024-10-28T09:13:32.377Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e0/54/de6aea207f53d29badf3a3a35727712b25aad35774da90b6ece9d7311fd4/openshift-python-utilities-4.12.22.tar.gz", hash = "sha256:fedfe3a651212006e3b793919366cd5600022285a21162ea46d84b584ae75cbc", size = 13162, upload-time = "2023-05-15T12:42:07.314Z" }
 
 [[package]]
 name = "openshift-python-wrapper"
-version = "4.13.16"
+version = "4.12.37"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "colorlog" },
-    { name = "kubernetes" },
     { name = "openshift" },
     { name = "packaging" },
     { name = "python-benedict" },
-    { name = "python-simple-logger" },
     { name = "urllib3" },
     { name = "xmltodict" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/8d/75/14cd8d21c504d057d94f5b5a2d62af85b5afe18e53d1cb384097425f5e2c/openshift-python-wrapper-4.13.16.tar.gz", hash = "sha256:8e88665c288cadd71ed293cd55da00102f42b0578dd5b83ed820093cc3173f49", size = 70514, upload-time = "2023-06-13T09:42:08.27Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/0d/9e/bf0a47f233af9e94ea8eebb0e3a129e58cfaa84e11474a063b6548332795/openshift-python-wrapper-4.12.37.tar.gz", hash = "sha256:c1f921373aad80a1e83aa2b7668257e2f7617897c8f1b40f306ffe3782ca7d85", size = 66536, upload-time = "2023-06-14T13:23:52.273Z" }
 
 [[package]]
 name = "openshift-python-wrapper-data-collector"
@@ -754,8 +748,8 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/51/68/88bf9874ea1ff012ce90542ed5e79b7778cd6fa5ee25c5f5c250556c481f/openshift_python_wrapper_data_collector-1.0.83.tar.gz", hash = "sha256:e2b0880a1e60d1a93debaa78656f76cb2b5946a81825a2f57ad4d84291d1bbde", size = 8378, upload-time = "2024-10-27T06:40:39.479Z" }
 
 [[package]]
-name = "openshift-virtualization-tests-4-13"
-version = "4.13"
+name = "openshift-virtualization-tests-4-12"
+version = "4.12"
 source = { editable = "." }
 dependencies = [
     { name = "bcrypt" },
@@ -766,11 +760,11 @@ dependencies = [
     { name = "deepdiff" },
     { name = "dictdiffer" },
     { name = "docker" },
+    { name = "gitpython" },
     { name = "importlib-metadata" },
     { name = "importlib-resources" },
     { name = "jinja2" },
     { name = "jira" },
-    { name = "jsons" },
     { name = "kubernetes" },
     { name = "netaddr" },
     { name = "openshift-python-utilities" },
@@ -784,6 +778,7 @@ dependencies = [
     { name = "pytest-dependency" },
     { name = "pytest-jira" },
     { name = "pytest-lazy-fixture" },
+    { name = "pytest-marker-bugzilla" },
     { name = "pytest-order" },
     { name = "pytest-progress" },
     { name = "pytest-testconfig" },
@@ -815,24 +810,25 @@ requires-dist = [
     { name = "deepdiff" },
     { name = "dictdiffer" },
     { name = "docker" },
+    { name = "gitpython" },
     { name = "importlib-metadata" },
     { name = "importlib-resources" },
     { name = "jinja2" },
     { name = "jira" },
-    { name = "jsons" },
     { name = "kubernetes", specifier = ">=27.2.0,<28" },
     { name = "netaddr" },
-    { name = "openshift-python-utilities" },
-    { name = "openshift-python-wrapper", specifier = "==4.13.*" },
+    { name = "openshift-python-utilities", specifier = "==4.12.*" },
+    { name = "openshift-python-wrapper", specifier = "==4.12.*" },
     { name = "openshift-python-wrapper-data-collector" },
     { name = "pexpect" },
     { name = "podman" },
     { name = "pyhelper-utils", specifier = ">=2.0.2,<3" },
-    { name = "pytest", specifier = "==7.4.4" },
+    { name = "pytest", specifier = "==7.4.*" },
     { name = "pytest-benchmark" },
     { name = "pytest-dependency" },
     { name = "pytest-jira", specifier = "==0.3.24" },
     { name = "pytest-lazy-fixture" },
+    { name = "pytest-marker-bugzilla" },
     { name = "pytest-order" },
     { name = "pytest-progress" },
     { name = "pytest-testconfig" },
@@ -1164,6 +1160,20 @@ wheels = [
 ]
 
 [[package]]
+name = "pytest-marker-bugzilla"
+version = "0.9.5"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pytest" },
+    { name = "python-bugzilla" },
+    { name = "six" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/00/3c/c9266cd46813a4cf4e32036426e52067236c67e510902ea4a12fb590bac3/pytest_marker_bugzilla-0.9.5.tar.gz", hash = "sha256:52f9c3bd51d7b9daa0d7f577789363bfdaa2ba35e588537f72281234811d53f9", size = 10835, upload-time = "2025-04-02T17:02:07.887Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e4/f1/7aa5c2c5d1505ca493d7c0a06cb7b9af064b666aa3ee5394230d2d42442c/pytest_marker_bugzilla-0.9.5-py2.py3-none-any.whl", hash = "sha256:ffb8899a715c672fd782af11fe0b489899f8aeea0cbb0c42279aad0cb9a6f3fd", size = 7507, upload-time = "2025-04-02T17:02:06.626Z" },
+]
+
+[[package]]
 name = "pytest-mock"
 version = "3.14.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1222,6 +1232,15 @@ sdist = { url = "https://files.pythonhosted.org/packages/b3/a8/744dce47aeba978a5
 wheels = [
     { url = "https://files.pythonhosted.org/packages/94/65/c59fb6eec8859047394ccd73eaf1623ce9fd82c48d880d9a072045669bc5/python_benedict-0.34.1-py3-none-any.whl", hash = "sha256:f09711ca2d8e716ca40440f1e26dfa3ccff15e08f1baa88de594fbba799cf87a", size = 51308, upload-time = "2025-01-18T14:52:01.886Z" },
 ]
+
+[[package]]
+name = "python-bugzilla"
+version = "3.3.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "requests" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/d0/c5/bd8468140061c0165488f32d6d395bc9a4b645526883d9a1a175600982ec/python_bugzilla-3.3.0.tar.gz", hash = "sha256:e18220171e033eb3ba600c4d139359d01aa1acec1daebc4308910e450763de47", size = 120711, upload-time = "2024-09-23T07:35:55.776Z" }
 
 [[package]]
 name = "python-dateutil"
@@ -1416,15 +1435,6 @@ wheels = [
 ]
 
 [[package]]
-name = "semver"
-version = "3.0.4"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/72/d1/d3159231aec234a59dd7d601e9dd9fe96f3afff15efd33c1070019b26132/semver-3.0.4.tar.gz", hash = "sha256:afc7d8c584a5ed0a11033af086e8af226a9c0b206f313e0301f8dd7b6b589602", size = 269730, upload-time = "2025-01-24T13:19:27.617Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/a6/24/4d91e05817e92e3a61c8a21e08fd0f390f5301f1c448b137c57c4bc6e543/semver-3.0.4-py3-none-any.whl", hash = "sha256:9c824d87ba7f7ab4a1890799cec8596f15c1241cb473404ea1cb0c55e4b04746", size = 17912, upload-time = "2025-01-24T13:19:24.949Z" },
-]
-
-[[package]]
 name = "setuptools"
 version = "75.3.2"
 source = { registry = "https://pypi.org/simple" }
@@ -1455,6 +1465,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/94/e7/b2c673351809dca68a0e064b6af791aa332cf192da575fd474ed7d6f16a2/six-1.17.0.tar.gz", hash = "sha256:ff70335d468e7eb6ec65b95b99d3a2836546063f63acc5171de367e834932a81", size = 34031, upload-time = "2024-12-04T17:35:28.174Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl", hash = "sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274", size = 11050, upload-time = "2024-12-04T17:35:26.475Z" },
+]
+
+[[package]]
+name = "smmap"
+version = "5.0.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/44/cd/a040c4b3119bbe532e5b0732286f805445375489fceaec1f48306068ee3b/smmap-5.0.2.tar.gz", hash = "sha256:26ea65a03958fa0c8a1c7e8c7a58fdc77221b8910f6be2131affade476898ad5", size = 22329, upload-time = "2025-01-02T07:14:40.909Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/04/be/d09147ad1ec7934636ad912901c5fd7667e1c858e19d355237db0d0cd5e4/smmap-5.0.2-py3-none-any.whl", hash = "sha256:b30115f0def7d7531d22a0fb6502488d879e75b260a9db4d0819cfb25403af5e", size = 24303, upload-time = "2025-01-02T07:14:38.724Z" },
 ]
 
 [[package]]
@@ -1509,12 +1528,12 @@ wheels = [
 
 [[package]]
 name = "timeout-sampler"
-version = "0.0.48"
+version = "1.0.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "python-simple-logger" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a5/82/bd9cd416ab50d7894ff1904e1ed3d16e2959619f6567bc134b3cb6f095fc/timeout_sampler-0.0.48.tar.gz", hash = "sha256:8c878876ea90949e511a206ac7b7b1ca1a3481e7d0965b1a255f18822cce5605", size = 3672, upload-time = "2024-10-22T07:29:05.666Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e6/40/666561ffecb9b50adae217919875c39f2de73b36245a60f0e16a6e5526e6/timeout_sampler-1.0.3.tar.gz", hash = "sha256:e07826c346fc591422fc94664c776c139341198edefde69d25732893c4f09188", size = 3658, upload-time = "2024-12-15T12:49:47.667Z" }
 
 [[package]]
 name = "traitlets"
@@ -1532,14 +1551,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/f6/37/23083fcd6e35492953e8d2aaaa68b860eb422b34627b13f2ce3eb6106061/typing_extensions-4.13.2.tar.gz", hash = "sha256:e6c81219bd689f51865d9e372991c540bda33a0379d5573cddb9a3a23f7caaef", size = 106967, upload-time = "2025-04-10T14:19:05.416Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/8b/54/b1ae86c0973cc6f0210b53d508ca3641fb6d0c56823f288d108bc7ab3cc8/typing_extensions-4.13.2-py3-none-any.whl", hash = "sha256:a439e7c04b49fec3e5d3e2beaa21755cadbbdc391694e28ccdd36ca4a1408f8c", size = 45806, upload-time = "2025-04-10T14:19:03.967Z" },
-]
-
-[[package]]
-name = "typish"
-version = "1.9.3"
-source = { registry = "https://pypi.org/simple" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/9d/d6/3f56c9c0c12adf61dfcf4ed5c8ffd2c431db8dd85592067a57e8e1968565/typish-1.9.3-py3-none-any.whl", hash = "sha256:03cfee5e6eb856dbf90244e18f4e4c41044c8790d5779f4e775f63f982e2f896", size = 45063, upload-time = "2021-08-05T20:36:28.702Z" },
 ]
 
 [[package]]

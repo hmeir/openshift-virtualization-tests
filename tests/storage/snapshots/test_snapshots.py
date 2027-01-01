@@ -10,9 +10,8 @@ import pytest
 from kubernetes.client.rest import ApiException
 from ocp_resources.virtual_machine_restore import VirtualMachineRestore
 from ocp_resources.virtual_machine_snapshot import VirtualMachineSnapshot
-from ocp_utilities.infra import cluster_resource
 
-from tests.storage.constants import NAMESPACE_PARAMS
+from tests.storage.constants import ADMIN_NAMESPACE_PARAM
 from tests.storage.snapshots.constants import (
     ERROR_MSG_USER_CANNOT_CREATE_VM_RESTORE,
     ERROR_MSG_USER_CANNOT_LIST_VM_RESTORE,
@@ -27,6 +26,7 @@ from tests.storage.snapshots.utils import (
     start_windows_vm_after_restore,
 )
 from utilities.constants import LS_COMMAND
+from utilities.infra import cluster_resource
 from utilities.storage import run_command_on_cirros_vm_and_check_output
 
 
@@ -56,10 +56,7 @@ class TestRestoreSnapshots:
                 {"number_of_snapshots": 1, "online_vm": False},
                 [expected_output_after_restore(1)],
                 [0],
-                marks=(
-                    pytest.mark.polarion("CNV-4789"),
-                    pytest.mark.gating(),
-                ),
+                marks=pytest.mark.polarion("CNV-4789"),
                 id="test_restore_basic_snapshot",
             ),
             pytest.param(
@@ -172,7 +169,7 @@ class TestRestoreSnapshots:
             pytest.param(
                 {"vm_name": "vm-cnv-5049"},
                 {"number_of_snapshots": 1},
-                NAMESPACE_PARAMS,
+                ADMIN_NAMESPACE_PARAM,
                 marks=pytest.mark.polarion("CNV-5049"),
             ),
         ],
@@ -294,13 +291,13 @@ def test_remove_snapshots_while_vm_is_running(
     "namespace, resource, error_msg",
     [
         pytest.param(
-            NAMESPACE_PARAMS,
+            ADMIN_NAMESPACE_PARAM,
             VirtualMachineSnapshot,
             ERROR_MSG_USER_CANNOT_LIST_VM_SNAPSHOTS,
             marks=pytest.mark.polarion("CNV-5050"),
         ),
         pytest.param(
-            NAMESPACE_PARAMS,
+            ADMIN_NAMESPACE_PARAM,
             VirtualMachineRestore,
             ERROR_MSG_USER_CANNOT_LIST_VM_RESTORE,
             marks=pytest.mark.polarion("CNV-5331"),
@@ -324,7 +321,7 @@ def test_unprivileged_client_fails_to_list_resources(
     [
         pytest.param(
             {"vm_name": "vm-cnv-4867"},
-            NAMESPACE_PARAMS,
+            ADMIN_NAMESPACE_PARAM,
             marks=pytest.mark.polarion("CNV-4867"),
         ),
     ],
@@ -347,7 +344,7 @@ def test_fail_to_snapshot_with_unprivileged_client_no_permissions(
     [
         pytest.param(
             {"vm_name": "vm-cnv-4868"},
-            NAMESPACE_PARAMS,
+            ADMIN_NAMESPACE_PARAM,
             marks=pytest.mark.polarion("CNV-4868"),
         ),
     ],

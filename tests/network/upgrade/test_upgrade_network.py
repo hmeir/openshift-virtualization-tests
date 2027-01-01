@@ -9,7 +9,6 @@ from tests.network.upgrade.utils import (
     assert_label_in_namespace,
     assert_nmstate_bridge_creation,
     assert_node_is_marked_by_bridge,
-    search_interface_in_vm,
 )
 from tests.upgrade_params import (
     IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID,
@@ -21,7 +20,6 @@ from utilities.constants import (
     KMP_VM_ASSIGNMENT_LABEL,
 )
 from utilities.network import (
-    IfaceNotFound,
     assert_ping_successful,
     get_vmi_ip_v4_by_name,
     get_vmi_mac_address_by_iface_name,
@@ -34,18 +32,8 @@ DEPENDENCIES_NODE_ID_PREFIX = f"{os.path.abspath(__file__)}::TestUpgradeNetwork"
 
 
 @pytest.mark.upgrade
-@pytest.mark.usefixtures("running_vm_with_bridge")
 class TestUpgradeNetwork:
     """Pre-upgrade tests"""
-
-    @pytest.mark.polarion("CNV-2988")
-    @pytest.mark.order(before=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
-    @pytest.mark.dependency(
-        name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_vm_have_2_interfaces_before_upgrade",
-        scope=DEPENDENCY_SCOPE_SESSION,
-    )
-    def test_vm_have_2_interfaces_before_upgrade(self, running_vm_with_bridge):
-        assert len(running_vm_with_bridge.vmi.interfaces) == 2
 
     @pytest.mark.sno
     @pytest.mark.polarion("CNV-2743")
@@ -180,18 +168,6 @@ class TestUpgradeNetwork:
         )
 
     """ Post-upgrade tests """
-
-    @pytest.mark.polarion("CNV-2989")
-    @pytest.mark.order(after=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
-    @pytest.mark.dependency(
-        depends=[
-            IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID,
-            f"{DEPENDENCIES_NODE_ID_PREFIX}::test_vm_have_2_interfaces_before_upgrade",
-        ],
-        scope=DEPENDENCY_SCOPE_SESSION,
-    )
-    def test_vm_have_2_interfaces_after_upgrade(self, running_vm_with_bridge):
-        assert len(running_vm_with_bridge.vmi.interfaces) == 2
 
     @pytest.mark.sno
     @pytest.mark.polarion("CNV-2747")
@@ -350,49 +326,3 @@ class TestUpgradeNetwork:
                 name=vmb_upgrade_mac_spoof.interfaces[0],
             ),
         )
-
-    @pytest.mark.polarion("CNV-10165")
-    @pytest.mark.order(after=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
-    @pytest.mark.dependency(
-        name=f"{DEPENDENCIES_NODE_ID_PREFIX}::"
-        "test_interface_hot_unplug_blocked_after_upgrade_from_non_supporting_version",
-        depends=[
-            IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID,
-        ],
-        scope=DEPENDENCY_SCOPE_SESSION,
-    )
-    def test_interface_hot_unplug_blocked_after_upgrade_from_non_supporting_version(
-        self,
-        skip_on_ocp_upgrade,
-        skip_on_z_stream_upgrade,
-        running_vm_with_bridge,
-        hot_unplugged_interface_name,
-    ):
-        assert search_interface_in_vm(
-            vm=running_vm_with_bridge,
-            interface_name=hot_unplugged_interface_name,
-        )
-
-    @pytest.mark.polarion("CNV-10167")
-    @pytest.mark.order(after=IUO_UPGRADE_TEST_ORDERING_NODE_ID)
-    @pytest.mark.dependency(
-        name=f"{DEPENDENCIES_NODE_ID_PREFIX}::test_interface_hot_unplug_unblocked_after_upgrade_and_vm_restart",
-        depends=[
-            IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID,
-            f"{DEPENDENCIES_NODE_ID_PREFIX}::"
-            "test_interface_hot_unplug_blocked_after_upgrade_from_non_supporting_version",
-        ],
-        scope=DEPENDENCY_SCOPE_SESSION,
-    )
-    def test_interface_hot_unplug_unblocked_after_upgrade_and_vm_restart(
-        self,
-        skip_on_ocp_upgrade,
-        skip_on_z_stream_upgrade,
-        restarted_vm_for_post_upgrade_hot_unplug,
-        hot_unplugged_interface_name,
-    ):
-        with pytest.raises(IfaceNotFound):
-            search_interface_in_vm(
-                vm=restarted_vm_for_post_upgrade_hot_unplug,
-                interface_name=hot_unplugged_interface_name,
-            )

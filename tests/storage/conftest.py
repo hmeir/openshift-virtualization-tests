@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 """
 Pytest conftest file for CNV CDI tests
 """
@@ -20,15 +18,10 @@ from ocp_resources.virtual_machine_snapshot import VirtualMachineSnapshot
 from openshift.dynamic.exceptions import ResourceNotFoundError
 from pytest_testconfig import config as py_config
 
-from tests.storage.constants import (
-    CIRROS_QCOW2_IMG,
-    HPP_STORAGE_CLASSES,
-    INTERNAL_HTTP_CONFIGMAP_NAME,
-)
+from tests.storage.constants import HPP_STORAGE_CLASSES, INTERNAL_HTTP_CONFIGMAP_NAME
 from tests.storage.utils import (
     HttpService,
     check_snapshot_indication,
-    create_cirros_vm,
     get_hpp_daemonset,
     get_storage_class_with_specified_volume_mode,
     hpp_cr_suffix,
@@ -411,9 +404,27 @@ def skip_test_if_no_filesystem_sc(storage_class_with_filesystem_volume_mode):
         pytest.skip("Skip the test: no Storage class with Filesystem volume mode")
 
 
-@pytest.fixture()
-def storage_class_name_scope_module(storage_class_matrix__module__):
-    return [*storage_class_matrix__module__][0]
+# TODO remove once all storage failing tests because of GC are all addressed
+@pytest.fixture(scope="function")
+def disabled_cdi_garbage_collector(
+    skip_upstream,
+    installing_cnv,
+    hyperconverged_resource_scope_function,
+):
+    if installing_cnv:
+        yield
+    else:
+        with ResourceEditorValidateHCOReconcile(
+            patches={
+                hyperconverged_resource_scope_function: hco_cr_jsonpatch_annotations_dict(
+                    component="cdi",
+                    path="dataVolumeTTLSeconds",
+                    value=-1,
+                )
+            },
+            list_resource_reconcile=[CDI],
+        ):
+            yield
 
 
 @pytest.fixture(scope="module")
@@ -523,33 +534,5 @@ def snapshots_with_content(
 
 
 @pytest.fixture(scope="module")
-def downloaded_cirros_image_full_path(tmpdir_factory):
-    return tmpdir_factory.mktemp("wffc_upload").join(Images.Cirros.QCOW2_IMG)
-
-
-@pytest.fixture(scope="module")
-def downloaded_cirros_image_scope_class(downloaded_cirros_image_full_path):
-    downloaded_image(
-        remote_name=CIRROS_QCOW2_IMG,
-        local_name=downloaded_cirros_image_full_path,
-    )
-
-
-@pytest.fixture()
-def multi_storage_cirros_vm(
-    request, namespace, unprivileged_client, storage_class_matrix__function__
-):
-    storage_class = [*storage_class_matrix__function__][0]
-    with create_cirros_vm(
-        storage_class=storage_class,
-        namespace=namespace.name,
-        client=unprivileged_client,
-        dv_name=f"{request.param['dv_name']}-{storage_class}",
-        vm_name=f"{request.param['vm_name']}-{storage_class}",
-    ) as vm:
-        yield vm
-
-
-@pytest.fixture()
-def data_volume_template_metadata(multi_storage_cirros_vm):
-    return multi_storage_cirros_vm.data_volume_template["metadata"]
+def storage_class_name_scope_module(storage_class_matrix__module__):
+    return [*storage_class_matrix__module__][0]

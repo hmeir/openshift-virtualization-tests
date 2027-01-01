@@ -7,6 +7,7 @@ import logging
 
 import pytest
 from ocp_resources.cdi import CDI
+from ocp_resources.datavolume import DataVolume
 from ocp_resources.resource import NamespacedResource
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 
@@ -78,6 +79,7 @@ def cdi_preallocation_enabled(hyperconverged_resource_scope_module, cdi_config):
         yield
 
 
+@pytest.mark.sno
 @pytest.mark.parametrize(
     "data_volume_multi_storage_scope_function",
     [
@@ -86,13 +88,11 @@ def cdi_preallocation_enabled(hyperconverged_resource_scope_module, cdi_config):
                 "dv_name": "cnv-5512",
                 "image": f"{Images.Rhel.DIR}/{Images.Rhel.RHEL8_2_IMG}",
                 "dv_size": Images.Rhel.DEFAULT_DV_SIZE,
+                "volume_mode": DataVolume.VolumeMode.FILE,
+                "access_modes": DataVolume.AccessMode.RWO,
                 "preallocation": True,
             },
-            marks=(
-                pytest.mark.polarion("CNV-5512"),
-                pytest.mark.gating(),
-                pytest.mark.sno(),
-            ),
+            marks=(pytest.mark.polarion("CNV-5512")),
         ),
     ],
     indirect=True,
@@ -118,6 +118,8 @@ def test_preallocation_dv(
                 "source": "http",
                 "image": f"{Images.Cirros.DIR}/{Images.Cirros.QCOW2_IMG}",
                 "dv_size": "100Mi",
+                "volume_mode": DataVolume.VolumeMode.FILE,
+                "access_modes": DataVolume.AccessMode.RWO,
             },
             marks=pytest.mark.polarion("CNV-5513"),
         ),
@@ -145,7 +147,9 @@ def test_preallocation_globally_dv_spec_without_preallocation(
                 "dv_name": "cnv-5741",
                 "source": "http",
                 "image": f"{Images.Cirros.DIR}/{Images.Cirros.QCOW2_IMG}",
-                "dv_size": "200Mi",
+                "dv_size": "100Mi",
+                "volume_mode": DataVolume.VolumeMode.FILE,
+                "access_modes": DataVolume.AccessMode.RWO,
                 "preallocation": False,
             },
             marks=pytest.mark.polarion("CNV-5741"),
@@ -165,6 +169,7 @@ def test_preallocation_globally_dv_spec_with_preallocation_false(
     assert_preallocation_requested_annotation(pvc=pvc, status="false")
 
 
+@pytest.mark.sno
 @pytest.mark.parametrize(
     "data_volume_multi_storage_scope_function",
     [
@@ -173,13 +178,11 @@ def test_preallocation_globally_dv_spec_with_preallocation_false(
                 "dv_name": "cnv-5737",
                 "source": "blank",
                 "dv_size": "100Mi",
+                "volume_mode": DataVolume.VolumeMode.FILE,
+                "access_modes": DataVolume.AccessMode.RWO,
                 "preallocation": True,
             },
-            marks=(
-                pytest.mark.polarion("CNV-5737"),
-                pytest.mark.gating(),
-                pytest.mark.sno(),
-            ),
+            marks=pytest.mark.polarion("CNV-5737"),
         ),
     ],
     indirect=True,

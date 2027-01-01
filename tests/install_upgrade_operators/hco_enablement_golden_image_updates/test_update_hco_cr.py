@@ -11,9 +11,6 @@ from tests.install_upgrade_operators.hco_enablement_golden_image_updates.utils i
 )
 
 
-pytestmark = pytest.mark.gating
-
-
 def validate_custom_template_added(
     hyperconverged_status_templates_scope_function, ssp_spec_templates_scope_function
 ):

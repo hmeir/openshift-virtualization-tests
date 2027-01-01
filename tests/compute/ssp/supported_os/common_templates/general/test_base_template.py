@@ -8,7 +8,6 @@ import logging
 import os
 import re
 
-import jsons
 import pytest
 from ocp_resources.resource import Resource
 from ocp_resources.template import Template
@@ -24,10 +23,15 @@ pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 
 LOGGER = logging.getLogger(__name__)
 
-LINUX_WORKLOADS_LIST = list(jsons.dump(Template.Workload).values())
-# SAP HANA templates are no more part of base templates
-LINUX_WORKLOADS_LIST.remove(Template.Workload.SAPHANA)
-LINUX_FLAVORS_LIST = list(jsons.dump(Template.Flavor).values())
+# SAPHANA has a specific template, needs to be excluded from the collected workloads
+LINUX_WORKLOADS_LIST = [
+    value
+    for key, value in vars(Template.Workload).items()
+    if not key.startswith("_") and value != Template.Workload.SAPHANA
+]
+LINUX_FLAVORS_LIST = [
+    value for key, value in vars(Template.Flavor).items() if not key.startswith("_")
+]
 WINDOWS_FLAVOR_LIST = [Template.Flavor.MEDIUM, Template.Flavor.LARGE]
 WINDOWS2K_WORKLOAD_LIST = [Template.Workload.SERVER, Template.Workload.HIGHPERFORMANCE]
 WINDOWS_FOR_DESKTOP_WORKLOAD_LIST = [
@@ -55,12 +59,14 @@ def common_templates_expected_list():
 
 
 def get_rhel_templates_list():
-    rhel_major_releases_list = ["7", "8", "9"]
+    rhel_major_releases_list = ["6", "7", "8", "9"]
+    # RHEL6 - only desktop and server versions are released
     return [
         f"rhel{release}-{workload}-{flavor}"
         for release in rhel_major_releases_list
         for flavor in LINUX_FLAVORS_LIST
         for workload in LINUX_WORKLOADS_LIST
+        if not (release == "6" and workload == Template.Workload.HIGHPERFORMANCE)
     ]
 
 
@@ -186,6 +192,13 @@ def test_base_templates_annotations(
     ("os_type", "osinfo_filename", "memory_test"),
     [
         pytest.param(
+            "rhel6",
+            "rhel-6.10",
+            "minimum",
+            marks=pytest.mark.polarion("CNV-3618"),
+            id="test_rhel6_minimum_memory",
+        ),
+        pytest.param(
             "rhel7",
             "rhel-7.7",
             "minimum",
@@ -205,6 +218,13 @@ def test_base_templates_annotations(
             "minimum",
             marks=pytest.mark.polarion("CNV-6989"),
             id="test_rhel9_minimum_memory",
+        ),
+        pytest.param(
+            "rhel6",
+            "rhel-6.10",
+            "maximum",
+            marks=pytest.mark.polarion("CNV-3621"),
+            id="test_rhel6_maximum_memory",
         ),
         pytest.param(
             "rhel7",
@@ -567,7 +587,7 @@ def test_hyperv_features_exist_in_windows_templates(os_base_templates):
                 template_hyperv_features.keys()
             )
     assert not templates_with_wrong_hyperv_labels, (
-        f"Windows templates are missing hyperV labels.\n"
+        "Windows templates are missing hyperV labels.\n"
         f"Expected Hyper-V features: {HYPERV_FEATURES_LABELS_VM_YAML}\n"
         f"Current templates Hyper-V labels :{templates_with_wrong_hyperv_labels}"
     )

@@ -10,10 +10,14 @@ from ocp_resources.pod import Pod
 from ocp_resources.resource import ResourceEditor
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 
-from tests.infrastructure.descheduler.constants import (
+from tests.compute.ssp.descheduler.constants import (
     DESCHEDULER_POD_LABEL,
     DESCHEDULING_INTERVAL_120SEC,
     RUNNING_PING_PROCESS_NAME_IN_VM,
+)
+from tests.compute.utils import (
+    fetch_pid_from_linux_vm,
+    start_and_fetch_processid_on_linux_vm,
 )
 from utilities.constants import (
     TIMEOUT_1MIN,
@@ -24,13 +28,7 @@ from utilities.constants import (
     TIMEOUT_20SEC,
 )
 from utilities.infra import get_pods, scale_deployment_replicas
-from utilities.virt import (
-    VirtualMachineForTests,
-    fedora_vm_body,
-    fetch_pid_from_linux_vm,
-    running_vm,
-    start_and_fetch_processid_on_linux_vm,
-)
+from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 
 LOGGER = logging.getLogger(__name__)

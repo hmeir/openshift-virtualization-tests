@@ -1,25 +1,14 @@
+import io
+
 import pytest
-from ocp_resources.persistent_volume import PersistentVolume
-from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
-from ocp_resources.resource import ResourceEditor
+import yaml
+from ocp_resources.daemonset import DaemonSet
 from ocp_utilities.infra import cluster_resource
 
 from tests.storage.constants import HPP_STORAGE_CLASSES
-from tests.storage.hpp.utils import (
-    DV_NAME,
-    HPP_KEY,
-    HPP_NODE_PLACEMENT_DICT,
-    TYPE,
-    VM_NAME,
-    update_node_taint,
-    wait_for_desired_hpp_pods_running,
-)
-from tests.storage.utils import create_cirros_vm
-from utilities.constants import TIMEOUT_5MIN
-from utilities.hco import add_labels_to_nodes
 from utilities.infra import (
+    get_daemonset_yaml_file_with_image_hash,
     get_utility_pods_from_nodes,
-    utility_daemonset_for_custom_tests,
 )
 
 
@@ -33,14 +22,30 @@ def utility_daemonset_for_hpp_test(
     Deploy utility daemonset into the cnv_tests_utilities_namespace namespace.
     This daemonset deploys a pod on every node with hostNetwork and the main usage is to run commands on the hosts.
     """
-    utility_pods_for_hpp_test = "utility-pods-for-hpp-test"
-
-    yield from utility_daemonset_for_custom_tests(
+    ds_yaml_file = get_daemonset_yaml_file_with_image_hash(
         is_upstream_distribution=is_upstream_distribution,
         generated_pulled_secret=generated_pulled_secret,
-        cnv_tests_utilities_service_account=cnv_tests_utilities_service_account,
-        label=utility_pods_for_hpp_test,
+        service_account=cnv_tests_utilities_service_account,
     )
+    ds_yaml = yaml.safe_load(ds_yaml_file.read())
+    utility_pods_for_hpp_test = "utility-pods-for-hpp-test"
+
+    ds_yaml_metadata = ds_yaml["metadata"]
+    ds_yaml_metadata["labels"]["cnv-test"] = utility_pods_for_hpp_test
+    ds_yaml_metadata["name"] = utility_pods_for_hpp_test
+    ds_yaml_spec = ds_yaml["spec"]
+    ds_yaml_spec["selector"]["matchLabels"]["cnv-test"] = utility_pods_for_hpp_test
+    ds_yaml_spec["template"]["metadata"]["labels"][
+        "cnv-test"
+    ] = utility_pods_for_hpp_test
+    ds_yaml_spec["template"]["spec"]["containers"][0][
+        "name"
+    ] = utility_pods_for_hpp_test
+    ds_yaml_file = io.StringIO(yaml.dump(ds_yaml))
+
+    with cluster_resource(DaemonSet)(yaml_file=ds_yaml_file) as ds:
+        ds.wait_until_deployed()
+        yield ds
 
 
 @pytest.fixture
@@ -56,96 +61,6 @@ def utility_pods_for_hpp_test(
         nodes=workers,
         admin_client=admin_client,
         label_selector=f"cnv-test={utility_pod_label}",
-    )
-
-
-@pytest.fixture()
-def cirros_vm_for_node_placement_tests(
-    request,
-    namespace,
-    worker_node2,
-    storage_class_matrix_hpp_matrix__module__,
-    unprivileged_client,
-):
-    with create_cirros_vm(
-        storage_class=[*storage_class_matrix_hpp_matrix__module__][0],
-        namespace=namespace.name,
-        client=unprivileged_client,
-        dv_name=request.param.get(DV_NAME),
-        vm_name=request.param.get(VM_NAME),
-        node=request.param.get("node", worker_node2.name),
-        wait_running=request.param.get("wait_running", True),
-    ) as vm:
-        yield vm
-    if vm.vmi.exists:
-        vm.vmi.wait_deleted(timeout=TIMEOUT_5MIN)
-
-
-@pytest.fixture(scope="module")
-def update_node_labels(worker_node1):
-    worker_resources = add_labels_to_nodes(
-        nodes=[
-            worker_node1,
-        ],
-        node_labels={HPP_KEY: "hpp-val"},
-    )
-    yield
-    for worker_resource in worker_resources:
-        worker_resource.restore()
-
-
-@pytest.fixture()
-def updated_hpp_with_node_placement(
-    worker_node2,
-    worker_node3,
-    hostpath_provisioner_scope_module,
-    request,
-    hpp_daemonset_scope_session,
-    schedulable_nodes,
-):
-    node_placement_type = request.param[TYPE]
-    with ResourceEditor(
-        patches={
-            hostpath_provisioner_scope_module: HPP_NODE_PLACEMENT_DICT[
-                node_placement_type
-            ]
-        }
-    ) as updated_resource:
-        if node_placement_type == "tolerations":
-            with update_node_taint(node=worker_node2), update_node_taint(
-                node=worker_node3
-            ):
-                # Wait for 1 hpp pod to be running, and for others to be deleted
-                wait_for_desired_hpp_pods_running(
-                    hpp_daemonset=hpp_daemonset_scope_session, number_of_pods=1
-                )
-                yield updated_resource
-        else:
-            # Wait for 1 hpp pod to be running, and for others to be deleted
-            wait_for_desired_hpp_pods_running(
-                hpp_daemonset=hpp_daemonset_scope_session, number_of_pods=1
-            )
-            yield updated_resource
-    # Wait for hpp pods to be restored
-    wait_for_desired_hpp_pods_running(
-        hpp_daemonset=hpp_daemonset_scope_session, number_of_pods=len(schedulable_nodes)
-    )
-
-
-@pytest.fixture()
-def cirros_pvc_on_hpp(cirros_vm_for_node_placement_tests):
-    return cluster_resource(PersistentVolumeClaim)(
-        namespace=cirros_vm_for_node_placement_tests.namespace,
-        name=cirros_vm_for_node_placement_tests.data_volume_template["metadata"][
-            "name"
-        ],
-    )
-
-
-@pytest.fixture()
-def cirros_pv_on_hpp(cirros_pvc_on_hpp):
-    return cluster_resource(PersistentVolume)(
-        name=cirros_pvc_on_hpp.instance.spec.volumeName,
     )
 
 

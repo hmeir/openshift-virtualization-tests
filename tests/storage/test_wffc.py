@@ -13,7 +13,6 @@ from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.virtual_machine_instance import VirtualMachineInstance
 
 import tests.storage.utils as storage_utils
-from tests.storage.constants import CIRROS_QCOW2_IMG
 from utilities.constants import (
     OS_FLAVOR_CIRROS,
     TIMEOUT_2MIN,
@@ -51,9 +50,10 @@ LOGGER = logging.getLogger(__name__)
 
 
 WFFC_DV_NAME = "wffc-dv-name"
+REMOTE_PATH = f"{Images.Cirros.DIR}/{Images.Cirros.QCOW2_IMG}"
 DV_PARAMS = {
     "dv_name": "dv-wffc-tests",
-    "image": CIRROS_QCOW2_IMG,
+    "image": REMOTE_PATH,
     "dv_size": Images.Cirros.DEFAULT_DV_SIZE,
 }
 
@@ -95,7 +95,7 @@ def get_dv_template_dict(namespace, dv_name, storage_class):
                 "http": {
                     "certConfigMap": artifactory_config_map.name,
                     "secretRef": artifactory_secret.name,
-                    "url": f"{get_images_server_url()}{CIRROS_QCOW2_IMG}",
+                    "url": f"{get_images_server_url()}{REMOTE_PATH}",
                 }
             },
         },
@@ -108,22 +108,35 @@ def _valid_vm_and_disk_count(vm):
 
 
 @pytest.fixture(scope="class")
+def downloaded_image_full_path(tmpdir_factory):
+    return tmpdir_factory.mktemp("wffc_upload").join(Images.Cirros.QCOW2_IMG)
+
+
+@pytest.fixture(scope="class")
 def uploaded_wffc_dv(namespace):
     return cluster_resource(DataVolume)(namespace=namespace.name, name=WFFC_DV_NAME)
 
 
 @pytest.fixture(scope="class")
+def downloaded_image_scope_class(downloaded_image_full_path):
+    downloaded_image(
+        remote_name=REMOTE_PATH,
+        local_name=downloaded_image_full_path,
+    )
+
+
+@pytest.fixture(scope="class")
 def uploaded_dv_via_virtctl_wffc(
     namespace,
-    downloaded_cirros_image_full_path,
-    downloaded_cirros_image_scope_class,
+    downloaded_image_full_path,
+    downloaded_image_scope_class,
     storage_class_matrix_hpp_matrix__module__,
 ):
     with virtctl_upload_dv(
         namespace=namespace.name,
         name=WFFC_DV_NAME,
         size=Images.Cirros.DEFAULT_DV_SIZE,
-        image_path=downloaded_cirros_image_full_path,
+        image_path=downloaded_image_full_path,
         storage_class=[*storage_class_matrix_hpp_matrix__module__][0],
         insecure=True,
         consume_wffc=False,
@@ -178,7 +191,7 @@ class TestWFFCUploadVirtctl:
         self,
         skip_when_hpp_no_waitforfirstconsumer,
         enable_wffc_feature_gate,
-        downloaded_cirros_image_full_path,
+        downloaded_image_full_path,
         vm_from_uploaded_dv,
         storage_class_matrix_hpp_matrix__module__,
     ):
@@ -186,7 +199,7 @@ class TestWFFCUploadVirtctl:
             namespace=vm_from_uploaded_dv.namespace,
             name=WFFC_DV_NAME,
             size=Images.Cirros.DEFAULT_DV_SIZE,
-            image_path=downloaded_cirros_image_full_path,
+            image_path=downloaded_image_full_path,
             storage_class=[*storage_class_matrix_hpp_matrix__module__][0],
             insecure=True,
             consume_wffc=False,
@@ -255,7 +268,7 @@ def test_wffc_upload_dv_via_token(
     dv_name = "cnv-4741"
     local_name = f"{tmpdir}/{Images.Cirros.QCOW2_IMG}"
     downloaded_image(
-        remote_name=CIRROS_QCOW2_IMG,
+        remote_name=REMOTE_PATH,
         local_name=local_name,
     )
     with storage_utils.upload_image_to_dv(

@@ -3,7 +3,6 @@ import logging
 import pytest
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.storage_profile import StorageProfile
-from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import py_config
 
 from tests.storage.upgrade.utils import (
@@ -11,7 +10,8 @@ from tests.storage.upgrade.utils import (
     create_vm_for_snapshot_upgrade_tests,
 )
 from tests.storage.utils import update_scratch_space_sc
-from utilities.constants import HOTPLUG_DISK_SERIAL, UpgradeStreams
+from utilities.constants import HOTPLUG_DISK_SERIAL
+from utilities.infra import cluster_resource
 from utilities.storage import create_dv, virtctl_volume
 from utilities.virt import (
     VirtualMachineForTests,
@@ -171,12 +171,6 @@ def hotplug_volume_upg(fedora_vm_for_hotplug_upg):
 @pytest.fixture()
 def fedora_vm_for_hotplug_upg_ssh_connectivity(fedora_vm_for_hotplug_upg):
     wait_for_ssh_connectivity(vm=fedora_vm_for_hotplug_upg)
-
-
-@pytest.fixture(scope="session")
-def skip_on_zstream_upgrade(cnv_upgrade_stream):
-    if cnv_upgrade_stream == UpgradeStreams.Z_STREAM:
-        pytest.skip(f"This test is not supported for {cnv_upgrade_stream} upgrade")
 
 
 @pytest.fixture(scope="session")

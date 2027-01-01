@@ -10,7 +10,6 @@ import shlex
 import pytest
 from ocp_resources.service import Service
 from ocp_resources.utils import TimeoutSampler
-from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 
 from tests.network.utils import (
@@ -27,6 +26,7 @@ from utilities.constants import (
     TIMEOUT_1MIN,
     TIMEOUT_2MIN,
 )
+from utilities.infra import cluster_resource
 from utilities.network import (
     assert_ping_successful,
     compose_cloud_init_data_dict,

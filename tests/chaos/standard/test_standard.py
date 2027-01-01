@@ -8,6 +8,7 @@ from utilities.constants import (
     TIMEOUT_2MIN,
     TIMEOUT_5MIN,
     TIMEOUT_5SEC,
+    TIMEOUT_10SEC,
     Images,
     NamespacesNames,
 )
@@ -131,9 +132,14 @@ def test_ceph_storage_outage(
 
 
 @pytest.mark.parametrize(
-    "chaos_worker_background_process",
+    "nginx_monitoring_process, chaos_worker_background_process",
     [
         pytest.param(
+            {
+                "curl_timeout": TIMEOUT_10SEC,
+                "sampling_duration": TIMEOUT_2MIN,
+                "sampling_interval": TIMEOUT_5SEC,
+            },
             {
                 "max_duration": TIMEOUT_2MIN,
                 "background_command": f"{STRESS_NG}  --io 5 -t 120s",

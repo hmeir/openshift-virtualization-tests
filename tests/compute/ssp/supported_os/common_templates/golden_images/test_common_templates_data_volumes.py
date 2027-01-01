@@ -2,12 +2,12 @@ import pytest
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.resource import ResourceEditor
 from ocp_resources.template import Template
-from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 
 from tests.compute.ssp.constants import PVC_NOT_FOUND_ERROR
 from tests.os_params import FEDORA_LATEST, FEDORA_LATEST_LABELS, FEDORA_LATEST_OS
 from utilities.constants import HOSTPATH_CSI_BASIC, StorageClassNames
+from utilities.infra import cluster_resource
 from utilities.virt import VirtualMachineForTestsFromTemplate, running_vm
 
 

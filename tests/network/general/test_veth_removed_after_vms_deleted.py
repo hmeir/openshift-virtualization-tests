@@ -8,9 +8,9 @@ import logging
 
 import pytest
 from ocp_resources.utils import TimeoutSampler
-from ocp_utilities.infra import cluster_resource
 
 from utilities.constants import LINUX_BRIDGE, TIMEOUT_3MIN
+from utilities.infra import cluster_resource
 from utilities.network import network_device, network_nad
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 

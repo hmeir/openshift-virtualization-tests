@@ -16,7 +16,6 @@ from utilities.constants import (
     ALL_HCO_RELATED_OBJECTS,
     BASE_ARTIFACTORY_LOCATION,
     BREW_REGISTERY_SOURCE,
-    CNV_OPERATORS,
     HCO_CATALOG_SOURCE,
     INTEL,
     IPV4_STR,
@@ -78,7 +77,7 @@ servers = {
 cnv_registry_sources = {
     "osbs": {
         "cnv_subscription_source": HCO_CATALOG_SOURCE,
-        "source_map": f"{BREW_REGISTERY_SOURCE}",
+        "source_map": BREW_REGISTERY_SOURCE,
     },
     "hotfix": {
         "cnv_subscription_source": HCO_CATALOG_SOURCE,
@@ -88,7 +87,7 @@ cnv_registry_sources = {
     },
     "fbc": {
         "cnv_subscription_source": HCO_CATALOG_SOURCE,
-        "source_map": f"{BREW_REGISTERY_SOURCE}",
+        "source_map": BREW_REGISTERY_SOURCE,
     },
 }
 
@@ -170,6 +169,19 @@ OS_VERSION_STR = "os_version"
 
 rhel_os_matrix = [
     {
+        "rhel-6-10": {
+            OS_VERSION_STR: "6.10",
+            IMAGE_NAME_STR: Images.Rhel.RHEL6_IMG,
+            IMAGE_PATH_STR: os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL6_IMG),
+            DV_SIZE_STR: Images.Rhel.DEFAULT_DV_SIZE,
+            TEMPLATE_LABELS_STR: {
+                OS_STR: "rhel6.0",
+                WORKLOAD_STR: Template.Workload.SERVER,
+                FLAVOR_STR: Template.Flavor.TINY,
+            },
+        }
+    },
+    {
         "rhel-7-8": {
             OS_VERSION_STR: "7.8",
             IMAGE_NAME_STR: Images.Rhel.RHEL7_8_IMG,
@@ -196,11 +208,25 @@ rhel_os_matrix = [
         }
     },
     {
+        "rhel-8-6": {
+            OS_VERSION_STR: "8.6",
+            IMAGE_NAME_STR: Images.Rhel.RHEL8_6_IMG,
+            IMAGE_PATH_STR: os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL8_6_IMG),
+            DV_SIZE_STR: Images.Rhel.DEFAULT_DV_SIZE,
+            TEMPLATE_LABELS_STR: {
+                OS_STR: "rhel8.6",
+                WORKLOAD_STR: Template.Workload.SERVER,
+                FLAVOR_STR: Template.Flavor.TINY,
+            },
+        }
+    },
+    {
         "rhel-8-7": {
             OS_VERSION_STR: "8.7",
             IMAGE_NAME_STR: Images.Rhel.RHEL8_7_IMG,
             IMAGE_PATH_STR: os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL8_7_IMG),
             DV_SIZE_STR: Images.Rhel.DEFAULT_DV_SIZE,
+            LATEST_RELEASE_STR: True,
             TEMPLATE_LABELS_STR: {
                 OS_STR: "rhel8.7",
                 WORKLOAD_STR: Template.Workload.SERVER,
@@ -209,14 +235,13 @@ rhel_os_matrix = [
         }
     },
     {
-        "rhel-8-8": {
-            OS_VERSION_STR: "8.8",
-            IMAGE_NAME_STR: Images.Rhel.RHEL8_8_IMG,
-            IMAGE_PATH_STR: os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL8_8_IMG),
+        "rhel-9-0": {
+            OS_VERSION_STR: "9.0",
+            IMAGE_NAME_STR: Images.Rhel.RHEL9_0_IMG,
+            IMAGE_PATH_STR: os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL9_0_IMG),
             DV_SIZE_STR: Images.Rhel.DEFAULT_DV_SIZE,
-            LATEST_RELEASE_STR: True,
             TEMPLATE_LABELS_STR: {
-                OS_STR: "rhel8.8",
+                OS_STR: "rhel9.0",
                 WORKLOAD_STR: Template.Workload.SERVER,
                 FLAVOR_STR: Template.Flavor.TINY,
             },
@@ -230,19 +255,6 @@ rhel_os_matrix = [
             DV_SIZE_STR: Images.Rhel.DEFAULT_DV_SIZE,
             TEMPLATE_LABELS_STR: {
                 OS_STR: "rhel9.1",
-                WORKLOAD_STR: Template.Workload.SERVER,
-                FLAVOR_STR: Template.Flavor.TINY,
-            },
-        }
-    },
-    {
-        "rhel-9-2": {
-            OS_VERSION_STR: "9.2",
-            IMAGE_NAME_STR: Images.Rhel.RHEL9_2_IMG,
-            IMAGE_PATH_STR: os.path.join(Images.Rhel.DIR, Images.Rhel.RHEL9_2_IMG),
-            DV_SIZE_STR: Images.Rhel.DEFAULT_DV_SIZE,
-            TEMPLATE_LABELS_STR: {
-                OS_STR: "rhel9.2",
                 WORKLOAD_STR: Template.Workload.SERVER,
                 FLAVOR_STR: Template.Flavor.TINY,
             },
@@ -418,7 +430,6 @@ cnv_deployment_matrix = ALL_CNV_DEPLOYMENTS
 cnv_daemonset_matrix = ALL_CNV_DAEMONSETS
 nmo_removal_matrix = [Service, ReplicaSet, Deployment, Pod]
 pod_resource_validation_matrix = [{"cpu": 5}, {"memory": None}]
-cnv_operators_matrix = CNV_OPERATORS
 
 # VM migration storm test params
 vm_deploys = 1  # How many vm of each type to deploy

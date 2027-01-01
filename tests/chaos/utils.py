@@ -16,13 +16,9 @@ from pytest_testconfig import py_config
 
 from utilities.constants import (
     DEFAULT_HCO_CONDITIONS,
-    MIGRATION_POLICY_VM_LABEL,
     PORT_80,
     TIMEOUT_1MIN,
-    TIMEOUT_2MIN,
-    TIMEOUT_5MIN,
     TIMEOUT_5SEC,
-    TIMEOUT_10MIN,
     TIMEOUT_10SEC,
     TIMEOUT_30MIN,
 )
@@ -34,7 +30,6 @@ from utilities.infra import (
     get_hyperconverged_resource,
     get_pod_by_name_prefix,
     get_pods,
-    wait_for_node_status,
 )
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
@@ -180,12 +175,15 @@ def create_nginx_monitoring_process(
     ):
         timeout_watch = TimeoutWatch(timeout=_sampling_duration)
         while timeout_watch.remaining_time() > 0:
-            if not is_http_ok(
-                utility_pods=_utility_pods, node=_master_host_node, url=_url
-            ):
-                raise Exception("Wrong status code from server.")
+            http_result = ExecCommandOnPod(
+                utility_pods=_utility_pods, node=_master_host_node
+            ).exec(
+                command=f"curl -s --connect-timeout {_curl_timeout} -w '%{{http_code}}'  {_url}  -o /dev/null"
+            )
+            if http.HTTPStatus.OK != int(http_result):
+                raise Exception(f"Wrong status code ({http_result}) from server.")
             time.sleep(_sampling_interval)
-        LOGGER.info("HTTP querying finished successfully.")
+        LOGGER.info("HTTP querying finished successfully ")
 
     return multiprocessing.Process(
         name="nginx_monitoring",
@@ -358,7 +356,7 @@ def resource_log_level_error(resource):
 
 
 def create_vm_with_nginx_service(
-    chaos_namespace, admin_client, utility_pods, node, node_selector_label=None
+    chaos_namespace, admin_client, node_selector_label=None
 ):
     name = "nginx"
     with cluster_resource(VirtualMachineForTests)(
@@ -368,50 +366,10 @@ def create_vm_with_nginx_service(
         client=admin_client,
         node_selector_labels=node_selector_label,
         eviction=True,
-        additional_labels=MIGRATION_POLICY_VM_LABEL,
     ) as vm:
         running_vm(vm=vm, check_ssh_connectivity=False)
         vm.custom_service_enable(
             service_name=name, port=PORT_80, service_type=Service.Type.CLUSTER_IP
         )
-        verify_vm_service_reachable(
-            utility_pods=utility_pods,
-            node=node,
-            url=f"{vm.custom_service.instance.spec.clusterIPs[0]}:{PORT_80}",
-        )
         LOGGER.info(f"VMI Host Node:{vm.vmi.node.name}")
         yield vm
-
-
-def verify_vm_service_reachable(utility_pods, node, url):
-    try:
-        for sample in TimeoutSampler(
-            wait_timeout=TIMEOUT_2MIN,
-            sleep=TIMEOUT_5SEC,
-            func=is_http_ok,
-            utility_pods=utility_pods,
-            node=node,
-            url=url,
-        ):
-            if sample:
-                break
-    except TimeoutExpiredError:
-        LOGGER.error(f"Service at {url} is not reachable")
-        raise
-
-
-def is_http_ok(utility_pods, node, url):
-    http_result = ExecCommandOnPod(utility_pods=utility_pods, node=node).exec(
-        command=f"curl -s --connect-timeout {TIMEOUT_10SEC} -w '%{{http_code}}' {url}  -o /dev/null"
-    )
-    return int(http_result) == http.HTTPStatus.OK
-
-
-def rebooting_node(node, utility_pods):
-    LOGGER.info(f"Rebooting node {node.name}")
-    ExecCommandOnPod(utility_pods=utility_pods, node=node).exec(
-        command="shutdown -r", ignore_rc=True
-    )
-    wait_for_node_status(node=node, status=False, wait_timeout=TIMEOUT_5MIN)
-    yield node
-    wait_for_node_status(node=node, status=True, wait_timeout=TIMEOUT_10MIN)

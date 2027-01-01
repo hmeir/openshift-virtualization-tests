@@ -8,7 +8,6 @@ from ocp_resources.node_network_state import NodeNetworkState
 from ocp_resources.service import Service
 from ocp_resources.service_mesh_member_roll import ServiceMeshMemberRoll
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
-from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 
 from tests.network.constants import BRCNV, SERVICE_MESH_PORT
@@ -20,6 +19,7 @@ from utilities.constants import (
     TIMEOUT_2MIN,
     TIMEOUT_10SEC,
 )
+from utilities.infra import cluster_resource
 from utilities.network import compose_cloud_init_data_dict, get_vmi_ip_v4_by_name, ping
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
@@ -301,9 +301,7 @@ def assert_nncp_successfully_configured(nncp):
                 return
 
     except TimeoutExpiredError:
-        LOGGER.error(
-            f"{nncp.name} is not {successfully_configured}, but rather {nncp.status}."
-        )
+        LOGGER.error(f"{nncp.name} is not {successfully_configured}.")
         raise
 
 

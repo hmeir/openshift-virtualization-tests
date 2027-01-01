@@ -2,7 +2,7 @@ import copy
 import logging
 
 import pytest
-from kubernetes.dynamic.exceptions import ForbiddenError
+from openshift.dynamic.exceptions import ForbiddenError
 
 from tests.install_upgrade_operators.crypto_policy.constants import (
     MANAGED_CRS_LIST,

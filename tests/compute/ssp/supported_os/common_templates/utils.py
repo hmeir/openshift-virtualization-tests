@@ -373,6 +373,8 @@ def validate_user_info_virtctl_vs_linux_os(vm):
 def validate_os_info_vmi_vs_linux_os(vm):
     vmi_info = get_guest_os_info(vmi=vm.vmi)
     linux_info = get_linux_os_info(ssh_exec=vm.ssh_exec)["os"]
+    del linux_info["machine"]  # VMI describe doesn't have machine info
+    linux_info["version"] = linux_info["version"].split(" ")[0]
 
     assert vmi_info == linux_info, f"Data mismatch! VMI: {vmi_info}\nOS: {linux_info}"
 

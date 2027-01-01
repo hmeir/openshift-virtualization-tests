@@ -8,10 +8,10 @@ from utilities.virt import get_rhel_os_dict, get_windows_os_dict
 RHEL_LATEST = py_config["latest_rhel_os_dict"]
 RHEL_LATEST_LABELS = RHEL_LATEST["template_labels"]
 RHEL_LATEST_OS = RHEL_LATEST_LABELS["os"]
+RHEL_6_10 = get_rhel_os_dict(rhel_version="rhel-6-10")
+RHEL_6_10_TEMPLATE_LABELS = RHEL_6_10["template_labels"]
 RHEL_7_8 = get_rhel_os_dict(rhel_version="rhel-7-8")
 RHEL_7_8_TEMPLATE_LABELS = RHEL_7_8["template_labels"]
-RHEL_8_8 = get_rhel_os_dict(rhel_version="rhel-8-8")
-RHEL_8_8_TEMPLATE_LABELS = RHEL_8_8["template_labels"]
 
 WINDOWS_10 = get_windows_os_dict(windows_version="win-10")
 WINDOWS_10_TEMPLATE_LABELS = WINDOWS_10["template_labels"]

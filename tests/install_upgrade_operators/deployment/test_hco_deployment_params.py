@@ -12,7 +12,6 @@ from utilities.constants import HCO_OPERATOR, HCO_WEBHOOK
 pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 
 
-@pytest.mark.gating
 @pytest.mark.parametrize(
     "deployment_by_name",
     [
@@ -34,7 +33,6 @@ def test_liveness_probe(deployment_by_name):
     validate_liveness_probe_fields(deployment=deployment_by_name)
 
 
-@pytest.mark.gating
 @pytest.mark.parametrize(
     "deployment_by_name, cpu_min_value",
     [
@@ -58,7 +56,6 @@ def test_request_param(deployment_by_name, cpu_min_value):
     validate_request_fields(deployment=deployment_by_name, cpu_min_value=cpu_min_value)
 
 
-@pytest.mark.gating
 @pytest.mark.polarion("CNV-7675")
 def test_cnv_deployment_priority_class_name(
     skip_on_hpp_pool,
@@ -71,7 +68,6 @@ def test_cnv_deployment_priority_class_name(
         )
 
 
-@pytest.mark.gating
 @pytest.mark.polarion("CNV-8264")
 def test_cnv_deployment_container_image(cnv_deployment_by_name):
     assert_cnv_deployment_container_image_not_in_upstream(

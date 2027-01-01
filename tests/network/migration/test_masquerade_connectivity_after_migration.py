@@ -8,9 +8,9 @@ import logging
 
 import pytest
 from ocp_resources.utils import TimeoutSampler
-from ocp_utilities.infra import cluster_resource
 
 from utilities import console
+from utilities.infra import cluster_resource
 from utilities.virt import (
     VirtualMachineForTests,
     fedora_vm_body,
@@ -91,7 +91,6 @@ def vm_console_connection_ready(running_vm_for_migration):
     )
 
 
-@pytest.mark.gating
 @pytest.mark.polarion("CNV-6733")
 def test_connectivity_after_migration(
     skip_when_one_node,

@@ -3,9 +3,9 @@ Test cpu support for sockets and threads
 """
 
 import pytest
-from ocp_utilities.infra import cluster_resource
 from openshift.dynamic.exceptions import UnprocessibleEntityError
 
+from utilities.infra import cluster_resource
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 
@@ -28,7 +28,30 @@ def check_vm_dumpxml(vm, cores, sockets, threads):
         ), f"CPU threads: Expected {threads}, Found: {cpu['@threads']}"
 
 
-@pytest.fixture()
+@pytest.fixture(
+    params=[
+        pytest.param(
+            {"sockets": 2, "cores": 2, "threads": 2},
+            marks=(pytest.mark.polarion("CNV-2820")),
+            id="case1: 2 cores, 2 threads, 2 sockets",
+        ),
+        pytest.param(
+            {"sockets": None, "cores": 1, "threads": 2},
+            marks=(pytest.mark.polarion("CNV-2823")),
+            id="case2: 1 cores, 2 threads, no sockets",
+        ),
+        pytest.param(
+            {"sockets": 2, "cores": 1, "threads": None},
+            marks=(pytest.mark.polarion("CNV-2822")),
+            id="case3: 1 cores, no threads, 2 sockets",
+        ),
+        pytest.param(
+            {"sockets": None, "cores": 2, "threads": None},
+            marks=(pytest.mark.polarion("CNV-2821")),
+            id="case4: 2 cores, no threads, no sockets",
+        ),
+    ]
+)
 def vm_with_cpu_support(request, namespace, unprivileged_client):
     """
     VM with CPU support (cores,sockets,threads)
@@ -47,32 +70,6 @@ def vm_with_cpu_support(request, namespace, unprivileged_client):
         yield vm
 
 
-@pytest.mark.parametrize(
-    "vm_with_cpu_support",
-    [
-        pytest.param(
-            {"sockets": 2, "cores": 2, "threads": 2},
-            marks=(pytest.mark.polarion("CNV-2820"), pytest.mark.gating()),
-            id="case1: 2 cores, 2 threads, 2 sockets",
-        ),
-        pytest.param(
-            {"sockets": None, "cores": 1, "threads": 2},
-            marks=(pytest.mark.polarion("CNV-2823")),
-            id="case2: 1 cores, 2 threads, no sockets",
-        ),
-        pytest.param(
-            {"sockets": 2, "cores": 1, "threads": None},
-            marks=(pytest.mark.polarion("CNV-2822")),
-            id="case3: 1 cores, no threads, 2 sockets",
-        ),
-        pytest.param(
-            {"sockets": None, "cores": 2, "threads": None},
-            marks=(pytest.mark.polarion("CNV-2821")),
-            id="case4: 2 cores, no threads, no sockets",
-        ),
-    ],
-    indirect=True,
-)
 def test_vm_with_cpu_support(vm_with_cpu_support):
     """
     Test VM with cpu support
@@ -102,7 +99,6 @@ def no_cpu_settings_vm(namespace, unprivileged_client):
         yield vm
 
 
-@pytest.mark.gating
 @pytest.mark.polarion("CNV-1485")
 def test_vm_with_no_cpu_settings(no_cpu_settings_vm):
     """
@@ -112,7 +108,6 @@ def test_vm_with_no_cpu_settings(no_cpu_settings_vm):
     check_vm_dumpxml(vm=no_cpu_settings_vm, sockets="1", cores="1", threads="1")
 
 
-@pytest.mark.gating
 @pytest.mark.polarion("CNV-2818")
 def test_vm_with_cpu_limitation(namespace, unprivileged_client):
     """

@@ -1,9 +1,5 @@
-import re
-
 from ocp_resources.virtual_machine_instance_types import VirtualMachineInstancetype
 from ocp_resources.virtual_machine_preferences import VirtualMachinePreference
-
-from utilities.constants import CPU_MODEL_LABEL_PREFIX
 
 
 class InstanceTypeCommonFunctionClass:
@@ -21,7 +17,7 @@ class InstanceTypeCommonFunctionClass:
         # VirtualMachineInstanceTypeForTest/VirtualMachineClusterInstanceTypeForTest
         super().to_dict()
         instance_type_spec = {
-            "cpu": {"guest": self.preferred_cpu_topology_value},
+            "cpu": {"guest": self.cpu_cores},
             "memory": {"guest": self.memory_requests},
         }
         self.add_optional_spec(instance_type_spec=instance_type_spec)
@@ -61,7 +57,7 @@ class VirtualMachineInstanceTypeForTest(
         self,
         name,
         namespace,
-        preferred_cpu_topology_value,
+        cpu_cores,
         memory_requests,
         client=None,
         teardown=True,
@@ -78,7 +74,7 @@ class VirtualMachineInstanceTypeForTest(
         memory_huge_pages=None,
         **kwargs,
     ):
-        self.preferred_cpu_topology_value = preferred_cpu_topology_value
+        self.cpu_cores = cpu_cores
         self.memory_requests = memory_requests
         self.dedicated_cpu_placement = dedicated_cpu_placement
         self.cpu_model = cpu_model
@@ -127,9 +123,7 @@ class VirtualMachinePreferenceCommonFunctionClass:
                 }
             }
         if self.clock_preferred_timer:
-            vm_preference_spec.setdefault("clock", {})[
-                "preferredTimer"
-            ] = self.clock_preferred_timer
+            vm_preference_spec["preferredTimer"] = self.clock_preferred_timer
         if self.cpu_topology:
             vm_preference_spec["cpu"] = {"preferredCPUTopology": self.cpu_topology}
         if self.devices:
@@ -180,19 +174,5 @@ class VirtualMachinePreferenceForTest(
         )
 
 
-def get_common_cpu_model(nodes, excluded_cpu):
-    nodes_common_cpu_model = {}
-    for node in nodes:
-        nodes_common_cpu_model[node.name] = set()
-        for label, value in node.labels.items():
-            match_object = re.match(rf"{CPU_MODEL_LABEL_PREFIX}/(.*)", label)
-            if (
-                match_object
-                and value == "true"
-                and not any(
-                    exclusion in match_object.group(1) for exclusion in excluded_cpu
-                )
-            ):
-                nodes_common_cpu_model[node.name].add(match_object.group(1))
-
-    return set.intersection(*nodes_common_cpu_model.values())
+def get_hco_version_name(cnv_target_version):
+    return f"kubevirt-hyperconverged-operator.v{cnv_target_version}"

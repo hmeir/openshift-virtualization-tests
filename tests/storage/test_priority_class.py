@@ -1,12 +1,12 @@
 import pytest
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.priority_class import PriorityClass
-from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 
 from tests.os_params import RHEL_LATEST
 from tests.storage.utils import get_importer_pod
 from utilities.constants import Images
+from utilities.infra import cluster_resource
 from utilities.storage import get_images_server_url
 from utilities.virt import VirtualMachineForTests, fedora_vm_body
 
@@ -100,6 +100,7 @@ def test_dv_template_has_the_same_priority_as_vm_when_not_specified(
     )
 
 
+@pytest.mark.sno
 @pytest.mark.parametrize(
     "priority_class",
     [
@@ -108,11 +109,7 @@ def test_dv_template_has_the_same_priority_as_vm_when_not_specified(
                 "vm_priority_class_value": 2000000,
                 "dv_priority_class_value": 1000000,
             },
-            marks=(
-                pytest.mark.polarion("CNV-6811"),
-                pytest.mark.sno(),
-                pytest.mark.gating(),
-            ),
+            marks=(pytest.mark.polarion("CNV-6811")),
         ),
     ],
     indirect=True,

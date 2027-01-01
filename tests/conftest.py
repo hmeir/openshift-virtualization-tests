@@ -9,19 +9,18 @@ import logging
 import os
 import os.path
 import re
-import shlex
 import shutil
 import subprocess
 import tempfile
 from collections import defaultdict
 from signal import SIGINT, SIGTERM, getsignal, signal
-from subprocess import check_output
+from subprocess import PIPE, CalledProcessError, Popen, check_output
 
 import bcrypt
+import kubernetes
 import packaging.version
 import paramiko
 import pytest
-import yaml
 from ocp_resources.catalog_source import CatalogSource
 from ocp_resources.cdi import CDI
 from ocp_resources.cdi_config import CDIConfig
@@ -49,8 +48,9 @@ from ocp_resources.secret import Secret
 from ocp_resources.service_account import ServiceAccount
 from ocp_resources.sriov_network_node_state import SriovNetworkNodeState
 from ocp_resources.storage_class import StorageClass
+from ocp_resources.template import Template
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
-from ocp_utilities.monitoring import Prometheus
+from openshift.dynamic import DynamicClient
 from openshift.dynamic.exceptions import NotFoundError, ResourceNotFoundError
 from pyhelper_utils.shell import run_command
 from pytest_testconfig import config as py_config
@@ -59,15 +59,15 @@ import utilities.hco
 from tests.utils import (
     VirtualMachineInstanceTypeForTest,
     VirtualMachinePreferenceForTest,
-    get_common_cpu_model,
+    get_hco_version_name,
 )
 from utilities.constants import (
     AMD,
     AUDIT_LOGS_PATH,
     CDI_KUBEVIRT_HYPERCONVERGED,
-    CLUSTER,
     CNV_TEST_SERVICE_ACCOUNT,
     CNV_VM_SSH_KEY_PATH,
+    CPU_MODEL_LABEL_PREFIX,
     DEFAULT_HCO_CONDITIONS,
     HCO_SUBSCRIPTION,
     HOSTPATH_CSI_BASIC,
@@ -125,7 +125,6 @@ from utilities.infra import (
     get_subscription,
     get_utility_pods_from_nodes,
     label_nodes,
-    login_to_account,
     name_prefix,
     run_virtctl_command,
     scale_deployment_replicas,
@@ -157,6 +156,7 @@ from utilities.storage import (
     sc_is_hpp_with_immediate_volume_binding,
 )
 from utilities.virt import (
+    Prometheus,
     VirtualMachineForTests,
     fedora_vm_body,
     get_all_virt_pods_with_running_status,
@@ -185,23 +185,56 @@ ACCESS_TOKEN = {
 }
 CNV_NOT_INSTALLED = "CNV not yet installed."
 
+AMD_CPU_MODELS = ["Opteron_G1", "Opteron_G2"]
+
 NIGHTLY_ART_IMAGE = (
     "quay.io/openshift-release-dev/ocp-release-nightly:iib-int-index-art-operators"
 )
 
-# Opteron - Windows image can't boot
-# Penryn - does not support WSL2
-EXCLUDED_CPU_MODELS = ["Opteron", "Penryn"]
 
-# Latest windows can't boot with old cpu models
-EXCLUDED_OLD_CPU_MODELS = [
-    *EXCLUDED_CPU_MODELS,
-    "Westmere",
-    "SandyBridge",
-    "Nehalem",
-    "IvyBridge",
-    "Skylake",
-]
+def login_to_account(api_address, user, password=None):
+    """
+    Helper function for login. Raise exception if login failed
+    """
+    stop_errors = [
+        "connect: no route to host",
+        "x509: certificate signed by unknown authority",
+    ]
+    login_command = f"oc login {api_address} -u {user}"
+    if password:
+        login_command += f" -p {password}"
+
+    samples = TimeoutSampler(
+        wait_timeout=60,
+        sleep=3,
+        exceptions_dict={CalledProcessError: []},
+        func=Popen,
+        args=login_command,
+        shell=True,
+        stdout=PIPE,
+        stderr=PIPE,
+    )
+    login_result = None
+    try:
+        LOGGER.info(
+            f"Trying to login to {user} user shell. Login command: {login_command}"
+        )
+        for sample in samples:
+            login_result = sample.communicate()
+            if sample.returncode == 0:
+                LOGGER.info(f"Login to {user} user shell - success")
+                return True
+
+            if [err for err in stop_errors if err in login_result[1].decode("utf-8")]:
+                break
+
+    except TimeoutExpiredError:
+        if login_result:
+            LOGGER.warning(
+                f"Login to unprivileged user - failed due to the following error: "
+                f"{login_result[0].decode('utf-8')} {login_result[1].decode('utf-8')}"
+            )
+        return False
 
 
 @pytest.fixture(scope="session")
@@ -248,7 +281,7 @@ def exported_kubeconfig(unprivileged_secret, kubeconfig_export_path):
         shutil.copyfile(src=kubeconfig_export_path, dst=dest_path)
         LOGGER.info(f"Set: {KUBECONFIG}={dest_path.lower()}")
         os.environ[KUBECONFIG] = dest_path
-        yield dest_path
+        yield
         LOGGER.info(f"Set: {KUBECONFIG}={kubeconfig_export_path.lower()}")
         os.environ[KUBECONFIG] = kubeconfig_export_path
 
@@ -316,16 +349,36 @@ def identity_provider_config(skip_unprivileged_client, admin_client):
     if skip_unprivileged_client:
         return
 
-    return OAuth(client=admin_client, name=CLUSTER)
+    return OAuth(client=admin_client, name="cluster")
 
 
 @pytest.fixture(scope="session")
-def identity_provider_with_htpasswd(
-    skip_unprivileged_client, admin_client, identity_provider_config
+def unprivileged_client(
+    skip_unprivileged_client,
+    admin_client,
+    unprivileged_secret,
+    identity_provider_config,
+    exported_kubeconfig,
 ):
+    """
+    Provides none privilege API client
+    """
+    # TODO: Reduce cognitive complexity
     if skip_unprivileged_client:
         yield
+
     else:
+        token = None
+        kube_config_path = os.path.join(os.path.expanduser("~"), ".kube/config")
+        kubeconfig_env = os.environ.get(KUBECONFIG)
+        kube_config_exists = os.path.isfile(kube_config_path)
+        if kubeconfig_env and kube_config_exists:
+            raise ValueError(
+                f"Both {KUBECONFIG} {kubeconfig_env} and {kube_config_path} exists. "
+                f"Only one should be used, "
+                f"either remove {kube_config_path} file or unset {KUBECONFIG}"
+            )
+        # Update identity provider
         identity_provider_config_editor = ResourceEditor(
             patches={
                 identity_provider_config: {
@@ -339,53 +392,67 @@ def identity_provider_with_htpasswd(
         )
         identity_provider_config_editor.update(backup_resources=True)
         _wait_for_oauth_openshift_deployment()
-        yield
-        identity_provider_config_editor.restore()
-
-
-@pytest.fixture(scope="session")
-def unprivileged_client(
-    skip_unprivileged_client,
-    admin_client,
-    unprivileged_secret,
-    identity_provider_with_htpasswd,
-    exported_kubeconfig,
-):
-    """
-    Provides none privilege API client
-    """
-    if skip_unprivileged_client:
-        yield
-
-    else:
-        kube_config_path = os.path.join(os.path.expanduser("~"), ".kube/config")
-        kube_config_exists = os.path.isfile(kube_config_path)
-        if kube_config_exists:  # TODO: Check if this restriction still valid.
-            raise ValueError(
-                f"Both {KUBECONFIG} {exported_kubeconfig} and {kube_config_path} exists. "
-                f"Only one should be used, Remove {kube_config_path}"
-            )
-
         current_user = (
             check_output("oc whoami", shell=True).decode().strip()
         )  # Get current admin account
+        if kube_config_exists:
+            os.environ[KUBECONFIG] = ""
+
         if login_to_account(
             api_address=admin_client.configuration.host,
             user=UNPRIVILEGED_USER,
             password=UNPRIVILEGED_PASSWORD,
         ):  # Login to unprivileged account
-            with open(exported_kubeconfig, "r") as fd:
-                kubeconfig_content = yaml.safe_load(fd)
-            unprivileged_context = kubeconfig_content["current-context"]
+            token = (
+                check_output("oc whoami -t", shell=True).decode().strip()
+            )  # Get token
+            token_auth = {
+                "api_key": {"authorization": f"Bearer {token}"},
+                "host": admin_client.configuration.host,
+                "verify_ssl": True,
+                "ssl_ca_cert": admin_client.configuration.ssl_ca_cert,
+            }
+            configuration = kubernetes.client.Configuration()
+            for k, v in token_auth.items():
+                setattr(configuration, k, v)
+
+            if kubeconfig_env:
+                os.environ[KUBECONFIG] = kubeconfig_env
+
             login_to_account(
                 api_address=admin_client.configuration.host,
                 user=current_user.strip(),
             )  # Get back to admin account
-            yield get_client(
-                config_file=exported_kubeconfig, context=unprivileged_context
-            )
+
+            k8s_client = kubernetes.client.ApiClient(configuration)
+            yield DynamicClient(k8s_client)
         else:
-            yield admin_client
+            yield
+
+        # Teardown
+        if identity_provider_config_editor:
+            identity_provider_config_editor.restore()
+
+        if token:
+            try:
+                if kube_config_exists:
+                    os.environ[KUBECONFIG] = ""
+
+                login_to_account(
+                    api_address=admin_client.configuration.host,
+                    user=UNPRIVILEGED_USER,
+                    password=UNPRIVILEGED_PASSWORD,
+                )  # Login to unprivileged account
+                LOGGER.info("Logout unprivileged_client")
+                Popen(args=["oc", "logout"], stdout=PIPE, stderr=PIPE).communicate()
+            finally:
+                if kubeconfig_env:
+                    os.environ[KUBECONFIG] = kubeconfig_env
+
+                login_to_account(
+                    api_address=admin_client.configuration.host,
+                    user=current_user.strip(),
+                )  # Get back to admin account
 
 
 @pytest.fixture(scope="session")
@@ -471,7 +538,7 @@ def utility_daemonset(
     cnv_tests_utilities_service_account,
 ):
     """
-    Deploy utility daemonset into the cnv-tests-utilities namespace.
+    Deploy utility daemonset into the kube-system namespace.
 
     This daemonset deploys a pod on every node with hostNetwork and the main usage is to run commands on the hosts.
     For example to create linux bridge and other components related to the host configuration.
@@ -487,11 +554,6 @@ def utility_daemonset(
         with cluster_resource(DaemonSet)(yaml_file=modified_ds_yaml_file) as ds:
             ds.wait_until_deployed()
             yield ds
-
-
-@pytest.fixture(scope="session")
-def pull_secret_directory(tmpdir_factory):
-    yield tmpdir_factory.mktemp("pullsecret-folder")
 
 
 @pytest.fixture(scope="session")
@@ -540,14 +602,12 @@ def masters_utility_pods(admin_client, installing_cnv, masters, utility_daemonse
 
 
 @pytest.fixture(scope="session")
-def node_physical_nics(workers_utility_pods):
+def node_physical_nics(admin_client, workers_utility_pods):
     interfaces = {}
     for pod in workers_utility_pods:
         node = pod.instance.spec.nodeName
         output = pod.execute(
-            command=shlex.split(
-                "bash -c \"nmcli dev s | grep -v unmanaged | grep ethernet | awk '{print $1}'\""
-            )
+            ["bash", "-c", "ls -la /sys/class/net | grep pci | grep -o '[^/]*$'"]
         ).split("\n")
         interfaces[node] = list(filter(None, output))  # Filter out empty lines
 
@@ -613,6 +673,15 @@ def nodes_active_nics(
 
             if iface_name in nodes_nics[node.name]["occupied"]:
                 continue
+
+            # BZ 1885605 <skip-bug-check> workaround: If any of the node's physical interfaces serves as a port of an
+            # OVS bridge, it shouldn't be used for tests' node networking.
+            bridge_ports = _bridge_ports(node_interface=node_iface)
+            for port in bridge_ports:
+                if port in node_physical_nics[node.name]:
+                    nodes_nics[node.name]["occupied"].append(port)
+                    if port in nodes_nics[node.name]["available"]:
+                        nodes_nics[node.name]["available"].remove(port)
 
             if iface_name not in node_physical_nics[node.name]:
                 continue
@@ -1255,6 +1324,26 @@ def skip_access_mode_rwo_scope_class(storage_class_matrix__class__):
 
 
 @pytest.fixture(scope="session")
+def nodes_common_cpu_model_list(schedulable_nodes):
+    nodes_common_cpu_model = set()
+
+    for node in schedulable_nodes:
+        node_cpu_model_list = []
+        for label, value in node.labels.items():
+            match_object = re.match(rf"{CPU_MODEL_LABEL_PREFIX}/(.*)", label)
+            if match_object and value == "true":
+                node_cpu_model_list.append(match_object.group(1))
+        if not nodes_common_cpu_model:
+            nodes_common_cpu_model = set(node_cpu_model_list)
+        nodes_common_cpu_model = nodes_common_cpu_model.intersection(
+            set(node_cpu_model_list)
+        )
+    if nodes_common_cpu_model:
+        return list(nodes_common_cpu_model)
+    raise CommonNodesCpusNotFoundError(nodes=schedulable_nodes)
+
+
+@pytest.fixture(scope="session")
 def nodes_cpu_architecture(schedulable_nodes):
     if schedulable_nodes[0].labels.get("cpu-vendor.node.kubevirt.io/AMD"):
         return AMD
@@ -1263,29 +1352,19 @@ def nodes_cpu_architecture(schedulable_nodes):
 
 
 @pytest.fixture(scope="session")
-def nodes_common_cpu_model(schedulable_nodes):
+def nodes_common_cpu_model(nodes_common_cpu_model_list, nodes_cpu_architecture):
     """
     Get a CPU model that is common for all nodes
     """
-    common_cpus = get_common_cpu_model(
-        nodes=schedulable_nodes, excluded_cpu=EXCLUDED_CPU_MODELS
+    # Due to BZ 2122283 <skip-bug-check> (targeted to 4.13) need to exclude Opteron_G1 and Opteron_G2
+    # CPU models from the common CPUs list
+    nodes_common_cpu_model_list = (
+        [model for model in nodes_common_cpu_model_list if model not in AMD_CPU_MODELS]
+        if nodes_cpu_architecture == INTEL
+        else nodes_common_cpu_model_list
     )
-    if common_cpus:
-        return list(common_cpus)[0]
-    raise CommonNodesCpusNotFoundError(nodes=schedulable_nodes)
 
-
-@pytest.fixture(scope="session")
-def nodes_common_modern_cpu_models(schedulable_nodes):
-    """
-    Get a modern CPU model that is common for all nodes
-    """
-    common_cpus = get_common_cpu_model(
-        nodes=schedulable_nodes, excluded_cpu=EXCLUDED_OLD_CPU_MODELS
-    )
-    if common_cpus:
-        return list(common_cpus)[0]
-    raise CommonNodesCpusNotFoundError(nodes=schedulable_nodes)
+    return nodes_common_cpu_model_list[0]
 
 
 @pytest.fixture(scope="session")
@@ -1699,10 +1778,7 @@ def cdi_config():
 
 @pytest.fixture(scope="session")
 def prometheus():
-    return Prometheus(
-        verify_ssl=False,
-        bearer_token=utilities.infra.get_prometheus_k8s_token(duration="86400s"),
-    )
+    return Prometheus()
 
 
 @pytest.fixture()
@@ -1857,7 +1933,16 @@ def junitxml_plugin(request, record_testsuite_property):
 
 @pytest.fixture(scope="module")
 def base_templates(admin_client):
-    return get_base_templates_list(client=admin_client)
+    # Exclude SAP HANA template (template's content is currently different from base templates)
+    # TODO: re-add template when all open issues are resolved.
+    base_templates = get_base_templates_list(client=admin_client)
+    base_templates = [
+        template
+        for template in base_templates
+        if Template.Workload.SAPHANA not in template.name
+    ]
+
+    return base_templates
 
 
 @pytest.fixture(scope="package")
@@ -1961,6 +2046,7 @@ def running_vm_upgrade_a(
         client=unprivileged_client,
         cloud_init_data=cloud_init(ip_address="10.200.100.1"),
         body=fedora_vm_body(name=name),
+        eviction=None,
     ) as vm:
         running_vm(vm=vm, wait_for_cloud_init=True)
         yield vm
@@ -1982,6 +2068,7 @@ def running_vm_upgrade_b(
         client=unprivileged_client,
         cloud_init_data=cloud_init(ip_address="10.200.100.2"),
         body=fedora_vm_body(name=name),
+        eviction=None,
     ) as vm:
         running_vm(vm=vm, wait_for_cloud_init=True)
         yield vm
@@ -2000,7 +2087,9 @@ def upgrade_br1test_nad(upgrade_namespace_scope_session, upgrade_bridge_on_all_n
 
 @pytest.fixture(scope="session")
 def dvs_for_upgrade(
-    admin_client, worker_node1, rhel_latest_os_params, golden_images_namespace
+    admin_client,
+    worker_node1,
+    rhel_latest_os_params,
 ):
     golden_images_namespace_name = py_config["golden_images_namespace"]
     dvs_list = []
@@ -2010,7 +2099,6 @@ def dvs_for_upgrade(
     artifactory_config_map = utilities.infra.get_artifactory_config_map(
         namespace=golden_images_namespace_name
     )
-
     for sc in py_config["storage_class_matrix"]:
         storage_class = [*sc][0]
         dv = DataVolume(
@@ -2018,9 +2106,9 @@ def dvs_for_upgrade(
             name=f"dv-for-product-upgrade-{storage_class}",
             namespace=golden_images_namespace_name,
             source="http",
-            storage_class=storage_class,
             secret=artifactory_secret,
             cert_configmap=artifactory_config_map.name,
+            storage_class=storage_class,
             volume_mode=sc[storage_class]["volume_mode"],
             access_modes=sc[storage_class]["access_mode"],
             url=rhel_latest_os_params["rhel_image_path"],
@@ -2047,7 +2135,14 @@ def dvs_for_upgrade(
 
 
 @pytest.fixture(scope="session")
-def cnv_upgrade_stream(admin_client, pytestconfig, cnv_current_version):
+def vm_bridge_networks(upgrade_bridge_on_all_nodes):
+    return {
+        upgrade_bridge_on_all_nodes.bridge_name: upgrade_bridge_on_all_nodes.bridge_name
+    }
+
+
+@pytest.fixture(scope="session")
+def cnv_upgrade_stream(admin_client, pytestconfig, cnv_current_version, is_eus_upgrade):
     """
     Verify if the upgrade can be performed by comparing the current and target versions.
 
@@ -2056,20 +2151,19 @@ def cnv_upgrade_stream(admin_client, pytestconfig, cnv_current_version):
         pytestconfig: The pytest configuration object.
         cnv_current_version: The current CNV version.
     """
-    cnv_target_version = pytestconfig.option.cnv_version
+    if not is_eus_upgrade:
+        target_version = pytestconfig.option.cnv_version
+        upgrade_stream = determine_upgrade_stream(
+            current_version=cnv_current_version, target_version=target_version
+        )
 
-    upgrade_stream = determine_upgrade_stream(
-        current_version=cnv_current_version,
-        target_version=cnv_target_version,
-    )
-
-    LOGGER.info(
-        f"CNV upgrade:\n"
-        f"Current version: {cnv_current_version},\n"
-        f"Target version: {cnv_target_version},\n"
-        f"Upgrade stream: {upgrade_stream},\n"
-    )
-    return upgrade_stream
+        LOGGER.info(
+            f"CNV upgrade:\n"
+            f"Current version: {cnv_current_version},\n"
+            f"Target version: {target_version},\n"
+            f"Upgrade stream: {upgrade_stream},\n"
+        )
+        return upgrade_stream
 
 
 def determine_upgrade_stream(current_version, target_version):
@@ -2134,12 +2228,26 @@ def rhel_latest_os_params():
 
 @pytest.fixture(scope="session")
 def hco_target_version(cnv_target_version):
-    return f"kubevirt-hyperconverged-operator.v{cnv_target_version}"
+    return (
+        get_hco_version_name(cnv_target_version=cnv_target_version)
+        if cnv_target_version
+        else None
+    )
 
 
 @pytest.fixture(scope="session")
 def cnv_target_version(pytestconfig):
     return pytestconfig.option.cnv_version
+
+
+@pytest.fixture(scope="session")
+def cnv_channel(pytestconfig):
+    return pytestconfig.option.cnv_channel
+
+
+@pytest.fixture(scope="session")
+def is_eus_upgrade(pytestconfig):
+    return pytestconfig.option.upgrade == "eus"
 
 
 @pytest.fixture()
@@ -2386,7 +2494,7 @@ def skip_on_ocp_upgrade(pytestconfig):
 @pytest.fixture(scope="session")
 def rhel9_http_image_url():
     return get_http_image_url(
-        image_directory=Images.Rhel.DIR, image_name=Images.Rhel.RHEL9_2_IMG
+        image_directory=Images.Rhel.DIR, image_name=Images.Rhel.RHEL9_0_IMG
     )
 
 
@@ -2434,16 +2542,6 @@ def audit_logs():
     return nodes_logs
 
 
-@pytest.fixture()
-def alert_not_firing(request, prometheus):
-    alert = request.param
-    if prometheus.get_firing_alerts(alert_name=alert):
-        pytest.xfail(
-            f"Alert {alert} should not be in Firing or in Pending state on a cluster before running test"
-        )
-    return alert
-
-
 @pytest.fixture(scope="session")
 def installing_cnv(pytestconfig):
     return pytestconfig.option.install
@@ -2484,22 +2582,11 @@ def instance_type_for_test_scope_class(namespace, common_instance_type_param_dic
     )
 
 
-@pytest.fixture()
-def instance_type_for_test_scope_function(namespace, common_instance_type_param_dict):
-    instance_type_param_dict = copy.deepcopy(common_instance_type_param_dict)
-    instance_type_param_dict["namespace"] = namespace.name
-    return cluster_resource(VirtualMachineInstanceTypeForTest)(
-        **instance_type_param_dict
-    )
-
-
 @pytest.fixture(scope="class")
 def common_instance_type_param_dict(request):
     return {
         "name": request.param["name"],
-        "preferred_cpu_topology_value": request.param.get(
-            "preferred_cpu_topology_value"
-        ),
+        "cpu_cores": request.param.get("cpu_cores"),
         "memory_requests": request.param.get("memory_requests"),
         "dedicated_cpu_placement": request.param.get("dedicated_cpu_placement"),
         "cpu_model": request.param.get("cpu_model"),
@@ -2565,12 +2652,9 @@ def nightly_art_image_url(openshift_current_version, generated_pulled_secret):
 
 
 @pytest.fixture(scope="module")
-def disabled_default_sources_in_operatorhub_scope_module(admin_client, installing_cnv):
-    if installing_cnv:
+def disabled_default_sources_in_operatorhub_scope_module(admin_client):
+    with disable_default_sources_in_operatorhub(admin_client=admin_client):
         yield
-    else:
-        with disable_default_sources_in_operatorhub(admin_client=admin_client):
-            yield
 
 
 @pytest.fixture(scope="session")

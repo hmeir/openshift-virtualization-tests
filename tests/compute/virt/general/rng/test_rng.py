@@ -5,9 +5,9 @@ Test VM with RNG
 import shlex
 
 import pytest
-from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 
+from utilities.infra import cluster_resource
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 

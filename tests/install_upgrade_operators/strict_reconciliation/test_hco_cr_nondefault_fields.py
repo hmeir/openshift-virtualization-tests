@@ -34,7 +34,6 @@ LOGGER = logging.getLogger(__name__)
 
 
 def get_resource_current_value(resource_spec, field_to_validate):
-    current_value = None
     if field_to_validate == OBSOLETE_CPUS_KEY:
         current_value = resource_spec["configuration"]
     elif field_to_validate == RESOURCE_REQUIREMENTS_KEY_HCO_CR:

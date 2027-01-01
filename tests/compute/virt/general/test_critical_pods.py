@@ -10,7 +10,7 @@ from tests.compute.utils import verify_pods_priority_class_value
 from utilities.constants import VIRT_API, VIRT_CONTROLLER, VIRT_HANDLER
 
 
-pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno, pytest.mark.gating]
+pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 
 
 LOGGER = logging.getLogger(__name__)
@@ -20,10 +20,7 @@ LOGGER = logging.getLogger(__name__)
     "virt_pods",
     [
         pytest.param(VIRT_API, marks=(pytest.mark.polarion("CNV-788"))),
-        pytest.param(
-            VIRT_CONTROLLER,
-            marks=(pytest.mark.polarion("CNV-8867")),
-        ),
+        pytest.param(VIRT_CONTROLLER, marks=(pytest.mark.polarion("CNV-8867"))),
         pytest.param(VIRT_HANDLER, marks=(pytest.mark.polarion("CNV-8868"))),
     ],
     indirect=True,

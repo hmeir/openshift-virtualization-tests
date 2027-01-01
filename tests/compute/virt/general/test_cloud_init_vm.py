@@ -3,9 +3,9 @@ Test VM with cloudInit disk.
 """
 
 import pytest
-from ocp_utilities.infra import cluster_resource
 
 from utilities.constants import CLOUD_INIT_NO_CLOUD, CLOUND_INIT_CONFIG_DRIVE
+from utilities.infra import cluster_resource
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 

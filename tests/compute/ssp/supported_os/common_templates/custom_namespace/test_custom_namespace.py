@@ -2,12 +2,12 @@ import logging
 
 import pytest
 from kubernetes.client import ApiException
-from kubernetes.dynamic.exceptions import ForbiddenError
 from ocp_resources.namespace import Namespace
-from ocp_resources.template import Template
 from ocp_resources.utils import TimeoutExpiredError
+from openshift.dynamic.exceptions import ForbiddenError
 
 from tests.compute.ssp.supported_os.common_templates.custom_namespace.utils import (
+    get_template_by_name,
     verify_base_templates_exist_in_namespace,
     wait_for_edited_label_reconciliation,
     wait_for_template_by_name,
@@ -56,11 +56,11 @@ class TestCustomNamespace:
             match=rf'.*[\\]+"{template_name}[\\]+" is forbidden: '
             rf'User [\\]+"{UNPRIVILEGED_USER}[\\]+" cannot get resource [\\]+"templates[\\]+".*',
         ):
-            Template(
+            get_template_by_name(
                 client=unprivileged_client,
+                namespace_name=custom_vm_template_namespace.name,
                 name=template_name,
-                namespace=custom_vm_template_namespace.name,
-            ).instance
+            )
 
     @pytest.mark.polarion("CNV-8142")
     @pytest.mark.dependency(

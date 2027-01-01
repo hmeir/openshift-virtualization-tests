@@ -9,11 +9,11 @@ import pytest
 from ocp_resources.cdi import CDI
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
-from ocp_utilities.infra import cluster_resource
 from openshift.dynamic.exceptions import BadRequestError
 from pytest_testconfig import config as py_config
 
 from utilities.constants import TIMEOUT_5MIN, Images
+from utilities.infra import cluster_resource
 from utilities.storage import (
     create_dummy_first_consumer_pod,
     sc_is_hpp_with_immediate_volume_binding,

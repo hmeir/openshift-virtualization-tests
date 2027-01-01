@@ -29,18 +29,12 @@ from tests.compute.utils import (
     register_vm_to_rhsm,
 )
 from utilities import console
-from utilities.constants import (
-    CNV_SUPPLEMENTAL_TEMPLATES_URL,
-    SRIOV,
-    TSC_FREQUENCY,
-    NamespacesNames,
-    StorageClassNames,
-)
+from utilities.constants import SRIOV, TSC_FREQUENCY, StorageClassNames
 from utilities.infra import ExecCommandOnPod
 from utilities.network import is_destination_pingable_from_vm, network_nad
-from utilities.ssp import create_custom_template_from_url
 from utilities.virt import (
     VirtualMachineForTestsFromTemplate,
+    get_template_by_labels,
     prepare_cloud_init_user_data,
     running_vm,
     wait_for_console,
@@ -530,24 +524,20 @@ def hana_node_cpu_tsc_scalable_label(sap_hana_node):
 
 @pytest.fixture(scope="module")
 def sap_hana_template_labels():
-    return [
-        f"{Template.Labels.OS}/rhel8.4",
-        f"{Template.Labels.WORKLOAD}/saphana",
-        f"{Template.Labels.FLAVOR}/{Template.Flavor.TINY}",
-    ]
+    return Template.generate_template_labels(
+        **{
+            "os": "rhel8.4",
+            "workload": Template.Workload.SAPHANA,
+            "flavor": Template.Flavor.TINY,
+        }
+    )
 
 
 @pytest.fixture(scope="module")
-def sap_hana_template(tmpdir_factory):
-    template_name = "sap_hana_template"
-    template_dir = tmpdir_factory.mktemp(template_name)
-    with create_custom_template_from_url(
-        url=f"{CNV_SUPPLEMENTAL_TEMPLATES_URL}/saphana/rhel8.saphana.yaml",
-        template_name=f"{template_name}.yaml",
-        template_dir=template_dir,
-        namespace=NamespacesNames.OPENSHIFT,
-    ) as template:
-        yield template
+def sap_hana_template(admin_client, sap_hana_template_labels):
+    return get_template_by_labels(
+        admin_client=admin_client, template_labels=sap_hana_template_labels
+    )
 
 
 @pytest.fixture(scope="class")
@@ -625,11 +615,7 @@ def vm_crio_id_path(workers_utility_pods, sap_hana_node, sap_hana_vm):
             .exec(command=f"cat {output_file} | grep -B1 {sap_hana_vm.name[:10]}")
             .split("\n")
         )
-        match_result = re.match(r".*(crio-.*)", crio_systemd_cgls[0])
-        assert (
-            match_result
-        ), f"crio- not found in systemd-cgls output: {crio_systemd_cgls[0]}"
-        return match_result.group(1).replace("conmon-", "")
+        return re.match(r".*(crio-.*)", crio_systemd_cgls[0]).group(1)
 
     def _extract_kubepods_id(crio_id):
         # Get kubepods-pod, item parent of crio
@@ -650,7 +636,7 @@ def vm_crio_id_path(workers_utility_pods, sap_hana_node, sap_hana_vm):
 
     # Dump systemd-cgls for data extraction
     ExecCommandOnPod(utility_pods=workers_utility_pods, node=sap_hana_node).exec(
-        command=f"systemd-cgls -l /kubepods.slice > {output_file}"
+        command=f"systemd-cgls > {output_file}"
     )
 
     crio_id = _extract_crio_id()

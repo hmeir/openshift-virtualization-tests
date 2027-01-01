@@ -11,7 +11,6 @@ from ocp_resources.pod import Pod
 from ocp_resources.resource import Resource
 from ocp_resources.virtual_machine_instance_types import VirtualMachineInstancetype
 from ocp_resources.virtual_machine_preferences import VirtualMachinePreference
-from ocp_utilities.infra import cluster_resource
 from openshift.dynamic.exceptions import ResourceNotFoundError
 
 import utilities.network
@@ -23,7 +22,7 @@ from tests.install_upgrade_operators.must_gather.utils import (
 from tests.install_upgrade_operators.utils import create_vms
 from utilities.constants import LINUX_BRIDGE
 from utilities.exceptions import MissingResourceException
-from utilities.infra import ExecCommandOnPod, create_ns
+from utilities.infra import ExecCommandOnPod, cluster_resource, create_ns
 from utilities.virt import VirtualMachineForTests, fedora_vm_body, running_vm
 
 
@@ -44,18 +43,6 @@ def must_gather_tmpdir_scope_function(request, tmpdir_factory):
 def collected_cluster_must_gather(
     must_gather_tmpdir_scope_module,
     must_gather_image_url,
-):
-    yield collect_must_gather(
-        must_gather_tmpdir=must_gather_tmpdir_scope_module,
-        must_gather_image_url=must_gather_image_url,
-    )
-
-
-@pytest.fixture(scope="class")
-def collected_cluster_must_gather_with_vms(
-    must_gather_tmpdir_scope_module,
-    must_gather_image_url,
-    must_gather_vm,
 ):
     yield collect_must_gather(
         must_gather_tmpdir=must_gather_tmpdir_scope_module,
@@ -447,14 +434,14 @@ def resource_types_and_pathes_dict(must_gather_preference, must_gather_instance_
 
 
 @pytest.fixture(scope="class")
-def gathered_kubevirt_logs(
+def collected_cluster_must_gather_with_vms(
     must_gather_tmpdir_scope_module,
     must_gather_image_url,
+    must_gather_vm,
 ):
-    return collect_must_gather(
+    yield collect_must_gather(
         must_gather_tmpdir=must_gather_tmpdir_scope_module,
         must_gather_image_url=must_gather_image_url,
-        flag_names=["vms_details"],
     )
 
 

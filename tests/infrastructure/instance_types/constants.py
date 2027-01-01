@@ -76,6 +76,3 @@ ALL_OPTIONS_VM_PREFERENCE_SPEC = {
     },
     "machine": {"preferredMachineType": "demi-machine-type"},
 }
-
-UPDATED_MEMORY_2Gi = "2Gi"
-UPDATED_MEMORY_3Gi = "3Gi"

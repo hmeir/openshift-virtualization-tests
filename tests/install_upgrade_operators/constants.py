@@ -1,6 +1,3 @@
-from utilities.constants import ENABLE_COMMON_BOOT_IMAGE_IMPORT
-
-
 HCO_CR_CERT_CONFIG_CA_KEY = "ca"
 HCO_CR_CERT_CONFIG_KEY = "certConfig"
 HCO_CR_CERT_CONFIG_SERVER_KEY = "server"
@@ -9,49 +6,13 @@ HCO_CR_CERT_CONFIG_RENEW_BEFORE_KEY = "renewBefore"
 SIDECAR_FEATURE_GATE_KEY = "Sidecar"
 WORKLOADUPDATEMETHODS = "workloadUpdateMethods"
 KEY_PATH_SEPARATOR = "->"
-TEMPLATE_VALIDATOR = "templateValidator"
-DEVELOPER_CONFIGURATION = "developerConfiguration"
-# featuregates:
-DEPLOY_TEKTON_TASK = "deployTektonTaskResources"
-DEPLOY_KUBE_SECONDARY_DNS = "deployKubeSecondaryDNS"
-NON_ROOT = "nonRoot"
-WITH_HOST_PASSTHROUGH_CPU = "withHostPassthroughCPU"
-DISABLE_MDEV_CONFIGURATION = "disableMDevConfiguration"
-PERSISTENT_RESERVATION = "persistentReservation"
-FG_DISABLED = False
-FG_ENABLED = True
+CNV_VERSION_EXPLORER_URL = (
+    "http://cnv-version-explorer.apps.cnv2.engineering.redhat.com"
+)
+WORKLOAD_UPDATE_STRATEGY_KEY_NAME = "workloadUpdateStrategy"
 
-FEATUREGATES = "featureGates"
-RESOURCE_TYPE_STR = "resource_type"
-RESOURCE_NAME_STR = "resource_name"
-RESOURCE_NAMESPACE_STR = "resource_namespace"
-KEY_NAME_STR = "key_name"
-EXPECTED_KUBEVIRT_HARDCODED_FEATUREGATES = [
-    "DataVolumes",
-    "SRIOV",
-    "CPUManager",
-    "CPUNodeDiscovery",
-    "Snapshot",
-    "HotplugVolumes",
-    "ExpandDisks",
-    "GPU",
-    "HostDevices",
-    "DownwardMetrics",
-    "NUMA",
-    "WithHostModelCPU",
-    "HypervStrictCheck",
-    "VMExport",
-    "KubevirtSeccompProfile",
-    "DisableCustomSELinuxPolicy",
-]
-EXPECTED_CDI_HARDCODED_FEATUREGATES = [
-    "HonorWaitForFirstConsumer",
-]
-HCO_DEFAULT_FEATUREGATES = {
-    DEPLOY_KUBE_SECONDARY_DNS: FG_DISABLED,
-    DEPLOY_TEKTON_TASK: FG_DISABLED,
-    DISABLE_MDEV_CONFIGURATION: FG_DISABLED,
-    ENABLE_COMMON_BOOT_IMAGE_IMPORT: FG_ENABLED,
-    NON_ROOT: FG_ENABLED,
-    WITH_HOST_PASSTHROUGH_CPU: FG_DISABLED,
-}
+KONFLUX_ICSP_NAME = "zz-cnv-icsp-fallback"
+KONFLUX_MIRROR_BASE_URL = "quay.io/openshift-virtualization/konflux-builds"
+RH_ICSP_SOURCE = "registry.redhat.io/container-native-virtualization"
+KONFLUX_PIPELINE = "Konflux"
+BREW_MIRROR_BASE_URL = "brew.registry.redhat.io/container-native-virtualization"

@@ -21,7 +21,6 @@ INSECURE_REGISTRIES_LIST = ["added-private-registry:5000"]
 
 
 @pytest.mark.sno
-@pytest.mark.gating
 @pytest.mark.polarion("CNV-2208")
 def test_cdi_config_exists(cdi_config, upload_proxy_route):
     """

@@ -42,8 +42,12 @@ class TestUpgradeIUO:
         depends=[IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID],
         scope=DEPENDENCY_SCOPE_SESSION,
     )
-    def test_alerts_fired_during_ocp_upgrade(
-        self, skip_on_cnv_upgrade, prometheus, fired_alerts_during_ocp_upgrade
+    def test_cnv_alerts_fired_during_ocp_upgrade(
+        self,
+        skip_on_cnv_upgrade,
+        skip_on_eus_upgrade,
+        prometheus,
+        fired_alerts_during_ocp_upgrade,
     ):
         LOGGER.info("Verify if any alerts were fired during ocp upgrades")
         process_alerts_fired_during_upgrade(
@@ -51,7 +55,7 @@ class TestUpgradeIUO:
             fired_alerts_during_upgrade=fired_alerts_during_ocp_upgrade,
         )
         if fired_alerts_during_ocp_upgrade:
-            collect_alerts_data()
+            collect_alerts_data(prometheus=prometheus)
             collect_cnv_information()
             raise AssertionError(f"{ALERT_ERROR}: {fired_alerts_during_ocp_upgrade}")
 
@@ -62,14 +66,18 @@ class TestUpgradeIUO:
         scope=DEPENDENCY_SCOPE_SESSION,
     )
     def test_cnv_alerts_fired_during_cnv_upgrade(
-        self, skip_on_ocp_upgrade, prometheus, fired_alerts_during_cnv_upgrade
+        self,
+        skip_on_ocp_upgrade,
+        skip_on_eus_upgrade,
+        prometheus,
+        fired_alerts_during_cnv_upgrade,
     ):
         process_alerts_fired_during_upgrade(
             prometheus=prometheus,
             fired_alerts_during_upgrade=fired_alerts_during_cnv_upgrade,
         )
         if fired_alerts_during_cnv_upgrade:
-            collect_alerts_data()
+            collect_alerts_data(prometheus=prometheus)
             collect_cnv_information()
             raise AssertionError(f"{ALERT_ERROR}: {fired_alerts_during_cnv_upgrade}")
 
@@ -124,7 +132,7 @@ class TestUpgradeIUO:
         scope=DEPENDENCY_SCOPE_SESSION,
     )
     def test_nodes_taints_after_upgrade(
-        self, admin_client, nodes, nodes_taints_before_upgrade
+        self, skip_on_eus_upgrade, admin_client, nodes, nodes_taints_before_upgrade
     ):
         LOGGER.info("Verify nodes taints after upgrade.")
         verify_nodes_taints_after_upgrade(
@@ -141,6 +149,7 @@ class TestUpgradeIUO:
     )
     def test_nodes_labels_after_upgrade(
         self,
+        skip_on_eus_upgrade,
         admin_client,
         nodes,
         nodes_labels_before_upgrade,

@@ -8,7 +8,7 @@ import pytest
 from ocp_resources.security_context_constraints import SecurityContextConstraints
 
 
-pytestmark = [pytest.mark.post_upgrade, pytest.mark.gating]
+pytestmark = pytest.mark.post_upgrade
 
 
 @pytest.fixture(scope="module")

@@ -4,7 +4,6 @@ from ocp_resources.node_network_state import NodeNetworkState
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 
 from utilities.constants import TIMEOUT_1MIN, TIMEOUT_5SEC
-from utilities.network import IfaceNotFound
 
 
 LOGGER = logging.getLogger(__name__)
@@ -47,11 +46,3 @@ def assert_label_in_namespace(labeled_namespace, label_key, expected_label_value
         f"Namespace {labeled_namespace.name} should have label {label_key} "
         f"set to {expected_label_value}. Actual labels:\n{labeled_namespace.labels}."
     )
-
-
-def search_interface_in_vm(vm, interface_name):
-    for interface in vm.instance.spec.template.spec.domain.devices.interfaces:
-        if interface.name == interface_name:
-            return interface
-
-    raise IfaceNotFound(name=interface_name)

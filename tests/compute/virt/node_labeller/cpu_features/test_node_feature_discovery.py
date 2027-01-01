@@ -95,7 +95,6 @@ def test_obsolete_cpus_in_node_labels(nodes_labels_dict, kubevirt_config):
     assert not any(test_dict.values()), f"Obsolete CPU found in labels\n{test_dict}"
 
 
-@pytest.mark.gating
 @pytest.mark.polarion("CNV-3607")
 def test_hardware_required_node_labels(nodes_labels_dict):
     kvm_info_nfd_labels = [
@@ -120,7 +119,6 @@ def test_hardware_required_node_labels(nodes_labels_dict):
     assert any(test_dict.values()), f"KVM info not found in labels\n{test_dict}"
 
 
-@pytest.mark.gating
 @pytest.mark.polarion("CNV-6088")
 def test_hardware_non_required_node_labels(nodes_labels_dict):
     hw_supported_hyperv_features = [
@@ -141,7 +139,6 @@ def test_hardware_non_required_node_labels(nodes_labels_dict):
     ), f"Some nodes have non required KVM labels: {test_dict}"
 
 
-@pytest.mark.gating
 @pytest.mark.polarion("CNV-6103")
 def test_updated_obsolete_cpus_in_node_labels(
     updated_kubevirt_cpus, nodes_labels_dict, kubevirt_config

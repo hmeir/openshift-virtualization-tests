@@ -11,10 +11,10 @@ from ocp_resources.datavolume import DataVolume
 from ocp_resources.image_stream import ImageStream
 from ocp_resources.resource import ResourceEditor
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
-from ocp_utilities.infra import cluster_resource
 from openshift.dynamic.exceptions import NotFoundError
 
 from utilities.constants import TIMEOUT_1MIN, TIMEOUT_3MIN, TIMEOUT_6MIN, Images
+from utilities.infra import cluster_resource
 
 
 RHEL8_IMAGE_STREAM = "rhel8-image-stream"

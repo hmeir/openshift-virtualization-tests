@@ -7,7 +7,6 @@ import os
 
 import pytest
 from ocp_resources.template import Template
-from ocp_utilities.infra import cluster_resource
 from openshift.dynamic.exceptions import UnprocessibleEntityError
 from pytest_testconfig import config as py_config
 
@@ -17,6 +16,7 @@ from tests.compute.utils import (
     update_vm_efi_spec_and_restart,
 )
 from utilities.constants import TIMEOUT_5MIN, Images
+from utilities.infra import cluster_resource
 from utilities.virt import (
     VirtualMachineForTests,
     VirtualMachineForTestsFromTemplate,

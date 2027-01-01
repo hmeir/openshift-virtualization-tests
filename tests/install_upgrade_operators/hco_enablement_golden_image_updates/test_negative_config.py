@@ -4,7 +4,7 @@ from copy import deepcopy
 import pytest
 from _pytest.outcomes import Failed
 from benedict import benedict
-from kubernetes.dynamic.exceptions import ForbiddenError
+from kubernetes.client.rest import ApiException
 from ocp_resources.resource import ResourceEditor
 
 from tests.install_upgrade_operators.constants import KEY_PATH_SEPARATOR
@@ -94,7 +94,7 @@ def test_disable_template_annotation_value(
 ):
     try:
         with pytest.raises(
-            ForbiddenError,
+            ApiException,
             match=INVALID_ANNOTATION,
         ):
             editor_hyperconverged_custom_template.update(backup_resources=True)

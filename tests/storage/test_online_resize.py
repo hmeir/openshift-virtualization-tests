@@ -11,6 +11,7 @@ from contextlib import contextmanager
 import bitmath
 import pytest
 from kubernetes.client import ApiException
+from ocp_resources.datavolume import DataVolume
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
 from ocp_resources.virtual_machine_restore import VirtualMachineRestore
 from ocp_resources.virtual_machine_snapshot import VirtualMachineSnapshot
@@ -249,7 +250,6 @@ def skip_if_storage_for_online_resize_does_not_support_snapshots(
         )
 
 
-@pytest.mark.gating
 @pytest.mark.polarion("CNV-6793")
 @pytest.mark.parametrize(
     "cirros_vm_name",
@@ -325,7 +325,6 @@ def test_disk_expand_then_clone_fail(
             return
 
 
-@pytest.mark.gating
 @pytest.mark.polarion("CNV-6578")
 @pytest.mark.parametrize(
     "cirros_vm_name",
@@ -348,7 +347,11 @@ def test_disk_expand_then_clone_success(
         dv=cirros_dv_for_online_resize,
         size=cirros_dv_for_online_resize.pvc.instance.spec.resources.requests.storage,
     ) as cdv:
-        cdv.wait_for_dv_success()
+        cdv.wait_for_condition(
+            condition=DataVolume.Condition.Type.READY,
+            status=DataVolume.Condition.Status.TRUE,
+            timeout=TIMEOUT_4MIN,
+        )
 
 
 @pytest.mark.polarion("CNV-6580")

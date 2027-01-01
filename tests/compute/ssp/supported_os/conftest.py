@@ -2,17 +2,16 @@
 
 import pytest
 from ocp_resources.template import Template
-from ocp_utilities.infra import cluster_resource
 from packaging import version
 
-from tests.compute.contants import REGEDIT_PROC_NAME
 from tests.compute.ssp.supported_os.utils import get_linux_guest_agent_version
-from tests.compute.utils import start_and_fetch_processid_on_windows_vm
-from utilities.storage import create_or_update_data_source, data_volume
-from utilities.virt import (
-    VirtualMachineForTestsFromTemplate,
+from tests.compute.utils import (
     start_and_fetch_processid_on_linux_vm,
+    start_and_fetch_processid_on_windows_vm,
 )
+from utilities.infra import cluster_resource
+from utilities.storage import create_or_update_data_source, data_volume
+from utilities.virt import VirtualMachineForTestsFromTemplate
 
 
 @pytest.fixture(scope="class")
@@ -142,6 +141,7 @@ def vm_object_from_template(
     """
 
     param_dict = request.param if request else {}
+    rhel6 = False
 
     if os_matrix:
         os_matrix_key = [*os_matrix][0]
@@ -149,7 +149,7 @@ def vm_object_from_template(
         labels = Template.generate_template_labels(
             **os_matrix[os_matrix_key]["template_labels"]
         )
-
+        rhel6 = "rhel-6" in os_matrix_key
     else:
         vm_name = request.param["vm_name"].replace(".", "-").lower()
         labels = Template.generate_template_labels(**request.param["template_labels"])
@@ -166,6 +166,8 @@ def vm_object_from_template(
         network_model=param_dict.get("network_model"),
         network_multiqueue=param_dict.get("network_multiqueue"),
         ssh=param_dict.get("ssh", True),
+        systemctl_support=not rhel6,
+        disable_sha2_algorithms=rhel6,
     )
 
 
@@ -285,6 +287,12 @@ def golden_image_vm_object_from_template_multi_centos_multi_storage_scope_class(
 
 
 @pytest.fixture()
+def skip_guest_agent_on_rhel6(rhel_os_matrix__class__):
+    if "rhel-6" in [*rhel_os_matrix__class__][0]:
+        pytest.skip("RHEL6 does not have guest agent")
+
+
+@pytest.fixture()
 def skip_if_os_version_below_rhel9(rhel_os_matrix__class__):
     current_rhel_name = [*rhel_os_matrix__class__][0]
     os_ver_str = rhel_os_matrix__class__[current_rhel_name]["os_version"]
@@ -351,12 +359,12 @@ def skip_guest_agent_on_centos(
 
 
 @pytest.fixture(scope="class")
-def regedit_process_in_windows_os(
+def powershell_process_in_windows_os(
     golden_image_vm_object_from_template_multi_windows_os_multi_storage_scope_class,
 ):
     return start_and_fetch_processid_on_windows_vm(
         vm=golden_image_vm_object_from_template_multi_windows_os_multi_storage_scope_class,
-        process_name=REGEDIT_PROC_NAME,
+        process_name="powershell.exe",
     )
 
 

@@ -13,9 +13,7 @@ def test_hco_cr_explainable(hyperconverged_resource_scope_function):
     This test case ensure that after executing 'oc explain hyperconvergeds'
     return meaningful information about the HCO CR.
     """
-    command_output = run_command(
-        command=shlex.split("oc explain hyperconvergeds"), check=False
-    )[1]
+    command_output = run_command(command=shlex.split("oc explain hyperconvergeds"))[1]
     assert "HyperConverged is the Schema for the hyperconvergeds API" in command_output
 
 
@@ -60,6 +58,6 @@ def test_hco_cr_fields_explainable(fields, description):
     return meaningful information about specific fields of the HCO CR.
     """
     command_output = run_command(
-        command=shlex.split(f"oc explain hyperconvergeds.{fields}"), check=False
+        command=shlex.split(f"oc explain hyperconvergeds.{fields}")
     )[1]
     assert description in command_output

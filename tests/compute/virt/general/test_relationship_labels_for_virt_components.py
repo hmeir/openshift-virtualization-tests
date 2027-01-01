@@ -18,9 +18,6 @@ from utilities.constants import (
 )
 
 
-pytestmark = pytest.mark.gating
-
-
 LOGGER = logging.getLogger(__name__)
 
 APP_KUBERNETES_IO = Resource.ApiGroup.APP_KUBERNETES_IO

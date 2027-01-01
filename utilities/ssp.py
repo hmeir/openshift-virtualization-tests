@@ -1,23 +1,17 @@
 import json
 import logging
-import os
 import re
 import shlex
-import urllib.request
-from contextlib import contextmanager
 
 from ocp_resources.data_import_cron import DataImportCron
 from ocp_resources.ssp import SSP
-from ocp_resources.template import Template
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
-from ocp_utilities.infra import cluster_resource
 from openshift.dynamic.exceptions import NotFoundError
 from pyhelper_utils.shell import run_ssh_commands
 from pytest_testconfig import config as py_config
 
 import utilities.infra
 import utilities.storage
-import utilities.virt
 from utilities.constants import (
     DEFAULT_RESOURCE_CONDITIONS,
     SSP_KUBEVIRT_HYPERCONVERGED,
@@ -221,20 +215,6 @@ def verify_ssp_pod_is_running(
         else:
             LOGGER.error(f"SSP pod was not running for last {TIMEOUT_6MIN} seconds")
             raise
-
-
-@contextmanager
-def create_custom_template_from_url(url, template_name, template_dir, namespace):
-    template_filepath = os.path.join(template_dir, template_name)
-    urllib.request.urlretrieve(
-        url=url,
-        filename=template_filepath,
-    )
-    with cluster_resource(Template)(
-        yaml_file=template_filepath,
-        namespace=namespace,
-    ) as template:
-        yield template
 
 
 def guest_agent_version_parser(version_string):

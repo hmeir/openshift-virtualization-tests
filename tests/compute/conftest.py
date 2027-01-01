@@ -3,7 +3,6 @@ from contextlib import contextmanager
 import pytest
 
 from utilities.hco import update_hco_annotations
-from utilities.infra import scale_deployment_replicas
 from utilities.virt import (
     vm_instance_from_template,
     wait_for_kv_stabilize,
@@ -50,13 +49,13 @@ def cluster_cpu_model_scope_class(
     admin_client,
     hco_namespace,
     hyperconverged_resource_scope_class,
-    nodes_common_modern_cpu_models,
+    nodes_common_cpu_model,
 ):
     with update_cluster_cpu_model(
         admin_client=admin_client,
         hco_namespace=hco_namespace,
         hco_resource=hyperconverged_resource_scope_class,
-        cpu_model=nodes_common_modern_cpu_models,
+        cpu_model=nodes_common_cpu_model,
     ):
         yield
     wait_for_kv_stabilize(admin_client=admin_client, hco_namespace=hco_namespace)
@@ -96,16 +95,6 @@ def vm_from_template_scope_function(
 
 
 @pytest.fixture()
-def scaled_deployment(request, hco_namespace):
-    with scale_deployment_replicas(
-        deployment_name=request.param["deployment_name"],
-        replica_count=request.param["replicas"],
-        namespace=hco_namespace.name,
-    ):
-        yield
-
-
-@pytest.fixture()
 def vm_from_template_with_existing_dv(
     request,
     unprivileged_client,
@@ -120,3 +109,9 @@ def vm_from_template_with_existing_dv(
         existing_data_volume=data_volume_scope_function,
     ) as vm:
         yield vm
+
+
+@pytest.fixture(scope="module")
+def machine_type_from_kubevirt_config(kubevirt_config_scope_module):
+    """Extract machine type default from kubevirt CR."""
+    return kubevirt_config_scope_module["machineType"]

@@ -10,7 +10,6 @@ from ocp_resources.node import Node
 from ocp_resources.pod import Pod
 from ocp_resources.resource import get_client
 from ocp_utilities.infra import cluster_resource
-from ocp_utilities.monitoring import Prometheus
 from ocp_wrapper_data_collector.data_collector import (
     collect_pods_data,
     collect_resources_yaml_instance,
@@ -27,16 +26,13 @@ from utilities.constants import MACHINE_CONFIG_PODS_TO_COLLECT, VIRT_LAUNCHER
 LOGGER = logging.getLogger(__name__)
 
 
-def collect_alerts_data():
+def collect_alerts_data(prometheus):
     data_collector_dict = get_data_collector_dict()
     base_directory = get_data_collector_base_dir(
         data_collector_dict=data_collector_dict
     )
     LOGGER.warning(f"Base directory: {base_directory}")
-    alerts = Prometheus(
-        verify_ssl=False,
-        bearer_token=utilities.infra.get_prometheus_k8s_token(duration="900s"),
-    ).alerts()
+    alerts = prometheus.alerts["data"].get("alerts")
     write_to_file(
         base_directory=base_directory,
         file_name="firing_alerts.json",
@@ -67,18 +63,16 @@ def collect_mcp_information():
     collect_pods_data(pods_list=pods_to_collect, base_directory=base_directory)
 
 
-def collect_cnv_information(get_crds=True):
+def collect_cnv_information():
     data_collector_dict = get_data_collector_dict()
     base_directory = get_data_collector_base_dir(
         data_collector_dict=data_collector_dict
     )
-    LOGGER.warning("Collecting CNV data for triage.")
-    if get_crds:
-        LOGGER.info("Collecting CRDs:")
-        collect_resources_yaml_instance(
-            resources_to_collect=[HyperConverged, KubeVirt],
-            base_directory=base_directory,
-        )
+    LOGGER.warning("Collecting CNV pod and HCO data for triage.")
+    collect_resources_yaml_instance(
+        resources_to_collect=[HyperConverged, KubeVirt], base_directory=base_directory
+    )
+
     pods_to_collect = [
         pod
         for pod in cluster_resource(Pod).get(

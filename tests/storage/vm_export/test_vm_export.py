@@ -9,7 +9,7 @@ from ocp_resources.virtual_machine_export import VirtualMachineExport
 from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 
-from tests.storage.vm_export.utils import get_pvc_sha256sum
+from tests.storage.vm_export.utils import check_pvc_sha256sum
 from utilities.constants import Images
 from utilities.virt import running_vm
 
@@ -39,6 +39,7 @@ ERROR_MSG_USER_CANNOT_CREATE_VM_EXPORT = (
 )
 def test_fail_to_vmexport_with_unprivileged_client_no_permissions(
     unprivileged_client,
+    namespace,
     data_volume_scope_function,
 ):
     with pytest.raises(
@@ -60,31 +61,22 @@ def test_fail_to_vmexport_with_unprivileged_client_no_permissions(
     "cirros_vm_name, snapshots_with_content",
     [
         pytest.param(
-            {"vm_name": "vm-cnv-9903"},
+            {"vm_name": "vm-cnv-9339"},
             {"number_of_snapshots": 1},
-            marks=(
-                pytest.mark.polarion("CNV-9903"),
-                pytest.mark.gating(),
-            ),
+            marks=pytest.mark.polarion("CNV-9339"),
         ),
     ],
     indirect=True,
 )
-def test_vmexport_snapshot_manifests(
-    namespace,
+def test_vmexport_snapshot(
+    cirros_dv_for_snapshot_dict,
+    snapshots_with_content,
+    cirros_dv_for_vmexport_snapshot_target_dict,
     vm_from_vmexport,
 ):
     running_vm(vm=vm_from_vmexport, wait_for_interfaces=False)
-    pvc_name = vm_from_vmexport.instance.to_dict()["spec"]["dataVolumeTemplates"][0][
-        "metadata"
-    ]["name"]
-    source_pvc_sha256sum = get_pvc_sha256sum(
-        pvc_name=pvc_name, pvc_namespace=namespace.name
+    check_pvc_sha256sum(
+        source_pvc_dict=cirros_dv_for_snapshot_dict,
+        target_pvc_dict=cirros_dv_for_vmexport_snapshot_target_dict,
+        snapshot_source=True,
     )
-    target_pvc_sha256sum = get_pvc_sha256sum(
-        pvc_name=pvc_name,
-        pvc_namespace=vm_from_vmexport.namespace,
-    )
-    assert (
-        source_pvc_sha256sum == target_pvc_sha256sum
-    ), f"Source sha256sum: '\n'{source_pvc_sha256sum} is not equal to the target: '\n'{target_pvc_sha256sum}"

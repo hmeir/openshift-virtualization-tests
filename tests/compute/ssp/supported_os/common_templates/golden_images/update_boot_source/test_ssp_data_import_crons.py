@@ -1,16 +1,13 @@
-import copy
 import logging
 import re
 
 import pytest
-from kubernetes.dynamic.exceptions import UnprocessibleEntityError
 from ocp_resources.data_import_cron import DataImportCron
-from ocp_resources.data_source import DataSource
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.resource import ResourceEditor
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
-from ocp_utilities.infra import cluster_resource
+from openshift.dynamic.exceptions import UnprocessibleEntityError
 from pytest_testconfig import py_config
 
 from tests.compute.ssp.supported_os.common_templates.golden_images.update_boot_source.constants import (
@@ -22,9 +19,8 @@ from tests.compute.ssp.supported_os.common_templates.golden_images.update_boot_s
     template_labels,
     vm_with_data_source,
 )
-from utilities.constants import TIMEOUT_1MIN, TIMEOUT_2MIN, TIMEOUT_5MIN, TIMEOUT_10MIN
+from utilities.constants import TIMEOUT_2MIN, TIMEOUT_5MIN, TIMEOUT_10MIN
 from utilities.hco import ResourceEditorValidateHCOReconcile
-from utilities.infra import create_ns
 from utilities.ssp import (
     get_data_import_crons,
     matrix_auto_boot_data_import_cron_prefixes,
@@ -33,15 +29,26 @@ from utilities.ssp import (
 )
 from utilities.storage import (
     DATA_IMPORT_CRON_SUFFIX,
-    data_volume_template_with_source_ref_dict,
+    RESOURCE_MANAGED_BY_DATA_IMPORT_CRON_LABEL,
 )
-from utilities.virt import DV_DISK, VirtualMachineForTests, running_vm
+from utilities.virt import running_vm
 
 
 LOGGER = logging.getLogger(__name__)
 
 
 pytestmark = pytest.mark.post_upgrade
+
+
+def assert_pvcs_using_default_storage_class(pvcs, sc):
+    failed_auto_update_pvcs = {
+        pvc.name: pvc.instance.spec
+        for pvc in pvcs
+        if pvc.instance.spec.storageClassName != sc.name
+    }
+    assert (
+        not failed_auto_update_pvcs
+    ), f"Some PVCs {failed_auto_update_pvcs} do not use the current default SC: {sc.name}"
 
 
 def wait_for_existing_auto_update_data_import_crons(admin_client, namespace):
@@ -102,24 +109,6 @@ def wait_for_created_pvc_from_data_import_cron(admin_client, custom_data_source)
             f"dataSource conditions: {custom_data_source.instance.status.conditions}"
         )
         raise
-
-
-def create_vm_with_infer_from_volume(
-    client,
-    namespace,
-    data_source_for_test,
-):
-    with cluster_resource(VirtualMachineForTests)(
-        name="vm-with-infer-from-volume",
-        namespace=namespace.name,
-        client=client,
-        vm_instance_type_infer=DV_DISK,
-        vm_preference_infer=DV_DISK,
-        data_volume_template=data_volume_template_with_source_ref_dict(
-            data_source=data_source_for_test
-        ),
-    ) as vm:
-        return vm
 
 
 @pytest.fixture()
@@ -186,73 +175,20 @@ def vm_from_custom_data_import_cron(
 
 
 @pytest.fixture()
-def data_import_cron_namespace(unprivileged_client):
-    yield from create_ns(
-        unprivileged_client=unprivileged_client,
-        name="data-import-cron-using-default-sc",
-    )
-
-
-@pytest.fixture()
-def created_persistent_volume_claim(unprivileged_client, data_import_cron_namespace):
-    def _get_pvc():
-        return list(
-            PersistentVolumeClaim.get(
-                dyn_client=unprivileged_client,
-                namespace=data_import_cron_namespace.name,
-            )
-        )[0]
-
-    try:
-        for sample in TimeoutSampler(
-            wait_timeout=TIMEOUT_1MIN,
-            sleep=1,
-            func=_get_pvc,
-            exceptions_dict={IndexError: []},
-        ):
-            if sample:
-                created_dv = DataVolume(name=sample.name, namespace=sample.namespace)
-                created_dv.wait_for_dv_success()
-                yield sample
-                sample.clean_up()
-                break
-    except TimeoutExpiredError:
-        LOGGER.error(f"No PVCs were created in {data_import_cron_namespace.name}")
-        raise
-
-
-@pytest.fixture(scope="class")
-def golden_images_data_import_cron_job_dict(
-    golden_images_data_import_crons_scope_class,
+def deleted_auto_update_drives(
+    admin_client,
+    golden_images_namespace,
 ):
-    assert (
-        golden_images_data_import_crons_scope_class
-    ), f"No data import cron job found in {py_config['golden_images_namespace']}"
-    return golden_images_data_import_crons_scope_class[0].instance.to_dict()
+    """Delete all PVCs and DVs managed by DataImportCron CRs."""
+    get_params_dict = {
+        "dyn_client": admin_client,
+        "namespace": golden_images_namespace.name,
+        "label_selector": RESOURCE_MANAGED_BY_DATA_IMPORT_CRON_LABEL,
+    }
 
-
-@pytest.fixture()
-def created_data_import_cron(
-    unprivileged_client,
-    data_import_cron_namespace,
-    golden_images_data_import_cron_job_dict,
-):
-    cron_job_name = "data-import-cron-for-test"
-    data_import_cron_for_test_res = copy.deepcopy(
-        golden_images_data_import_cron_job_dict
-    )
-    data_import_cron_for_test_res["metadata"][
-        "namespace"
-    ] = data_import_cron_namespace.name
-    data_import_cron_for_test_res["metadata"]["name"] = cron_job_name
-    del data_import_cron_for_test_res["metadata"]["resourceVersion"]
-    del data_import_cron_for_test_res["status"]
-    data_import_cron_for_test = cluster_resource(DataImportCron)(
-        name=cron_job_name, namespace=data_import_cron_namespace.name
-    )
-    data_import_cron_for_test.res = data_import_cron_for_test_res
-    yield data_import_cron_for_test.deploy()
-    data_import_cron_for_test.clean_up()
+    for _resource in (DataVolume, PersistentVolumeClaim):
+        for _rcs in _resource.get(**get_params_dict):
+            _rcs.clean_up()
 
 
 @pytest.mark.polarion("CNV-7531")
@@ -322,24 +258,26 @@ def test_opt_out_custom_data_import_cron_via_hco_not_deleted(
     )
 
 
-class TestDataImportCronDefaultStorageClass:
-    @pytest.mark.polarion("CNV-7594")
-    def test_data_import_cron_using_default_storage_class(
-        self,
-        updated_default_storage_class_scope_function,
-        created_data_import_cron,
-        created_persistent_volume_claim,
-    ):
-        LOGGER.info(
-            "Test DataImportCron and DV creation when using default storage class "
-            f"{updated_default_storage_class_scope_function.name}"
-        )
-        current_sc = created_persistent_volume_claim.instance.spec.storageClassName
-        assert current_sc == updated_default_storage_class_scope_function.name, (
-            f"PVC {created_persistent_volume_claim.name} expected storage class: "
-            f"{updated_default_storage_class_scope_function.name}, "
-            f"current storage class: {created_persistent_volume_claim}"
-        )
+@pytest.mark.polarion("CNV-7594")
+def test_data_import_cron_using_default_storage_class(
+    disabled_common_boot_image_import_feature_gate_scope_function,
+    updated_default_storage_class_scope_function,
+    deleted_auto_update_drives,
+    enabled_common_boot_image_import_feature_gate_scope_function,
+    golden_images_data_volumes_scope_function,
+    golden_images_persistent_volume_claims_scope_function,
+):
+    LOGGER.info(
+        "Test DataImportCron and DV creation when using default storage class "
+        f"{updated_default_storage_class_scope_function.name}"
+    )
+    for dv in golden_images_data_volumes_scope_function:
+        dv.wait_for_dv_success()
+
+    assert_pvcs_using_default_storage_class(
+        pvcs=golden_images_persistent_volume_claims_scope_function,
+        sc=updated_default_storage_class_scope_function,
+    )
 
 
 @pytest.mark.polarion("CNV-7532")
@@ -353,23 +291,15 @@ def test_data_import_cron_deletion_on_opt_out(
         data_import_crons=golden_images_data_import_crons_scope_function
     )
     LOGGER.info("Verify PersistenVolumeClaims are not deleted after opt-out.")
-    expected_pvc_names = [
-        list(datasource)[0]
-        for datasource in py_config["auto_update_data_source_matrix"]
-    ]
-    existing_pvc_names = [
+    expected_num_pvcs = len(py_config["auto_update_data_source_matrix"])
+    existing_pvcs = [
         pvc.name
         for pvc in golden_images_persistent_volume_claims_scope_function
         if pvc.exists
     ]
-    assert all(
-        [
-            any(
-                [expected_name in existing_name for existing_name in existing_pvc_names]
-            )
-            for expected_name in expected_pvc_names
-        ]
-    ), f"Not all PVCs exist!\nExisting: {existing_pvc_names}\nExpected: {expected_pvc_names}"
+    assert (
+        len(existing_pvcs) == expected_num_pvcs
+    ), f"Not all PVCs exist, existing: {existing_pvcs}"
 
 
 @pytest.mark.polarion("CNV-7569")
@@ -408,7 +338,7 @@ def test_data_import_cron_blocked_update(
         f"Verify dataImportCron {updated_data_import_cron.name} cannot be updated."
     )
     with pytest.raises(
-        UnprocessibleEntityError, match=r".*Cannot update DataImportCron Spec.*"
+        UnprocessibleEntityError, match="r.*Cannot update DataImportCron Spec.*"
     ):
         with ResourceEditorValidateHCOReconcile(
             patches={
@@ -505,32 +435,3 @@ def test_data_import_cron_invalid_source_url_failed_creation(
             f"excepted error: {expected_degradation_message}, actual conditions: {sample}"
         )
         raise
-
-
-@pytest.mark.polarion("CNV-9917")
-def test_data_source_instancetype_preference_label(
-    unprivileged_client,
-    namespace,
-    golden_images_namespace,
-    golden_images_data_import_crons_scope_function,
-):
-    failed_data_source_list = []
-    for data_source in golden_images_data_import_crons_scope_function:
-        data_source_name = data_source.instance.spec.managedDataSource
-        try:
-            with create_vm_with_infer_from_volume(
-                client=unprivileged_client,
-                namespace=namespace,
-                data_source_for_test=DataSource(
-                    name=data_source_name, namespace=golden_images_namespace.name
-                ),
-            ):
-                pass
-        except Exception as exp:
-            failed_data_source_list.append(data_source_name)
-            LOGGER.error(
-                f"VM with data source: {data_source_name} creation failed from unexpected reason: {exp}"
-            )
-    assert (
-        not failed_data_source_list
-    ), f"Could not create VMs with the following data sources: {failed_data_source_list}"

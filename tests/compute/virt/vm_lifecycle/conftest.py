@@ -1,12 +1,16 @@
 from contextlib import contextmanager
 
 import pytest
+from ocp_resources.template import Template
 from ocp_resources.virtual_machine import VirtualMachine
-from ocp_utilities.infra import cluster_resource
+from pytest_testconfig import py_config
 
-from utilities.constants import Images
-from utilities.storage import data_volume_template_with_source_ref_dict
-from utilities.virt import VirtualMachineForTests, fedora_vm_body
+from utilities.infra import cluster_resource
+from utilities.virt import (
+    VirtualMachineForTests,
+    VirtualMachineForTestsFromTemplate,
+    fedora_vm_body,
+)
 
 
 default_run_strategy = VirtualMachine.RunStrategy.MANUAL
@@ -28,15 +32,15 @@ def container_disk_vm(namespace, unprivileged_client, data_source=None):
 
 @contextmanager
 def data_volume_vm(unprivileged_client, namespace, data_source):
-    with cluster_resource(VirtualMachineForTests)(
+    with VirtualMachineForTestsFromTemplate(
         name="rhel-vm-lifecycle",
         namespace=namespace.name,
         client=unprivileged_client,
-        memory_requests=Images.Rhel.DEFAULT_MEMORY_SIZE,
-        run_strategy=default_run_strategy,
-        data_volume_template=data_volume_template_with_source_ref_dict(
-            data_source=data_source
+        labels=Template.generate_template_labels(
+            **py_config["latest_rhel_os_dict"]["template_labels"]
         ),
+        data_source=data_source,
+        run_strategy=default_run_strategy,
     ) as vm:
         yield vm
 

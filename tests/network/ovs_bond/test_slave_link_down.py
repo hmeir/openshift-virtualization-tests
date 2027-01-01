@@ -8,7 +8,6 @@ import pytest
 import utilities.network
 
 
-@pytest.mark.gating
 @pytest.mark.polarion("CNV-3296")
 def test_connectivity_over_pod_network(
     skip_when_one_node,

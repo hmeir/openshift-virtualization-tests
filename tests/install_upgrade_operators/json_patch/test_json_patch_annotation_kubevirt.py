@@ -3,14 +3,10 @@ from ocp_resources.resource import Resource
 
 from tests.install_upgrade_operators.json_patch.constants import (
     ALERT_NAME,
-    COMPONENT_KUBEVIRT,
-    DISABLE_TLS,
-    PATH_KUBEVIRT,
     QUERY_STRING,
 )
 from tests.install_upgrade_operators.json_patch.utils import (
     filter_metric_by_component,
-    validate_kubevirt_json_patch,
     wait_for_alert,
     wait_for_firing_alert_clean_up,
     wait_for_metrics_value_update,
@@ -22,15 +18,20 @@ from utilities.hco import (
 )
 
 
+PATH = "migrations"
+DISABLE_TLS = "disableTLS"
+COMPONENT = "kubevirt"
+
+
 @pytest.fixture(scope="class")
 def json_patched_kubevirt(
     admin_client, hco_namespace, prometheus, hyperconverged_resource_scope_class
 ):
     with update_hco_annotations(
         resource=hyperconverged_resource_scope_class,
-        path=PATH_KUBEVIRT,
+        path=PATH,
         value={DISABLE_TLS: True},
-        component=COMPONENT_KUBEVIRT,
+        component=COMPONENT,
     ):
         yield
     assert not is_hco_tainted(
@@ -60,7 +61,13 @@ class TestKubevirtJsonPatch:
                 **{"TaintedConfiguration": Resource.Condition.Status.TRUE},
             },
         )
-        validate_kubevirt_json_patch(kubevirt_resource=kubevirt_resource)
+        migration_current_value = (
+            kubevirt_resource.instance.spec.configuration.migrations
+        )
+        assert migration_current_value.get(DISABLE_TLS), (
+            f"Unable to json patch kubevirt to set {DISABLE_TLS}. "
+            f"Current Value: {migration_current_value}."
+        )
 
     @pytest.mark.polarion("CNV-9697")
     def test_kubevirt_json_patch_metrics(
@@ -68,12 +75,12 @@ class TestKubevirtJsonPatch:
     ):
         before_value = filter_metric_by_component(
             metrics=kubevirt_all_unsafe_modification_metrics_before_test,
-            component_name=COMPONENT_KUBEVIRT,
+            component_name=COMPONENT,
             metric_name=QUERY_STRING,
         )
         wait_for_metrics_value_update(
             prometheus=prometheus,
-            component_name=COMPONENT_KUBEVIRT,
+            component_name=COMPONENT,
             query_string=QUERY_STRING,
             previous_value=before_value,
         )
@@ -81,7 +88,5 @@ class TestKubevirtJsonPatch:
     @pytest.mark.polarion("CNV-9698")
     def test_kubevirt_json_patch_alert(self, prometheus):
         wait_for_alert(
-            prometheus=prometheus,
-            alert_name=ALERT_NAME,
-            component_name=COMPONENT_KUBEVIRT,
+            prometheus=prometheus, alert_name=ALERT_NAME, component_name=COMPONENT
         )

@@ -4,11 +4,10 @@ VM to VM connectivity via secondary (bridged) interfaces.
 from collections import OrderedDict
 
 import pytest
-from ocp_utilities.infra import cluster_resource
 
 from tests.network.utils import assert_no_ping
 from utilities.constants import IPV6_STR
-from utilities.infra import name_prefix
+from utilities.infra import cluster_resource, name_prefix
 from utilities.network import (
     assert_ping_successful,
     compose_cloud_init_data_dict,
@@ -263,7 +262,6 @@ def ovs_linux_bridge_attached_running_vmb(ovs_linux_bridge_attached_vmb):
 
 @pytest.mark.usefixtures("skip_when_one_node", "skip_ipv6_if_not_dual_stack_cluster")
 class TestConnectivity:
-    @pytest.mark.gating
     @pytest.mark.post_upgrade
     @pytest.mark.parametrize(
         "bridge",
@@ -312,7 +310,6 @@ class TestConnectivity:
     @pytest.mark.polarion("CNV-2072")
     def test_positive_vlan(
         self,
-        skip_if_workers_vms,
         namespace,
         ovs_linux_br1vlan1_nad,
         ovs_linux_bridge_attached_vma,
@@ -331,7 +328,6 @@ class TestConnectivity:
     @pytest.mark.polarion("CNV-2075")
     def test_negative_vlan(
         self,
-        skip_if_workers_vms,
         namespace,
         ovs_linux_br1vlan3_nad,
         ovs_linux_bridge_attached_vma,

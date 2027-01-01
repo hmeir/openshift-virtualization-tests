@@ -19,6 +19,7 @@ LOGGER = logging.getLogger(__name__)
 SECRETS = ["kubemacpool-service"]
 API_SERVICES = [
     f"{NamespacedResource.ApiVersion.V1}.subresources.kubevirt.io",
+    f"{NamespacedResource.ApiVersion.V1ALPHA1}.{NamespacedResource.ApiGroup.UPLOAD_CDI_KUBEVIRT_IO}",
     f"{NamespacedResource.ApiVersion.V1ALPHA3}.subresources.kubevirt.io",
     f"{NamespacedResource.ApiVersion.V1BETA1}.{NamespacedResource.ApiGroup.UPLOAD_CDI_KUBEVIRT_IO}",
 ]
@@ -61,7 +62,11 @@ def get_certificates_validity_period_and_checkend_result(
     certificates_results = {}
     for cert in certificates_to_check:
         command = f"openssl x509 -in {cert} -dates -checkend {seconds}"
-        _, out, err = run_command(command=[command], shell=True, check=False)
+        _, out, err = run_command(
+            command=[command],
+            shell=True,
+            check=False,
+        )
         stripped_output = out.strip()
         certificates_results[os.path.basename(cert)] = {
             "not_before": re.search("notBefore=(.*)", stripped_output).group(1),

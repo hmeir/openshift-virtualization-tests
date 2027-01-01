@@ -87,7 +87,6 @@ def virtctl_client_and_server_versions(downloaded_and_extracted_virtctl_binary_f
     _, virtctl_output, _ = run_command(
         command=[f"{downloaded_and_extracted_virtctl_binary_for_os} version"],
         shell=True,
-        check=False,
     )
     client_and_server_versions = re.findall(
         r'(?:Client|Server).*version.*{GitVersion:"v(.*)",\s+GitCommit',

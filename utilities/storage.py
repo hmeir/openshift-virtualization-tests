@@ -458,9 +458,9 @@ def virtctl_upload_dv(
         f"--size={size}",
     ]
     resource_to_cleanup = (
-        cluster_resource(PersistentVolumeClaim)(namespace=namespace, name=name)
+        PersistentVolumeClaim(namespace=namespace, name=name)
         if pvc
-        else cluster_resource(DataVolume)(namespace=namespace, name=name)
+        else DataVolume(namespace=namespace, name=name)
     )
     if pvc:
         command[1] = "pvc"
@@ -590,10 +590,6 @@ class ErrorMsg:
     )
     CANNOT_CREATE_RESOURCE = r".*cannot create resource.*|.*has insufficient permissions in clone source namespace.*"
     CANNOT_DELETE_RESOURCE = r".*cannot delete resource.*|.*has insufficient permissions in clone source namespace.*"
-    ASSUMING_PVC_SUCCESSFULLY_POPULATED = (
-        "DataVolume already garbage-collected: Assuming PVC {pvc_namespace}/"
-        "{pvc_name} is successfully populated"
-    )
 
 
 class PodWithPVC(Pod):
@@ -681,27 +677,6 @@ def data_volume_template_dict(
         api_name=source_dv.api_name,
     )
     dv.to_dict()
-    return dv.res
-
-
-def data_volume_template_with_source_ref_dict(data_source):
-    data_source_pvc_dict = data_source.pvc.instance.to_dict()
-    dv = DataVolume(
-        name=data_source.name,
-        namespace=data_source.namespace,
-        size=data_source_pvc_dict["spec"]["resources"]["requests"]["storage"],
-        storage_class=data_source_pvc_dict["spec"]["storageClassName"],
-        api_name="storage",
-    )
-    dv.to_dict()
-    del dv.res["metadata"]["namespace"]
-    del dv.res["spec"]["source"]
-    del dv.res["spec"]["contentType"]
-    dv.res["spec"]["sourceRef"] = {
-        "kind": data_source.kind,
-        "name": data_source.name,
-        "namespace": data_source.namespace,
-    }
     return dv.res
 
 

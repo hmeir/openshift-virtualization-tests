@@ -12,6 +12,7 @@ from subprocess import run
 
 import jinja2
 import pexpect
+import requests
 import yaml
 from benedict import benedict
 from kubernetes.client import ApiException
@@ -21,7 +22,10 @@ from ocp_resources.node import Node
 from ocp_resources.pod import Pod
 from ocp_resources.pod_disruption_budget import PodDisruptionBudget
 from ocp_resources.resource import Resource, ResourceEditor, get_client
+from ocp_resources.route import Route
+from ocp_resources.secret import Secret
 from ocp_resources.service import Service
+from ocp_resources.service_account import ServiceAccount
 from ocp_resources.storage_profile import StorageProfile
 from ocp_resources.template import Template
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
@@ -30,7 +34,7 @@ from ocp_resources.virtual_machine_instance_migration import (
     VirtualMachineInstanceMigration,
 )
 from ocp_utilities.exceptions import CommandExecFailed
-from pyhelper_utils.shell import run_command, run_ssh_commands
+from pyhelper_utils.shell import run_command
 from pytest_testconfig import config as py_config
 from rrmngmnt import Host, ssh, user
 
@@ -44,10 +48,8 @@ from utilities.constants import (
     DATA_SOURCE_NAME,
     DATA_SOURCE_NAMESPACE,
     DEFAULT_KUBEVIRT_CONDITIONS,
-    DV_DISK,
     EVICTION_STRATEGY,
     IP_FAMILY_POLICY_PREFER_DUAL_STACK,
-    LINUX_AMD_64,
     LIVE_MIGRATE,
     OS_FLAVOR_CIRROS,
     OS_FLAVOR_FEDORA,
@@ -69,7 +71,7 @@ from utilities.constants import (
     WORKERS_TYPE,
     Images,
 )
-from utilities.hco import wait_for_hco_conditions
+from utilities.hco import get_hco_namespace, wait_for_hco_conditions
 
 
 LOGGER = logging.getLogger(__name__)
@@ -240,21 +242,17 @@ class VirtualMachineForTests(VirtualMachine):
         os_flavor=OS_FLAVOR_FEDORA,
         host_device_name=None,
         gpu_name=None,
+        systemctl_support=True,
         vhostmd=False,
         vm_debug_logs=False,
         priority_class_name=None,
         dry_run=None,
+        disable_sha2_algorithms=False,
         additional_labels=None,
         generate_unique_name=True,
         node_selector_labels=None,
         vm_instance_type=None,
-        vm_instance_type_infer=False,
         vm_preference=None,
-        vm_preference_infer=False,
-        vm_validation_rule=None,
-        termination_grace_period=None,
-        disk_type="virtio",
-        yaml_file=None,
     ):
         """
         Virtual machine creation
@@ -312,22 +310,20 @@ class VirtualMachineForTests(VirtualMachine):
                 (flavor should be exist in constants.py)
             host_device_name (str, optional): PCI Host Device Name (For Example: "nvidia.com/GV100GL_Tesla_V100")
             gpu_name (str, optional): GPU Device Name (For Example: "nvidia.com/GV100GL_Tesla_V100")
+            systemctl_support(bool, default=True): whether OS supports systemctl (RHEL 6 does not)
             vhostmd (bool, optional, default: False): If True, configure vhostmd.
             vm_debug_logs(bool, default=False): if True, add 'debugLogs' label to VM to
                 enable libvirt debug logs in the virt-launcher pod.
                 Is set to True if py_config["data_collector"] is True.
             priority_class_name (str, optional): The name of the priority class used for the VM
             dry_run (str, default=None): If "All", the resource will be created using the dry_run flag
+            disable_sha2_algorithms (bool, default=False): disable openSSH rsa-sha2-256, rsa-sha2-512 algorithms
+                when creating a ssh connection
             additional_labels (dict, optional): Dict of additional labels for VM (e.g. {"vm-label": "best-vm"})
             generate_unique_name: if True then it will set dynamic name for the vm, False will use the name of vm passed
             node_selector_labels (str, optional): Labels for node selector.
             vm_instance_type (VirtualMachineInstancetype, optional): instance type object for the VM
-            vm_instance_type_infer (bool, optional): if True fetch the instance type from the VM volume
             vm_preference (VirtualMachinePreference, optional): preference object for the VM
-            vm_preference_infer (bool, optional): if True fetch the preference from the VM volume
-            vm_validation_rule (dict, optional): dict defining validation rule to be added to the VM
-            termination_grace_period (int, optional): seconds to wait until VMI is force terminated after stopping
-            disk_type (str, default: "virtio"): define disk type (e.g "virtio", "sata", None)
         """
         # Sets VM unique name - replaces "." with "-" in the name to handle valid values.
 
@@ -343,7 +339,6 @@ class VirtualMachineForTests(VirtualMachine):
             dry_run=dry_run,
             node_selector=node_selector,
             node_selector_labels=node_selector_labels,
-            yaml_file=yaml_file,
         )
         self.body = body
         self.interfaces = interfaces or []
@@ -393,18 +388,15 @@ class VirtualMachineForTests(VirtualMachine):
         self.os_flavor = os_flavor
         self.host_device_name = host_device_name
         self.gpu_name = gpu_name
+        self.systemctl_support = systemctl_support
         self.vhostmd = vhostmd
         self.vm_debug_logs = vm_debug_logs or py_config.get("data_collector")
         self.priority_class_name = priority_class_name
+        self.disable_sha2_algorithms = disable_sha2_algorithms
         self.additional_labels = additional_labels
         self.node_selector_labels = node_selector_labels
         self.vm_instance_type = vm_instance_type
-        self.vm_instance_type_infer = vm_instance_type_infer
         self.vm_preference = vm_preference
-        self.vm_preference_infer = vm_preference_infer
-        self.vm_validation_rule = vm_validation_rule
-        self.termination_grace_period = termination_grace_period
-        self.disk_type = disk_type
 
     def deploy(self, wait=False):
         super().deploy(wait=wait)
@@ -425,10 +417,13 @@ class VirtualMachineForTests(VirtualMachine):
         self.set_run_strategy()
         self.set_instance_type()
         self.set_vm_preference()
-        self.set_vm_validation_rule()
+
         self.is_vm_from_template = self._is_vm_from_template()
 
         template_spec = self.res["spec"]["template"]["spec"]
+        # if eviction is set to None, use it
+        if self.eviction is None:
+            template_spec[EVICTION_STRATEGY] = "None"
         if self.eviction:
             template_spec[EVICTION_STRATEGY] = LIVE_MIGRATE
         template_spec = self.update_node_selector(template_spec=template_spec)
@@ -437,7 +432,6 @@ class VirtualMachineForTests(VirtualMachine):
         )
         template_spec = self.update_vm_cpu_configuration(template_spec=template_spec)
         template_spec = self.update_vm_memory_configuration(template_spec=template_spec)
-        template_spec = self.set_service_accounts(template_spec=template_spec)
         template_spec = self.set_smm(template_spec=template_spec)
         template_spec = self.set_pvspinlock(template_spec=template_spec)
         template_spec = self.set_efi_params(template_spec=template_spec)
@@ -447,8 +441,6 @@ class VirtualMachineForTests(VirtualMachine):
         template_spec = self.set_gpu(template_spec=template_spec)
         template_spec = self.set_disk_io_configuration(template_spec=template_spec)
         template_spec = self.set_priority_class(template_spec=template_spec)
-        template_spec = self.set_termination_grace_period(template_spec=template_spec)
-
         # Either update storage and cloud-init configuration or remove disks from spec
         if self.diskless_vm:
             template_spec = self.set_diskless_vm(template_spec=template_spec)
@@ -456,6 +448,7 @@ class VirtualMachineForTests(VirtualMachine):
             template_spec = self.update_vm_storage_configuration(
                 template_spec=template_spec
             )
+            template_spec = self.set_service_accounts(template_spec=template_spec)
             # cloud-init disks must be set after DV disks in order to boot from DV.
             template_spec = self.update_vm_cloud_init_data(template_spec=template_spec)
             template_spec = self.set_vhostmd(template_spec=template_spec)
@@ -478,10 +471,6 @@ class VirtualMachineForTests(VirtualMachine):
                     template_spec = self.update_vm_ssh_secret_configuration(
                         template_spec=template_spec
                     )
-
-        disable_win_reenlightenment_flag(
-            spec_dict=template_spec, os_flavor=self.os_flavor
-        )
 
     def update_node_selector(self, template_spec):
         if self.node_selector_spec:
@@ -587,14 +576,6 @@ class VirtualMachineForTests(VirtualMachine):
 
         return template_spec
 
-    def set_termination_grace_period(self, template_spec):
-        if self.termination_grace_period:
-            template_spec[
-                "terminationGracePeriodSeconds"
-            ] = self.termination_grace_period
-
-        return template_spec
-
     def set_rng_device(self):
         # Create rng device so the vm will be able to use /dev/rnd without
         # waiting for entropy collecting.
@@ -618,7 +599,7 @@ class VirtualMachineForTests(VirtualMachine):
         if self.vhostmd:
             template_spec.setdefault("domain", {}).setdefault("devices", {}).setdefault(
                 "disks", []
-            ).append({"disk": {"bus": self.disk_type}, "name": name})
+            ).append({"disk": {"bus": "virtio"}, "name": name})
             template_spec.setdefault("volumes", []).append(
                 {"name": name, "downwardMetrics": {}}
             )
@@ -666,8 +647,6 @@ class VirtualMachineForTests(VirtualMachine):
                 "kind": self.vm_instance_type.kind,
                 "name": self.vm_instance_type.name,
             }
-        if self.vm_instance_type_infer:
-            self.res["spec"].setdefault("instancetype", {})["inferFromVolume"] = DV_DISK
 
     def set_vm_preference(self):
         if self.vm_preference:
@@ -675,15 +654,6 @@ class VirtualMachineForTests(VirtualMachine):
                 "kind": self.vm_preference.kind,
                 "name": self.vm_preference.name,
             }
-        if self.vm_preference_infer:
-            self.res["spec"].setdefault("preference", {})["inferFromVolume"] = DV_DISK
-
-    def set_vm_validation_rule(self):
-        if self.vm_validation_rule:
-            add_validation_rule_to_annotation(
-                vm_annotation=self.res["metadata"].setdefault("annotations", {}),
-                vm_validation_rule=self.vm_validation_rule,
-            )
 
     def _is_vm_from_template(self):
         return (
@@ -702,11 +672,7 @@ class VirtualMachineForTests(VirtualMachine):
 
     def update_vm_memory_configuration(self, template_spec):
         # Faster VMI start time
-        if (
-            self.os_flavor == OS_FLAVOR_WINDOWS
-            and not self.memory_requests
-            and not self.vm_instance_type
-        ):
+        if self.os_flavor == OS_FLAVOR_WINDOWS and not self.memory_requests:
             self.memory_requests = Images.Windows.DEFAULT_MEMORY_SIZE
 
         if self.memory_requests:
@@ -823,8 +789,12 @@ class VirtualMachineForTests(VirtualMachine):
                 r"sudo sed -i 's/^#\?PasswordAuthentication no/PasswordAuthentication yes/g' "
                 "/etc/ssh/sshd_config"
             ),
-            "sudo systemctl enable sshd",
-            "sudo systemctl restart sshd",
+            "sudo systemctl enable sshd" if self.systemctl_support else "",
+            (
+                "sudo systemctl restart sshd"
+                if self.systemctl_support
+                else "sudo /etc/init.d/sshd restart"
+            ),
         ]
 
         run_ssh_generated_data = generate_cloud_init_data(
@@ -873,11 +843,7 @@ class VirtualMachineForTests(VirtualMachine):
             ] = self.cpu_cores
 
         # Faster VMI start time
-        if (
-            self.os_flavor == OS_FLAVOR_WINDOWS
-            and not self.cpu_threads
-            and not self.vm_instance_type
-        ):
+        if self.os_flavor == OS_FLAVOR_WINDOWS and not self.cpu_threads:
             self.cpu_threads = Images.Windows.DEFAULT_CPU_THREADS
 
         if self.cpu_threads:
@@ -914,7 +880,7 @@ class VirtualMachineForTests(VirtualMachine):
         if self.image:
             template_spec.setdefault("domain", {}).setdefault("devices", {}).setdefault(
                 "disks", []
-            ).append({"disk": {"bus": self.disk_type}, "name": "containerdisk"})
+            ).append({"disk": {"bus": "virtio"}, "name": "containerdisk"})
             template_spec.setdefault("volumes", []).append(
                 {"name": "containerdisk", "containerDisk": {"image": self.image}}
             )
@@ -926,20 +892,20 @@ class VirtualMachineForTests(VirtualMachine):
         ) and not self.is_vm_from_template:
             access_mode = self.get_storage_configuration()
 
-            # For storage class that is not ReadWriteMany - evictionStrategy should be removed from the VM
+            # For storage class that is not ReadWriteMany - evictionStrategy should be set as "None" in the VM
             # (Except when evictionStrategy is explicitly set)
             if not self.eviction and DataVolume.AccessMode.RWX not in access_mode:
                 LOGGER.info(
-                    f"'{EVICTION_STRATEGY}' removed from VM because data volume access mode is not RWX"
+                    f"{EVICTION_STRATEGY} explicitly set to 'None' in VM because data volume access mode is not RWX"
                 )
-                template_spec.pop(EVICTION_STRATEGY, None)
+                template_spec[EVICTION_STRATEGY] = "None"
 
             if self.pvc:
                 pvc_disk_name = f"{self.pvc.name}-pvc-disk"
                 template_spec.setdefault("domain", {}).setdefault(
                     "devices", {}
                 ).setdefault("disks", []).append(
-                    {"disk": {"bus": self.disk_type}, "name": pvc_disk_name}
+                    {"disk": {"bus": "virtio"}, "name": pvc_disk_name}
                 )
                 template_spec.setdefault("volumes", []).append(
                     {
@@ -957,11 +923,11 @@ class VirtualMachineForTests(VirtualMachine):
                 template_spec.setdefault("domain", {}).setdefault(
                     "devices", {}
                 ).setdefault("disks", []).append(
-                    {"disk": {"bus": self.disk_type}, "name": DV_DISK}
+                    {"disk": {"bus": "virtio"}, "name": "dv-disk"}
                 )
                 template_spec.setdefault("volumes", []).append(
                     {
-                        "name": DV_DISK,
+                        "name": "dv-disk",
                         "dataVolume": {"name": data_volume_name},
                     }
                 )
@@ -1084,6 +1050,9 @@ class VirtualMachineForTests(VirtualMachine):
         host.executor_user = host_user
         host.executor_factory = ssh.RemoteExecutorFactory(
             sock=self.virtctl_port_forward_cmd,
+            disabled_algorithms={"pubkeys": ["rsa-sha2-256", "rsa-sha2-512"]}
+            if self.disable_sha2_algorithms
+            else None,
         )
         return host
 
@@ -1144,6 +1113,7 @@ class VirtualMachineForTestsFromTemplate(VirtualMachineForTests):
         iothreads_policy=None,
         dedicated_iothread=False,
         cloned_dv_size=None,
+        systemctl_support=True,
         vhostmd=False,
         machine_type=None,
         teardown=True,
@@ -1152,6 +1122,7 @@ class VirtualMachineForTestsFromTemplate(VirtualMachineForTests):
         template_params=None,
         template_object=None,
         non_existing_pvc=False,
+        disable_sha2_algorithms=False,
         data_volume_template_from_vm_spec=False,
         eviction=False,
         sno_cluster=False,
@@ -1172,6 +1143,8 @@ class VirtualMachineForTestsFromTemplate(VirtualMachineForTests):
             template_params (dict, optional): dict with template parameters as keys and values
             template_object (Template, optional): Template object to create the VM from
             non_existing_pvc(bool, default=False): If True, referenced PVC in DataSource is missing
+            disable_sha2_algorithms (bool, default=False): disable openSSH rsa-sha2-256, rsa-sha2-512 algorithms
+                when creating a ssh connection
             data_volume_template_from_vm_spec (bool, default=False): Use (and don't manipulate) VM's DataVolumeTemplates
             eviction (bool, default False): If True, set evictionStrategy to LiveMigrate explicitly
         Returns:
@@ -1210,10 +1183,12 @@ class VirtualMachineForTestsFromTemplate(VirtualMachineForTests):
             gpu_name=gpu_name,
             iothreads_policy=iothreads_policy,
             dedicated_iothread=dedicated_iothread,
+            systemctl_support=systemctl_support,
             vhostmd=vhostmd,
             machine_type=machine_type,
             teardown=teardown,
             dry_run=dry_run,
+            disable_sha2_algorithms=disable_sha2_algorithms,
         )
         self.template_labels = labels
         self.data_source = data_source
@@ -1303,19 +1278,26 @@ class VirtualMachineForTestsFromTemplate(VirtualMachineForTests):
                     "storageClassName"
                 ] = source_dv_pvc_spec.storageClassName
 
-        # On SNO cluster or for storage class that is not ReadWriteMany- evictionStrategy should be removed from the VM
+        # For storage class that is not ReadWriteMany- evictionStrategy should be set as "None" in the VM
         # (Except when evictionStrategy is explicitly set)
         # To apply this logic, self.access_modes should be available.
-        if self.sno_cluster or (
+        if not self.sno_cluster and (
             not self.eviction
             and not (self.diskless_vm or self.non_existing_pvc)
             and DataVolume.AccessMode.RWX not in self.access_modes
         ):
-            spec.pop(EVICTION_STRATEGY, None)
+            spec[EVICTION_STRATEGY] = "None"
 
         # On PSI cluster Windows VM with hyperv/reenlightenment flag can't be migrated,
         # current workaround removes the flag when VM created from the template
-        disable_win_reenlightenment_flag(spec_dict=spec, os_flavor=self.os_flavor)
+        if (
+            os.environ.get(WORKERS_TYPE) == utilities.infra.ClusterHosts.Type.VIRTUAL
+            and OS_FLAVOR_WINDOWS in self.os_flavor
+        ):
+            LOGGER.warning(
+                "Removing hyperv/reenlightenment flag for Windows VM on PSI cluster"
+            )
+            del spec["domain"]["features"]["hyperv"]["reenlightenment"]
 
     def _update_vm_storage_config(self, spec, name):
         # volume name should be updated
@@ -1518,6 +1500,130 @@ class ServiceForVirtualMachineForTests(Service):
             return self.instance.attributes.spec.ports[0][node_port]
 
 
+class Prometheus(object):
+    """
+    For accessing Prometheus cluster metrics
+
+    Prometheus HTTP API doc:
+    https://prometheus.io/docs/prometheus/latest/querying/api/
+
+    Argument for query method should be the entire string following the server address
+        e.g.
+        prometheus = Prometheus()
+        up = prometheus.query("/api/v1/query?query=up")
+    """
+
+    def __init__(
+        self,
+        namespace="openshift-monitoring",
+        resource_name="prometheus-k8s",
+        client=None,
+    ):
+        self.namespace = namespace
+        self.resource_name = resource_name
+        self.client = client or get_client()
+        self.api_v1 = "/api/v1"
+
+        # get route to prometheus HTTP api
+        self.api_url = self._get_route()
+
+        # get prometheus ServiceAccount token
+        self.headers = self._get_headers()
+
+    def _get_route(self):
+        # get route to prometheus HTTP api
+        LOGGER.info("Prometheus: Obtaining route")
+        route = Route(
+            namespace=self.namespace, name=self.resource_name, client=self.client
+        ).instance.spec.host
+
+        return f"https://{route}"
+
+    def _get_headers(self):
+        """Uses the Prometheus serviceaccount to get an access token for OAuth"""
+        LOGGER.info("Prometheus: Setting headers")
+
+        LOGGER.info("Prometheus headers: Obtaining OAuth token")
+
+        # get SA
+        prometheus_sa = ServiceAccount(
+            namespace=self.namespace, name=self.resource_name, client=self.client
+        )
+
+        # get secret
+        secret_name = prometheus_sa.instance.imagePullSecrets[0].name
+        secret = Secret(namespace=self.namespace, name=secret_name, client=self.client)
+
+        # get token value
+        token = secret.instance.metadata.annotations["openshift.io/token-secret.value"]
+
+        return {"Authorization": f"Bearer {token}"}
+
+    def _get_response(self, query):
+        requests.packages.urllib3.disable_warnings()
+        response = requests.get(
+            f"{self.api_url}{query}", headers=self.headers, verify=False
+        )
+
+        try:
+            return json.loads(response.content)
+        except JSONDecodeError as json_exception:
+            LOGGER.error(
+                "Exception converting query response to JSON: "
+                f"exc={json_exception} response_status_code={response.status_code} response={response.content}"
+            )
+            raise
+
+    def query(self, query):
+        return self._get_response(query=f"{self.api_v1}/query?query={query}")
+
+    def get_alert(self, alert):
+        query = f'ALERTS{{alertname="{alert}"}}'
+        return self.query(query=query)["data"]["result"]
+
+    def alert_sampler(self, alert):
+        sampler = TimeoutSampler(
+            wait_timeout=TIMEOUT_10MIN,
+            sleep=1,
+            func=self.get_alert,
+            alert=alert,
+        )
+        sample = None
+        try:
+            for sample in sampler:
+                if sample and sample[0]["value"][-1] == "1":
+                    return
+        except TimeoutExpiredError:
+            LOGGER.error(
+                f"Failed to get successful alert {alert}. Current data: {sample}"
+            )
+            raise
+
+    def query_sampler(self, query, timeout=TIMEOUT_10MIN, sleep=1):
+        sampler = TimeoutSampler(
+            wait_timeout=timeout,
+            sleep=sleep,
+            func=self.query,
+            query=query,
+        )
+        sample = None
+        try:
+            for sample in sampler:
+                result = sample["data"]["result"]
+                LOGGER.info(f"Prometheus Query: {query}: Result: {result}")
+                if sample["status"] == "success":
+                    return result
+        except TimeoutExpiredError:
+            LOGGER.error(
+                f"Failed to get successful status after executing query '{query}'. Current data: {sample}"
+            )
+            raise
+
+    @property
+    def alerts(self):
+        return self._get_response(query=f"{self.api_v1}/alerts")
+
+
 def wait_for_ssh_connectivity(vm, timeout=TIMEOUT_2MIN, tcp_timeout=TIMEOUT_1MIN):
     LOGGER.info(f"Wait for {vm.name} SSH connectivity.")
 
@@ -1632,32 +1738,6 @@ def get_rhel_os_dict(rhel_version):
     raise KeyError(f"Failed to extract {rhel_version} from system_rhel_os_matrix")
 
 
-def wait_for_running_vm(
-    vm,
-    wait_until_running_timeout=TIMEOUT_4MIN,
-    wait_for_interfaces=True,
-    check_ssh_connectivity=True,
-    ssh_timeout=TIMEOUT_2MIN,
-):
-    """
-    Wait for the VMI to be in Running state.
-
-    Args:
-        vm (VirtualMachine): VM object.
-        wait_until_running_timeout (int): how much time to wait for VMI to reach Running state
-        wait_for_interfaces (bool): Is waiting for VM's interfaces mandatory for declaring VM as running.
-        check_ssh_connectivity (bool): Enable SSh service in the VM.
-        ssh_timeout (int): how much time to wait for SSH connectivity
-    """
-    vm.vmi.wait_until_running(timeout=wait_until_running_timeout)
-
-    if wait_for_interfaces:
-        wait_for_vm_interfaces(vmi=vm.vmi)
-
-    if check_ssh_connectivity:
-        wait_for_ssh_connectivity(vm=vm, timeout=ssh_timeout)
-
-
 def running_vm(
     vm,
     wait_for_interfaces=True,
@@ -1690,8 +1770,7 @@ def running_vm(
             else 2100
         )
 
-    # To support all use cases of: 'running'/'runStrategy',
-    # container/VM from template, VM started outside this function
+    # To support all use cases of: 'running'/'runStrategy', container/VM from template, VM started outside this function
     allowed_vm_start_exceptions_dict = {
         ApiException: [
             "Always does not support manual start requests",
@@ -1715,7 +1794,7 @@ def running_vm(
             # and has a DV which is cloned from another DV
             vm_printable_status = vm.printable_status
             LOGGER.info(f"VM Status: {vm_printable_status}")
-            if vm_printable_status in [
+            if not vm_printable_status or vm_printable_status in [
                 VirtualMachine.Status.WAITING_FOR_VOLUME_BINDING,
                 VirtualMachine.Status.STOPPED,
                 VirtualMachine.Status.PROVISIONING,
@@ -1725,13 +1804,15 @@ def running_vm(
         if not matched_exception:
             raise exception
 
-    wait_for_running_vm(
-        vm=vm,
-        wait_until_running_timeout=wait_until_running_timeout,
-        wait_for_interfaces=wait_for_interfaces,
-        check_ssh_connectivity=check_ssh_connectivity,
-        ssh_timeout=ssh_timeout,
-    )
+    # Verify the VM was started (either in this function or before calling it).
+    vm.vmi.wait_until_running(timeout=wait_until_running_timeout)
+
+    if wait_for_interfaces:
+        wait_for_vm_interfaces(vmi=vm.vmi)
+
+    if check_ssh_connectivity:
+        wait_for_ssh_connectivity(vm=vm, timeout=ssh_timeout)
+
     if wait_for_cloud_init:
         wait_for_cloud_init_complete(vm=vm)
     return vm
@@ -1880,6 +1961,7 @@ def vm_instance_from_template(
     cloud_init_data=None,
     node_selector=None,
     vm_cpu_model=None,
+    disable_sha2_algorithms=False,
     vm_cpu_flags=None,
 ):
     """Create a VM from template and start it (start step could be skipped by setting
@@ -1891,6 +1973,8 @@ def vm_instance_from_template(
         data_source (obj `DataSource`): DS object points to a golden image PVC.
         data_volume_template (dict): dataVolumeTemplates dict; will replace dataVolumeTemplates in VM yaml
         existing_data_volume (obj `DataVolume`: DV resource): existing DV to be consumed directly (not cloned)
+        disable_sha2_algorithms (bool, default=False): disable openSSH rsa-sha2-256, rsa-sha2-512 algorithms
+            when creating a ssh connection
 
     Yields:
         obj `VirtualMachine`: VM resource
@@ -1927,8 +2011,10 @@ def vm_instance_from_template(
         host_device_name=params.get("host_device_name"),
         gpu_name=params.get("gpu_name"),
         cloned_dv_size=params.get("cloned_dv_size"),
+        systemctl_support="rhel-6" not in vm_name,
         vhostmd=params.get("vhostmd"),
         machine_type=params.get("machine_type"),
+        disable_sha2_algorithms=disable_sha2_algorithms,
         eviction=params.get("eviction", False),
     ) as vm:
         if params.get("start_vm", True):
@@ -1941,7 +2027,8 @@ def vm_instance_from_template(
 
 
 @contextmanager
-def node_mgmt_console(node, node_mgmt):
+def node_mgmt_console(admin_client, node, node_mgmt):
+    hco_namespace = get_hco_namespace(admin_client=admin_client)
     try:
         LOGGER.info(f"{node_mgmt.capitalize()} the node {node.name}")
         extra_opts = (
@@ -1955,9 +2042,15 @@ def node_mgmt_console(node, node_mgmt):
         )
         yield
     finally:
+        if node_mgmt == "drain":
+            LOGGER.info("Terminate drain process")
+            run(
+                shlex.split('pkill -f "oc adm drain"'),
+            )
         LOGGER.info(f"Uncordon node {node.name}")
         run(f"oc adm uncordon {node.name}", shell=True)
         wait_for_node_schedulable_status(node=node, status=True)
+        wait_for_kv_stabilize(admin_client=admin_client, hco_namespace=hco_namespace)
 
 
 def wait_for_node_schedulable_status(node, status, timeout=60):
@@ -2219,9 +2312,9 @@ def wait_for_kv_stabilize(admin_client, hco_namespace):
     wait_for_hco_conditions(admin_client=admin_client, hco_namespace=hco_namespace)
 
 
-def get_oc_image_info(image, pull_secret=None, architecture=LINUX_AMD_64):
+def get_oc_image_info(image, pull_secret=None):
     command_out = None
-    base_command = f"oc image -o json info {image} --filter-by-os {architecture}"
+    base_command = f"oc image -o json info {image}"
     if pull_secret:
         base_command = f"{base_command} --registry-config={pull_secret}"
 
@@ -2256,45 +2349,3 @@ def taint_node_no_schedule(node):
             }
         }
     )
-
-
-def add_validation_rule_to_annotation(vm_annotation, vm_validation_rule):
-    kubevirt_validation = f"{Resource.ApiGroup.VM_KUBEVIRT_IO}/validations"
-    validation_list_string = vm_annotation.setdefault(kubevirt_validation, "[]")
-    validation_list = json.loads(validation_list_string)
-    validation_list.append(vm_validation_rule)
-    vm_annotation[kubevirt_validation] = json.dumps(validation_list)
-
-
-def disable_win_reenlightenment_flag(spec_dict, os_flavor):
-    if (
-        os.environ.get(WORKERS_TYPE) == utilities.infra.ClusterHosts.Type.VIRTUAL
-        and OS_FLAVOR_WINDOWS in os_flavor
-    ):
-        LOGGER.warning(
-            "Disabling hyperv/reenlightenment flag for Windows VM on PSI cluster"
-        )
-        spec_dict.setdefault("domain", {}).setdefault("features", {}).setdefault(
-            "hyperv", {}
-        ).setdefault("reenlightenment", {})["enabled"] = False
-
-
-def start_and_fetch_processid_on_linux_vm(vm, process_name, args="", use_nohup=False):
-    utilities.virt.wait_for_ssh_connectivity(vm=vm)
-    nohup_cmd = "nohup" if use_nohup else ""
-    run_ssh_commands(
-        host=vm.ssh_exec,
-        commands=shlex.split(
-            f"killall -9 {process_name}; {nohup_cmd} {process_name} {args} </dev/null &>/dev/null &"
-        ),
-    )
-    return fetch_pid_from_linux_vm(vm=vm, process_name=process_name)
-
-
-def fetch_pid_from_linux_vm(vm, process_name):
-    cmd_res = run_ssh_commands(
-        host=vm.ssh_exec,
-        commands=shlex.split(f"pgrep {process_name} || true"),
-    )[0].strip()
-    assert cmd_res, f"VM {vm.name}, '{process_name}' process not found"
-    return int(cmd_res)

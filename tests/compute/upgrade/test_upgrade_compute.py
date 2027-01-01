@@ -36,7 +36,6 @@ VMS_RUNNING_BEFORE_UPGRADE_TEST_NODE_ID = (
 MIGRATION_BEFORE_UPGRADE_TEST_NODE_ID = (
     f"{COMPUTE_NODE_ID_PREFIX}::test_migration_before_upgrade"
 )
-
 MIGRATION_AFTER_UPGRADE_TEST_NODE_ID = (
     f"{COMPUTE_NODE_ID_PREFIX}::test_migration_after_upgrade"
 )
@@ -49,6 +48,7 @@ WINDOWS_VM_BEFORE_UPGRADE_NODE_ID = (
 )
 
 POST_UPGRADE_START_TIME_MAX_DELTA = 0.05
+
 MIGRATION_BEFORE_UPGRADE_TEST_ORDERING = [
     IUO_UPGRADE_TEST_ORDERING_NODE_ID,
     "test_migration_before_upgrade",
@@ -68,6 +68,17 @@ class TestUpgradeCompute:
     def test_is_vm_running_before_upgrade(self, vms_for_upgrade):
         for vm in vms_for_upgrade:
             assert vm.vmi.status == VirtualMachineInstance.Status.RUNNING
+
+    @pytest.mark.polarion("CNV-2988")
+    @pytest.mark.order(before=MIGRATION_BEFORE_UPGRADE_TEST_ORDERING)
+    @pytest.mark.dependency(
+        name=f"{COMPUTE_NODE_ID_PREFIX}::test_vm_have_2_interfaces_before_upgrade",
+        depends=[VMS_RUNNING_BEFORE_UPGRADE_TEST_NODE_ID],
+        scope=DEPENDENCY_SCOPE_SESSION,
+    )
+    def test_vm_have_2_interfaces_before_upgrade(self, vms_for_upgrade):
+        for vm in vms_for_upgrade:
+            assert len(vm.vmi.interfaces) == 2
 
     @pytest.mark.polarion("CNV-2987")
     @pytest.mark.order(before=MIGRATION_BEFORE_UPGRADE_TEST_ORDERING)
@@ -138,9 +149,7 @@ class TestUpgradeCompute:
     @pytest.mark.order(after=IUO_CNV_POD_ORDERING_NODE_ID)
     @pytest.mark.dependency(
         name=IMAGE_UPDATE_AFTER_UPGRADE_NODE_ID,
-        depends=[
-            IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID,
-        ],
+        depends=[IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID],
         scope=DEPENDENCY_SCOPE_SESSION,
     )
     def test_vmi_pod_image_updates_after_upgrade_optin(
@@ -171,6 +180,19 @@ class TestUpgradeCompute:
     def test_is_vm_running_after_upgrade(self, vms_for_upgrade):
         for vm in vms_for_upgrade:
             vm.vmi.wait_until_running()
+
+    @pytest.mark.polarion("CNV-2989")
+    @pytest.mark.order(after=COMPUTE_VMS_RUNNING_AFTER_UPGRADE_TEST_NODE_ID)
+    @pytest.mark.dependency(
+        depends=[
+            IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID,
+            f"{COMPUTE_NODE_ID_PREFIX}::test_vm_have_2_interfaces_before_upgrade",
+        ],
+        scope=DEPENDENCY_SCOPE_SESSION,
+    )
+    def test_vm_have_2_interfaces_after_upgrade(self, vms_for_upgrade):
+        for vm in vms_for_upgrade:
+            assert len(vm.vmi.interfaces) == 2
 
     @pytest.mark.polarion("CNV-2980")
     @pytest.mark.order(
@@ -313,6 +335,7 @@ class TestUpgradeCompute:
                 LOGGER.info(f"Cannot migrate a VM {vm.name} with RWO PVC.")
                 continue
             migrate_vm_and_verify(vm=vm)
+            assert len(vm.vmi.interfaces) == 2
             vm_console_run_commands(
                 console_impl=console.RHEL, vm=vm, commands=["ls"], timeout=1100
             )
@@ -334,7 +357,7 @@ class TestUpgradeCompute:
     ):
         for vm in vms_for_upgrade:
             assert (
-                vm.instance.spec.template.spec.domain.machine.type
+                vm.vmi.instance.spec.domain.machine.type
                 == vms_for_upgrade_dict_before[vm.name]["spec"]["template"]["spec"][
                     "domain"
                 ]["machine"]["type"]
@@ -369,3 +392,25 @@ class TestUpgradeCompute:
                 f"Golden image default {DATA_SOURCE_NAME} "
                 f"mismatch after upgrade:\n{mismatching_templates}"
             )
+
+    @pytest.mark.polarion("CNV-9667")
+    @pytest.mark.order(
+        after=f"{COMPUTE_NODE_ID_PREFIX}::test_machine_type_after_upgrade"
+    )
+    @pytest.mark.dependency(
+        depends=[
+            IUO_UPGRADE_TEST_DEPENDENCY_NODE_ID,
+            COMPUTE_VMS_RUNNING_AFTER_UPGRADE_TEST_NODE_ID,
+        ],
+        scope=DEPENDENCY_SCOPE_SESSION,
+    )
+    def test_vm_after_machine_type_upgrade(
+        self,
+        skip_on_ocp_upgrade,
+        skip_on_zstream,
+        vm_with_updated_machine_type,
+        machine_type_from_kubevirt_config,
+    ):
+        assert (
+            vm_with_updated_machine_type.vmi.instance.spec.domain.machine.type
+        ) == machine_type_from_kubevirt_config

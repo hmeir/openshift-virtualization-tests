@@ -1,7 +1,2 @@
 ALERT_NAME = "KubevirtHyperconvergedClusterOperatorUSModification"
 QUERY_STRING = "kubevirt_hco_unsafe_modification_count"
-PATH_KUBEVIRT = "migrations"
-DISABLE_TLS = "disableTLS"
-COMPONENT_KUBEVIRT = "kubevirt"
-PATH_CDI = "featureGates/0"
-COMPONENT_CDI = "cdi"

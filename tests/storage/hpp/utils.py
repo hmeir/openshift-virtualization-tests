@@ -6,10 +6,8 @@ import logging
 from contextlib import contextmanager
 
 from ocp_resources.daemonset import DaemonSet
-from ocp_resources.persistent_volume import PersistentVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.pod import Pod
-from ocp_resources.resource import ResourceEditor
 from ocp_resources.utils import TimeoutSampler
 from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import py_config
@@ -29,114 +27,6 @@ from utilities.storage import create_dv
 
 
 LOGGER = logging.getLogger(__name__)
-
-TYPE = "type"
-DV_NAME = "dv_name"
-VM_NAME = "vm_name"
-HPP_KEY = "hpp-key"
-HPP_VAL = "hpp-val1"
-NODE = "node"
-NODE_SELECTOR = "node_selector"
-
-HCO_NODE_PLACEMENT = {
-    "infra": {},
-    "workloads": {
-        "nodePlacement": {
-            "nodeSelector": {HPP_KEY: HPP_VAL},
-        }
-    },
-}
-
-HPP_NODE_PLACEMENT_DICT = {
-    NODE_SELECTOR: {
-        "spec": {
-            "workload": {
-                "nodeSelector": {HPP_KEY: HPP_VAL},
-            }
-        }
-    },
-    "affinity": {
-        "spec": {
-            "workload": {
-                "affinity": {
-                    "nodeAffinity": {
-                        "requiredDuringSchedulingIgnoredDuringExecution": {
-                            "nodeSelectorTerms": [
-                                {
-                                    "matchExpressions": [
-                                        {
-                                            "key": HPP_KEY,
-                                            "operator": "In",
-                                            "values": [HPP_VAL],
-                                        }
-                                    ]
-                                }
-                            ]
-                        }
-                    }
-                }
-            }
-        }
-    },
-    "tolerations": {
-        "spec": {
-            "workload": {
-                "tolerations": [
-                    {
-                        "effect": "NoExecute",
-                        "key": HPP_KEY,
-                        "operator": "Exists",
-                        "value": HPP_VAL,
-                    }
-                ]
-            }
-        }
-    },
-}
-
-
-@contextmanager
-def update_node_taint(node):
-    with ResourceEditor(
-        patches={
-            node: {
-                "spec": {
-                    "taints": [
-                        {"effect": "NoExecute", "key": HPP_KEY, "value": HPP_VAL}
-                    ]
-                }
-            }
-        }
-    ):
-        yield
-
-
-@contextmanager
-def cirros_dv_on_hpp(dv_name, storage_class, namespace):
-    with create_dv(
-        dv_name=dv_name,
-        namespace=namespace.name,
-        url=get_http_image_url(
-            image_directory=Images.Cirros.DIR, image_name=Images.Cirros.QCOW2_IMG
-        ),
-        size=Images.Cirros.DEFAULT_DV_SIZE,
-        storage_class=storage_class,
-    ) as dv:
-        yield dv
-
-
-@contextmanager
-def edit_hpp_with_node_selector(
-    hpp_resource, hpp_daemonset, schedulable_nodes, expected_num_of_running_pods=1
-):
-    with ResourceEditor(patches={hpp_resource: HPP_NODE_PLACEMENT_DICT[NODE_SELECTOR]}):
-        wait_for_desired_hpp_pods_running(
-            hpp_daemonset=hpp_daemonset, number_of_pods=expected_num_of_running_pods
-        )
-        yield
-    wait_for_desired_hpp_pods_running(
-        hpp_daemonset=hpp_daemonset, number_of_pods=len(schedulable_nodes)
-    )
 
 
 def wait_for_desired_hpp_pods_running(hpp_daemonset, number_of_pods):
@@ -245,19 +135,6 @@ def delete_hpp_pool_pvcs(client, hco_namespace):
     [pvc.wait_deleted() for pvc in pvcs]
 
 
-def delete_hpp_pool_pvs():
-    LOGGER.info(f"Delete {HPP_POOL} PVs")
-    for pv in cluster_resource(PersistentVolume).get():
-        pv_instance = pv.instance
-        pv_claim_ref_name = pv_instance.spec.get("claimRef", {}).get("name")
-        if (
-            pv_claim_ref_name
-            and pv_claim_ref_name.startswith(HPP_POOL)
-            and pv_instance.status.phase == PersistentVolume.Status.RELEASED
-        ):
-            pv.delete()
-
-
 def get_utility_pod_on_specific_node(admin_client, node):
     return [
         pod
@@ -352,8 +229,6 @@ def verify_hpp_cr_deleted_successfully(
         )
         # Delete PVCs to cleanup the cluster
         delete_hpp_pool_pvcs(client=client, hco_namespace=hco_namespace)
-        # Delete the Released PVs to cleanup the cluster
-        delete_hpp_pool_pvs()
 
 
 def check_disk_count_in_vm_and_image_location(
@@ -365,3 +240,17 @@ def check_disk_count_in_vm_and_image_location(
         admin_client=admin_client,
         storage_pool_path=hpp_csi_storage_class.instance.parameters.storagePool,
     )
+
+
+@contextmanager
+def cirros_dv_on_hpp(dv_name, storage_class, namespace):
+    with create_dv(
+        dv_name=dv_name,
+        namespace=namespace.name,
+        url=get_http_image_url(
+            image_directory=Images.Cirros.DIR, image_name=Images.Cirros.QCOW2_IMG
+        ),
+        size=Images.Cirros.DEFAULT_DV_SIZE,
+        storage_class=storage_class,
+    ) as dv:
+        yield dv

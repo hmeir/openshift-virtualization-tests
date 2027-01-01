@@ -17,7 +17,6 @@ from utilities.constants import (
     TIMEOUT_5MIN,
     TIMEOUT_8MIN,
     TIMEOUT_10MIN,
-    TIMEOUT_30SEC,
     VIRT_HANDLER,
 )
 from utilities.infra import ExecCommandOnPod
@@ -31,8 +30,6 @@ PING = "ping"
 JOB_NAME = "kubevirt-prometheus-metrics"
 TOPK_VMS = 3
 SINGLE_VM = 1
-ONE_CPU_CORES = 1
-ZERO_CPU_CORES = 0
 
 
 def get_mutation_component_value_from_prometheus(prometheus, component_name):
@@ -62,52 +59,6 @@ def get_changed_mutation_component_value(prometheus, component_name, previous_va
             f"component value did not change for component_name '{component_name}'."
         )
         raise
-
-
-def wait_for_metric_vmi_request_cpu_cores_output(prometheus, expected_cpu):
-    """
-    This function will wait for the expected metrics core cpu to show up in Prometheus query output
-    and return if results equal to the expected total requested cpu for all total vm's
-    Args:
-        prometheus (Prometheus): Prometheus object
-        expected_cpu (int):  expected core cpu
-    Raise:
-        TimeoutExpiredError: if the expected results does not show up in prometheus query output
-    """
-    sampler = TimeoutSampler(
-        wait_timeout=TIMEOUT_5MIN,
-        sleep=TIMEOUT_30SEC,
-        func=get_prometheus_vmi_request_cpu_sum_query_value,
-        prometheus=prometheus,
-    )
-    sample = None
-    try:
-        for sample in sampler:
-            if round(sample * 10) == expected_cpu:
-                return
-    except TimeoutExpiredError:
-        LOGGER.error(
-            f"timeout exception waiting for prometheus output, expected results: {expected_cpu}\n"
-            f"actual results: {sample}"
-        )
-        raise
-
-
-def get_prometheus_vmi_request_cpu_sum_query_value(prometheus):
-    """
-    This function will perform Prometheus query cluster:vmi_request_cpu_cores:sum and return query cpu output result
-
-    Args:
-        prometheus (Prometheus): Prometheus object.
-
-    Returns:
-        float: prometheus query value output, return 0.0 if case no results found
-
-    """
-    metric_results = prometheus.query(query="cluster:vmi_request_cpu_cores:sum")[
-        "data"
-    ]["result"]
-    return float(metric_results[0]["value"][1]) if metric_results else 0.0
 
 
 def get_vm_metrics(prometheus, query, vm_name, timeout=TIMEOUT_5MIN):
@@ -162,11 +113,11 @@ def get_hco_cr_modification_alert_state(prometheus, component_name):
 
     # Find an alert "KubevirtHyperconvergedClusterOperatorCRModification" and return it's state.
     def _get_state():
-        current_alerts = prometheus.get_all_alerts_by_alert_name(
-            alert_name=KUBEVIRT_CR_ALERT_NAME
-        )
-        for alert in current_alerts:
-            if component_name == alert["labels"]["component_name"]:
+        for alert in prometheus.alerts["data"].get("alerts", []):
+            if (
+                alert["labels"]["alertname"] == KUBEVIRT_CR_ALERT_NAME
+                and component_name == alert["labels"]["component_name"]
+            ):
                 return alert.get("state")
 
     # Alert is not generated immediately. Wait for 30 seconds.
@@ -197,11 +148,11 @@ def get_hco_cr_modification_alert_summary_with_count(prometheus, component_name)
 
     # Find an alert "KubevirtHyperconvergedClusterOperatorCRModification" and return it's summary.
     def _get_summary():
-        alerts = prometheus.get_all_alerts_by_alert_name(
-            alert_name=KUBEVIRT_CR_ALERT_NAME
-        )
-        for alert in alerts:
-            if component_name == alert["labels"]["component_name"]:
+        for alert in prometheus.alerts["data"].get("alerts", []):
+            if (
+                alert["labels"]["alertname"] == KUBEVIRT_CR_ALERT_NAME
+                and component_name == alert["labels"]["component_name"]
+            ):
                 return alert.get("annotations", {}).get("summary")
 
     # Alert is not updated immediately. Wait for 300 seconds.
@@ -216,6 +167,23 @@ def get_hco_cr_modification_alert_summary_with_count(prometheus, component_name)
                 return alert_summary
     except TimeoutError:
         LOGGER.error(f"Summary is not present for Alert {KUBEVIRT_CR_ALERT_NAME}")
+
+
+def get_all_hco_cr_modification_alert(prometheus):
+    """Function returns existing "KubevirtHyperconvergedClusterOperatorCRModification" alerts.
+
+    Args:
+        prometheus (:obj:`Prometheus`): Prometheus object.
+
+    Returns:
+        List: Contains 'KubevirtHyperconvergedClusterOperatorCRModification' alerts.
+    """
+    # Find how many "KubevirtHyperconvergedClusterOperatorCRModification" alert are present.
+    present_alerts = []
+    for alert in prometheus.alerts["data"].get("alerts", []):
+        if alert["labels"]["alertname"] == KUBEVIRT_CR_ALERT_NAME:
+            present_alerts.append(alert)
+    return present_alerts
 
 
 def wait_for_summary_count_to_be_expected(

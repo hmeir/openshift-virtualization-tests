@@ -341,6 +341,13 @@ def wait_for_resource_version_change(resource, starting_resource_version):
             return True
 
 
+def assert_expected_hardcoded_feature_gates(actual, expected, hco_spec):
+    assert sorted(actual) == sorted(expected), (
+        "actual featureGates list in KubeVirt CR is not as expected: "
+        f"expected={expected} actual={actual} hco_spec: {hco_spec}"
+    )
+
+
 def get_resource_object(resource, resource_name, resource_namespace):
     if "NamespacedResource" in str(resource.__base__):
         resource = resource(name=resource_name, namespace=resource_namespace)

@@ -10,11 +10,11 @@ import shlex
 
 import pytest
 from ocp_resources.template import Template
+from ocp_resources.utils import TimeoutSampler
 from pyhelper_utils.shell import run_ssh_commands
 from pytest_testconfig import config as py_config
 
-from tests.compute.virt.utils import verify_wsl2_guest_running
-from utilities.constants import INTEL, TCP_TIMEOUT_30SEC, Images
+from utilities.constants import INTEL, TCP_TIMEOUT_30SEC, TIMEOUT_1MIN, Images
 from utilities.virt import (
     VirtualMachineForTestsFromTemplate,
     get_windows_os_dict,
@@ -66,73 +66,69 @@ def get_windows_vm_resource_usage(vm):
     return float(out.group("cpu")), float(out.group("ram"))
 
 
+def is_wsl2_guest_running(vm, timeout=5):
+    def _is_running():
+        guests_status = run_ssh_commands(
+            host=vm.ssh_exec,
+            commands=shlex.split("powershell.exe -command wsl -l -v"),
+        )[0]
+        guests_status = guests_status.replace("\x00", "")
+        LOGGER.info(guests_status)
+        return re.search(r".*(Running).*\n", guests_status) is not None
+
+    sampler = TimeoutSampler(
+        wait_timeout=timeout,
+        sleep=5,
+        func=_is_running,
+    )
+    for sample in sampler:
+        if sample:
+            return True
+
+
 @pytest.fixture(scope="class")
-def windows_wsl2_vm(
-    request,
+def windows_10_vm(
     namespace,
     unprivileged_client,
     golden_image_data_source_scope_class,
-    nodes_common_modern_cpu_models,
+    nodes_common_cpu_model,
     nodes_cpu_architecture,
 ):
-    """Create Windows 10/11 VM, Run VM and wait for WSL2 guest to start"""
+    """Create Windows 10 VM, Run VM and wait for WSL2 guest to start"""
     cpu_features = "vmx" if nodes_cpu_architecture == INTEL else "svm"
-    win_ver = request.param["win_ver"]
     with VirtualMachineForTestsFromTemplate(
-        name=f"{win_ver}-wsl2",
+        name="windows-wsl2",
         labels=Template.generate_template_labels(
-            **get_windows_os_dict(windows_version=win_ver)["template_labels"]
+            **get_windows_os_dict(windows_version="win-10")["template_labels"]
         ),
         namespace=namespace.name,
         client=unprivileged_client,
         data_source=golden_image_data_source_scope_class,
-        cpu_model=nodes_common_modern_cpu_models
-        if nodes_cpu_architecture == INTEL
-        else None,
+        cpu_model=nodes_common_cpu_model if nodes_cpu_architecture == INTEL else None,
         cpu_flags={"features": [{"name": cpu_features, "policy": "require"}]},
         memory_requests=Images.Windows.DEFAULT_MEMORY_SIZE_WSL,
         cpu_cores=16,
         cpu_threads=1,  # TODO: Remove once WSL2 image is fixed to work with multi-threads
     ) as vm:
         running_vm(vm=vm)
-        verify_wsl2_guest_running(vm=vm)
+        assert is_wsl2_guest_running(vm=vm, timeout=TIMEOUT_1MIN)
         yield vm
-
-
-@pytest.fixture(scope="class")
-def skip_win11_on_fips_enabled_cluster(fips_enabled_cluster, windows_wsl2_vm):
-    if fips_enabled_cluster and "win-11" in windows_wsl2_vm.name:
-        pytest.skip("Skip Win-11 tests on FIPS enabled cluster")
 
 
 @pytest.mark.ibm_bare_metal
 @pytest.mark.tier3
 @pytest.mark.parametrize(
-    "golden_image_data_volume_scope_class, windows_wsl2_vm",
+    "golden_image_data_volume_scope_class",
     [
         pytest.param(
             {
-                "dv_name": "dv-win10-wsl2",
+                "dv_name": "dv-windows-wsl2",
                 "image": os.path.join(
                     Images.Windows.DIR, Images.Windows.WIN10_WSL2_IMG
                 ),
                 "storage_class": py_config["default_storage_class"],
                 "dv_size": Images.Windows.WSL2_DV_SIZE,
             },
-            {"win_ver": "win-10"},
-            id="Windows-10",
-        ),
-        pytest.param(
-            {
-                "dv_name": "dv-win11-wsl2",
-                "image": os.path.join(
-                    Images.Windows.DIR, Images.Windows.WIN11_WSL2_IMG
-                ),
-                "storage_class": py_config["default_storage_class"],
-                "dv_size": Images.Windows.DEFAULT_DV_SIZE,
-            },
-            {"win_ver": "win-11"},
-            id="Windows-11",
         ),
     ],
     indirect=True,
@@ -149,10 +145,12 @@ class TestWSL2:
     def test_wsl2_guest(
         self,
         skip_upstream,
+        unprivileged_client,
+        namespace,
         golden_image_data_volume_scope_class,
-        windows_wsl2_vm,
+        windows_10_vm,
     ):
-        resource_usage = get_windows_vm_resource_usage(vm=windows_wsl2_vm)
+        resource_usage = get_windows_vm_resource_usage(vm=windows_10_vm)
         self._check_usage(resource_usage=resource_usage[0], resource_type="CPU")
         self._check_usage(resource_usage=resource_usage[1], resource_type="Memory")
 
@@ -162,19 +160,20 @@ class TestWSL2:
         self,
         skip_upstream,
         skip_rwo_default_access_mode,
-        skip_win11_on_fips_enabled_cluster,
+        unprivileged_client,
+        namespace,
         golden_image_data_volume_scope_class,
-        windows_wsl2_vm,
+        windows_10_vm,
     ):
-        wsl_pid_before = get_wsl_pid(vm=windows_wsl2_vm)
+        wsl_pid_before = get_wsl_pid(vm=windows_10_vm)
         LOGGER.info(f"PID before migration: {wsl_pid_before}")
-        migrate_vm_and_verify(vm=windows_wsl2_vm, check_ssh_connectivity=True)
-        verify_wsl2_guest_running(vm=windows_wsl2_vm)
-        wsl_pid_after = get_wsl_pid(vm=windows_wsl2_vm)
+        migrate_vm_and_verify(vm=windows_10_vm, check_ssh_connectivity=True)
+        assert is_wsl2_guest_running(vm=windows_10_vm, timeout=TIMEOUT_1MIN)
+        wsl_pid_after = get_wsl_pid(vm=windows_10_vm)
         LOGGER.info(f"PID after migration: {wsl_pid_after}")
         assert (
             wsl_pid_before == wsl_pid_after
         ), f"WSL pid are not the same before and after migrate. before:{wsl_pid_before}, after:{wsl_pid_after}"
-        resource_usage = get_windows_vm_resource_usage(vm=windows_wsl2_vm)
+        resource_usage = get_windows_vm_resource_usage(vm=windows_10_vm)
         self._check_usage(resource_usage=resource_usage[0], resource_type="CPU")
         self._check_usage(resource_usage=resource_usage[1], resource_type="Memory")

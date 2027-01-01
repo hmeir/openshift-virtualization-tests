@@ -16,12 +16,10 @@ from tests.install_upgrade_operators.must_gather.utils import (
 )
 
 
-pytestmark = [pytest.mark.sno, pytest.mark.post_upgrade]
-
 LOGGER = logging.getLogger(__name__)
 
 
-@pytest.mark.usefixtures("collected_cluster_must_gather_with_vms")
+@pytest.mark.usefixtures("collected_vm_details_must_gather")
 class TestMustGatherClusterWithVMs:
     @pytest.mark.parametrize(
         ("resource_type", "resource_path", "checks"),
@@ -89,12 +87,12 @@ class TestMustGatherVmDetails:
             pytest.param(
                 {"file_suffix": "ruletables.txt", "section_title": None},
                 TABLE_IP_FILTER,
-                marks=(pytest.mark.polarion("CNV-2737")),
+                marks=(pytest.mark.polarion("CNV-2737"),),
             ),
             pytest.param(
                 {"file_suffix": "ruletables.txt", "section_title": None},
                 TABLE_IP_NAT,
-                marks=(pytest.mark.polarion("CNV-2741")),
+                marks=(pytest.mark.polarion("CNV-2741"),),
             ),
             pytest.param(
                 {"file_suffix": "qemu.log", "section_title": None},

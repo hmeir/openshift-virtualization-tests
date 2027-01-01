@@ -7,12 +7,10 @@ from tests.install_upgrade_operators.hco_enablement_golden_image_updates.utils i
 )
 from utilities.constants import (
     COMMON_TEMPLATES_KEY_NAME,
-    ENABLE_COMMON_BOOT_IMAGE_IMPORT,
+    ENABLE_COMMON_BOOT_IMAGE_IMPORT_FEATURE_GATE,
     SSP_CR_COMMON_TEMPLATES_LIST_KEY_NAME,
 )
 
-
-pytestmark = pytest.mark.gating
 
 LOGGER = logging.getLogger(__name__)
 
@@ -39,5 +37,5 @@ def test_enable_and_delete_featuregate_enable_common_boot_image_import_hco_cr(
         admin_client=admin_client, hco_namespace=hco_namespace
     )
     assert not hyperconverged_resource_scope_function.instance.spec["featureGates"][
-        ENABLE_COMMON_BOOT_IMAGE_IMPORT
-    ], f"FeatureGate {ENABLE_COMMON_BOOT_IMAGE_IMPORT} was not disabled."
+        ENABLE_COMMON_BOOT_IMAGE_IMPORT_FEATURE_GATE
+    ], f"FeatureGate {ENABLE_COMMON_BOOT_IMAGE_IMPORT_FEATURE_GATE} was not disabled."

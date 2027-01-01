@@ -3,29 +3,24 @@ SR-IOV Tests
 """
 
 import logging
+import os
 import re
 import shlex
+import urllib.request
 
 import pytest
 from ocp_resources.template import Template
 from ocp_resources.utils import TimeoutSampler
-from ocp_utilities.infra import cluster_resource
 from pyhelper_utils.shell import run_ssh_commands
 
-from utilities.constants import (
-    CNV_SUPPLEMENTAL_TEMPLATES_URL,
-    MTU_9000,
-    SRIOV,
-    TIMEOUT_10MIN,
-    TIMEOUT_20SEC,
-)
+from utilities.constants import MTU_9000, SRIOV, TIMEOUT_10MIN, TIMEOUT_20SEC
+from utilities.infra import cluster_resource
 from utilities.network import (
     cloud_init_network_data,
     create_sriov_node_policy,
     network_nad,
     sriov_network_dict,
 )
-from utilities.ssp import create_custom_template_from_url
 from utilities.virt import (
     VirtualMachineForTests,
     VirtualMachineForTestsFromTemplate,
@@ -295,10 +290,15 @@ def running_sriov_vm_migrate(sriov_vm_migrate):
 @pytest.fixture(scope="class")
 def dpdk_template(namespace, tmpdir_factory):
     template_dir = tmpdir_factory.mktemp("dpdk_template")
-    with create_custom_template_from_url(
-        url=f"{CNV_SUPPLEMENTAL_TEMPLATES_URL}/testpmd/resource-specs/sriov-vm1-template.yaml",
-        template_name="dpdk_vm_template.yaml",
-        template_dir=template_dir,
+    template_filepath = os.path.join(template_dir, "dpdk_vm_template.yaml")
+
+    urllib.request.urlretrieve(
+        url="https://raw.githubusercontent.com/RHsyseng/cnv-supplemental-templates/main/templates/testpmd/"
+        "resource-specs/sriov-vm1-template.yaml",
+        filename=template_filepath,
+    )
+    with Template(
+        yaml_file=template_filepath,
         namespace=namespace.name,
     ) as template:
         yield template

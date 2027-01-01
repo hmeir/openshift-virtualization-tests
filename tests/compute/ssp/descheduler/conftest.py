@@ -16,11 +16,11 @@ from ocp_resources.virtual_machine_instance_migration import (
 from ocp_utilities.infra import cluster_resource
 from openshift.dynamic.exceptions import NotFoundError, ResourceNotFoundError
 
-from tests.infrastructure.descheduler.constants import (
+from tests.compute.ssp.descheduler.constants import (
     DESCHEDULING_INTERVAL_120SEC,
     RUNNING_PING_PROCESS_NAME_IN_VM,
 )
-from tests.infrastructure.descheduler.utils import (
+from tests.compute.ssp.descheduler.utils import (
     DeploymentForDeschedulerTests,
     VirtualMachineForDeschedulerTest,
     assert_state_for_utilization_imbalance,
@@ -37,12 +37,9 @@ from tests.infrastructure.descheduler.utils import (
     vms_per_nodes,
     wait_vmi_failover,
 )
+from tests.compute.utils import check_pod_disruption_budget_for_completed_migrations
 from utilities.constants import TIMEOUT_5SEC, TIMEOUT_30MIN, TIMEOUT_30SEC
-from utilities.infra import (
-    check_pod_disruption_budget_for_completed_migrations,
-    create_ns,
-    scale_deployment_replicas,
-)
+from utilities.infra import create_ns, scale_deployment_replicas
 from utilities.operator import (
     create_catalog_source,
     create_folder_and_icsp_file,
@@ -392,12 +389,15 @@ def node_to_drain(
 
 @pytest.fixture()
 def drain_uncordon_node(
+    admin_client,
     deployed_vms_calculated_without_descheduler_node,
     vms_orig_nodes_before_node_drain,
     node_to_drain,
 ):
     """Return when node is schedulable again after uncordon"""
-    with node_mgmt_console(node=node_to_drain, node_mgmt="drain"):
+    with node_mgmt_console(
+        admin_client=admin_client, node=node_to_drain, node_mgmt="drain"
+    ):
         wait_for_node_schedulable_status(node=node_to_drain, status=False)
         for vm in deployed_vms_calculated_without_descheduler_node:
             if vms_orig_nodes_before_node_drain[vm.name].name == node_to_drain.name:
@@ -523,7 +523,7 @@ def available_memory_per_node(
     }
 
 
-@pytest.fixture(scope="class")
+@pytest.fixture()
 def node_with_most_available_memory(available_memory_per_node):
     return max(available_memory_per_node, key=available_memory_per_node.get)
 
@@ -564,7 +564,7 @@ def deployed_no_annotation_vms_for_utilization_imbalance(
     )
 
 
-@pytest.fixture(scope="class")
+@pytest.fixture()
 def deployed_vms_on_labeled_node(
     namespace,
     unprivileged_client,
@@ -842,7 +842,7 @@ def utilization_imbalance(
             yield
 
 
-@pytest.fixture(scope="class")
+@pytest.fixture()
 def node_labeled_for_test(available_memory_per_node):
     node_with_least_available_memory = min(
         available_memory_per_node, key=available_memory_per_node.get

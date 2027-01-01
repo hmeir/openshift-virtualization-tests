@@ -1,14 +1,15 @@
 import pytest
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.namespace import Namespace
+from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.template import Template
-from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 
 from tests.storage.oadp.utils import VeleroBackup, VeleroRestore
 from utilities.constants import TIMEOUT_10MIN, Images
 from utilities.infra import (
     cleanup_artifactory_secret_and_config_map,
+    cluster_resource,
     get_artifactory_config_map,
     get_artifactory_secret,
 )
@@ -150,3 +151,32 @@ def restore_multiple_ns(admin_client, backup_multiple_ns):
 def imported_dv(imported_dv_in_progress):
     imported_dv_in_progress.wait_for_dv_success(timeout=TIMEOUT_10MIN)
     yield imported_dv_in_progress
+
+
+@pytest.fixture()
+def backup_exclude_pvc(imported_dv, admin_client, namespace_for_backup):
+    with cluster_resource(VeleroBackup)(
+        included_namespaces=[
+            namespace_for_backup.name,
+        ],
+        name="backup-exclude-pvc",
+        client=admin_client,
+        excluded_resources=[
+            PersistentVolumeClaim.kind,
+        ],
+    ) as backup:
+        yield backup
+
+
+@pytest.fixture()
+def restore_exclude_pvc(admin_client, backup_exclude_pvc):
+    cluster_resource(Namespace)(
+        client=admin_client, name=backup_exclude_pvc.included_namespaces[0]
+    ).delete(wait=True)
+    with cluster_resource(VeleroRestore)(
+        included_namespaces=backup_exclude_pvc.included_namespaces,
+        name="restore-exclude-pvc",
+        client=admin_client,
+        backup_name=backup_exclude_pvc.name,
+    ) as restore:
+        yield restore

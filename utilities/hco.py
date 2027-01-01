@@ -15,7 +15,7 @@ from pytest_testconfig import py_config
 import utilities.infra
 from utilities.constants import (
     DEFAULT_HCO_CONDITIONS,
-    ENABLE_COMMON_BOOT_IMAGE_IMPORT,
+    ENABLE_COMMON_BOOT_IMAGE_IMPORT_FEATURE_GATE,
     EXPECTED_STATUS_CONDITIONS,
     HCO_SUBSCRIPTION,
     IMAGE_CRON_STR,
@@ -372,7 +372,9 @@ def disable_common_boot_image_import_feature_gate(
     golden_images_namespace,
     golden_images_data_import_crons,
 ):
-    if hco_resource.instance.spec.featureGates[ENABLE_COMMON_BOOT_IMAGE_IMPORT]:
+    if hco_resource.instance.spec.featureGates[
+        ENABLE_COMMON_BOOT_IMAGE_IMPORT_FEATURE_GATE
+    ]:
         update_common_boot_image_import_feature_gate(
             hco_resource=hco_resource,
             enable_feature_gate=False,
@@ -409,7 +411,7 @@ def enable_common_boot_image_import_feature_gate_wait_for_data_import_cron(
 def update_common_boot_image_import_feature_gate(hco_resource, enable_feature_gate):
     def _wait_for_feature_gate_update(_hco_resource, _enable_feature_gate):
         LOGGER.info(
-            f"Wait for HCO {ENABLE_COMMON_BOOT_IMAGE_IMPORT} "
+            f"Wait for HCO {ENABLE_COMMON_BOOT_IMAGE_IMPORT_FEATURE_GATE} "
             f"feature gate to be set to {_enable_feature_gate}."
         )
         try:
@@ -417,7 +419,7 @@ def update_common_boot_image_import_feature_gate(hco_resource, enable_feature_ga
                 wait_timeout=TIMEOUT_2MIN,
                 sleep=5,
                 func=lambda: _hco_resource.instance.spec.featureGates[
-                    ENABLE_COMMON_BOOT_IMAGE_IMPORT
+                    ENABLE_COMMON_BOOT_IMAGE_IMPORT_FEATURE_GATE
                 ]
                 == _enable_feature_gate,
             ):
@@ -425,7 +427,7 @@ def update_common_boot_image_import_feature_gate(hco_resource, enable_feature_ga
                     return
         except TimeoutExpiredError:
             LOGGER.error(
-                f"{ENABLE_COMMON_BOOT_IMAGE_IMPORT} was not updated to {_enable_feature_gate}"
+                f"{ENABLE_COMMON_BOOT_IMAGE_IMPORT_FEATURE_GATE} was not updated to {_enable_feature_gate}"
             )
             raise
 
@@ -434,7 +436,7 @@ def update_common_boot_image_import_feature_gate(hco_resource, enable_feature_ga
             hco_resource: {
                 "spec": {
                     "featureGates": {
-                        ENABLE_COMMON_BOOT_IMAGE_IMPORT: enable_feature_gate
+                        ENABLE_COMMON_BOOT_IMAGE_IMPORT_FEATURE_GATE: enable_feature_gate
                     }
                 }
             }
@@ -453,28 +455,22 @@ def get_hco_namespace(admin_client, namespace="openshift-cnv"):
     raise ResourceNotFoundError(f"Namespace: {namespace} not found.")
 
 
-def get_json_patch_annotation_values(component, path, value=None, op="add"):
-    component_dict = HCO_JSONPATCH_ANNOTATION_COMPONENT_DICT[component]
-    return {
-        f"{component_dict['api_group_prefix']}.{Resource.ApiGroup.KUBEVIRT_IO}/jsonpatch": json.dumps(
-            [
-                {
-                    "op": op,
-                    "path": f"/spec/{component_dict.get('config', '')}{path}",
-                    "value": value,
-                }
-            ]
-        )
-    }
-
-
 def hco_cr_jsonpatch_annotations_dict(component, path, value=None, op="add"):
     # https://github.com/kubevirt/hyperconverged-cluster-operator/blob/master/docs/cluster-configuration.md#jsonpatch-annotations
+    component_dict = HCO_JSONPATCH_ANNOTATION_COMPONENT_DICT[component]
     return {
         "metadata": {
-            "annotations": get_json_patch_annotation_values(
-                component=component, path=path, value=value, op=op
-            )
+            "annotations": {
+                f"{component_dict['api_group_prefix']}.{Resource.ApiGroup.KUBEVIRT_IO}/jsonpatch": json.dumps(
+                    [
+                        {
+                            "op": op,
+                            "path": f"/spec/{component_dict.get('config', '')}{path}",
+                            "value": value,
+                        }
+                    ]
+                )
+            }
         }
     }
 

@@ -4,25 +4,18 @@ import shlex
 
 import pytest
 import xmltodict
-from ocp_resources.kubevirt import KubeVirt
 from ocp_resources.resource import Resource
 from pyhelper_utils.shell import run_ssh_commands
 from pytest_testconfig import config as py_config
 
 from tests.os_params import RHEL_LATEST, RHEL_LATEST_LABELS, RHEL_LATEST_OS
 from utilities.constants import TIMEOUT_3MIN
-from utilities.hco import ResourceEditorValidateHCOReconcile
 from utilities.virt import running_vm, vm_instance_from_template
 
 
-pytestmark = [
-    pytest.mark.post_upgrade,
-    pytest.mark.usefixtures("enabled_downward_metrics_hco_featuregate"),
-]
-
+pytestmark = pytest.mark.post_upgrade
 
 LOGGER = logging.getLogger(__name__)
-
 
 VM_DUMP_METRICS_RPM = "vm-dump-metrics.rpm"
 
@@ -42,20 +35,6 @@ def download_and_install_vm_dump_metrics(vm):
             shlex.split(f"sudo yum install -y ./{VM_DUMP_METRICS_RPM}"),
         ],
     )
-
-
-@pytest.fixture(scope="module")
-def enabled_downward_metrics_hco_featuregate(hyperconverged_resource_scope_module):
-    with ResourceEditorValidateHCOReconcile(
-        patches={
-            hyperconverged_resource_scope_module: {
-                "spec": {"featureGates": {"downwardMetrics": True}}
-            }
-        },
-        list_resource_reconcile=[KubeVirt],
-        wait_for_reconcile_post_update=True,
-    ):
-        yield
 
 
 @pytest.fixture()
@@ -115,7 +94,6 @@ def run_vm_dump_metrics(vm):
     )[0]
 
 
-@pytest.mark.gating
 @pytest.mark.parametrize(
     "golden_image_data_volume_scope_function, vhostmd_vm1, vhostmd_vm2,",
     [

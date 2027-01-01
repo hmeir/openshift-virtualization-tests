@@ -1,17 +1,13 @@
 """
 Pytest utils file for CNV VMExport tests
 """
-import io
 import logging
 import shlex
 
-import yaml
+import pytest
 from ocp_resources.datavolume import DataVolume
-from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
 from ocp_resources.storage_profile import StorageProfile
-from ocp_resources.virtual_machine import VirtualMachine
 from ocp_utilities.infra import cluster_resource
-from pyhelper_utils.shell import run_command
 
 from utilities.storage import PodWithPVC
 
@@ -19,15 +15,34 @@ from utilities.storage import PodWithPVC
 LOGGER = logging.getLogger(__name__)
 
 
-def get_pvc_sha256sum(pvc_name, pvc_namespace):
-    pvc = cluster_resource(PersistentVolumeClaim)(
-        namespace=pvc_namespace, name=pvc_name
+CNV_EXPORT_TOKEN = "cnv-export-token"
+VMEXPORT_FROM_SNAPSHOT = "vmexport-from-snapshot"
+FROM_VMEXPORT_SNAPSHOT = "from-vmexport-snapshot"
+
+
+def get_vmexport_external_url(vmexport, image_format="raw"):
+    vmexport_links = vmexport.instance.status.links
+    for vmexport_format in vmexport_links.external.volumes[0]["formats"]:
+        if vmexport_format["format"] == image_format:
+            url = vmexport_format["url"]
+            LOGGER.info(f"vmexport url: {url}")
+            return url
+    pytest.fail(
+        f"Failed to get vmexport '{vmexport.name}' external url for '{image_format}' format.'\n'"
+        f"vmexport links: {vmexport_links}"
     )
-    volume_mode = StorageProfile(
-        name=pvc.instance.spec.storageClassName
+
+
+def get_pvc_sha256sum(pvc_dict, snapshot_source=False):
+    pvc_metadata = pvc_dict["metadata"]
+    pvc_name = pvc_metadata["name"]
+    volume_mode = cluster_resource(StorageProfile)(
+        name=pvc_dict["spec"]["storage"]["storageClassName"]
     ).instance.status["claimPropertySets"][0]["volumeMode"]
+    if snapshot_source:
+        pvc_name = f"{VMEXPORT_FROM_SNAPSHOT}-{pvc_name}"
     with cluster_resource(PodWithPVC)(
-        namespace=pvc_namespace,
+        namespace=pvc_metadata["namespace"],
         name=f"{pvc_name}-pod",
         pvc_name=pvc_name,
         volume_mode=volume_mode,
@@ -43,39 +58,11 @@ def get_pvc_sha256sum(pvc_name, pvc_namespace):
         return pod.execute(command=shlex.split(command))
 
 
-def get_manifest_from_vmexport(
-    vmexport_cert_file, url, token, kind, namespace_vmexport_target=None
-):
-    cmd = (
-        f"curl --cacert {vmexport_cert_file} "
-        f"{url} -H 'x-kubevirt-export-token:{token}' -H 'Accept:application/yaml'"
+def check_pvc_sha256sum(source_pvc_dict, target_pvc_dict, snapshot_source=False):
+    source_pvc_sha256sum = get_pvc_sha256sum(
+        pvc_dict=source_pvc_dict, snapshot_source=snapshot_source
     )
-    out_value = run_command(command=shlex.split(cmd), verify_stderr=False, check=False)[
-        1
-    ]
-    yaml_file_dict = {}
-    for object_dict in yaml.safe_load_all(out_value):
-        if object_dict.get("kind") == kind:
-            yaml_file_dict = object_dict
-            break
-    assert yaml_file_dict, f"Manifest for '{kind}' not found"
-    if kind == VirtualMachine.kind:
-        del yaml_file_dict["metadata"]["namespace"]
-        yaml_file_dict["spec"]["dataVolumeTemplates"][0]["metadata"][
-            "namespace"
-        ] = namespace_vmexport_target
-    return io.StringIO(yaml.dump(yaml_file_dict))
-
-
-def get_manifest_url(vmexport_external_links, manifest_type):
-    url = (
-        next(
-            manifest
-            for manifest in vmexport_external_links.get("manifests")
-            if manifest["type"] == manifest_type
-        )
-    ).get("url")
+    target_pvc_sha256sum = get_pvc_sha256sum(pvc_dict=target_pvc_dict)
     assert (
-        url
-    ), f"Manifest url '{manifest_type}' in vmexport external links {vmexport_external_links} not found"
-    return url
+        source_pvc_sha256sum == target_pvc_sha256sum
+    ), f"Source sha256sum: '\n'{source_pvc_sha256sum} is not equal to the target: '\n'{target_pvc_sha256sum}"

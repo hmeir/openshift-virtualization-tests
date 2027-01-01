@@ -24,7 +24,7 @@ from utilities import console
 from utilities.virt import migrate_vm_and_verify, running_vm, wait_for_console
 
 
-pytestmark = [pytest.mark.post_upgrade, pytest.mark.gating]
+pytestmark = pytest.mark.post_upgrade
 
 
 LOGGER = logging.getLogger(__name__)
@@ -69,9 +69,12 @@ class TestCommonTemplatesRhel:
         golden_image_vm_object_from_template_multi_rhel_os_multi_storage_scope_class,
     ):
         """Test CNV common templates VM initiation"""
+        # RHEL6 does not have qemu guest agent installed
+        guest_agent_support = "rhel-6" not in [*rhel_os_matrix__class__][0]
 
         running_vm(
             vm=golden_image_vm_object_from_template_multi_rhel_os_multi_storage_scope_class,
+            wait_for_interfaces=guest_agent_support,
         )
 
     @pytest.mark.sno
@@ -188,6 +191,7 @@ class TestCommonTemplatesRhel:
     def test_vmi_guest_agent_exists(
         self,
         skip_upstream,
+        skip_guest_agent_on_rhel6,
         rhel_os_matrix__class__,
         golden_image_vm_object_from_template_multi_rhel_os_multi_storage_scope_class,
     ):

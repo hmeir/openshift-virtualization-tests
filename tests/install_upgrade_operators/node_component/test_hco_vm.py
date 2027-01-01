@@ -2,7 +2,6 @@ import logging
 
 import pytest
 from ocp_resources.resource import ResourceEditor
-from ocp_utilities.infra import cluster_resource
 from openshift.dynamic.exceptions import ForbiddenError
 
 from tests.install_upgrade_operators.node_component.utils import (
@@ -10,6 +9,7 @@ from tests.install_upgrade_operators.node_component.utils import (
     NODE_PLACEMENT_WORKLOADS,
 )
 from utilities import console
+from utilities.infra import cluster_resource
 from utilities.virt import (
     VirtualMachineForTests,
     fedora_vm_body,

@@ -17,13 +17,12 @@ from tests.install_upgrade_operators.crypto_policy.utils import (
 from utilities.constants import TLS_CUSTOM_POLICY, TLS_OLD_POLICY
 
 
-pytestmark = pytest.mark.post_upgrade
-
 LOGGER = logging.getLogger(__name__)
 
 
 @pytest.mark.polarion("CNV-9330")
 def test_update_api_server(
+    admin_client,
     hco_namespace,
     workers,
     workers_utility_pods,
@@ -37,11 +36,13 @@ def test_update_api_server(
         f"Validating crypto policy {cnv_crypto_policy_matrix__function__} settings on APIServer."
     )
     assert_crypto_policy_propagated_to_components(
+        admin_client=admin_client,
         crypto_policy=cnv_crypto_policy_matrix__function__,
         resources_dict=resources_dict,
         updated_resource_kind=APIServer.kind,
     )
     assert_no_crypto_policy_in_hco(
+        admin_client=admin_client,
         crypto_policy=cnv_crypto_policy_matrix__function__,
         hco_namespace=hco_namespace.name,
         hco_name=py_config["hco_cr_name"],
@@ -57,7 +58,6 @@ def test_update_api_server(
             node=workers[0],
             services=services_to_check_connectivity,
             minimal_version=MIN_TLS_VERSIONS[cnv_crypto_policy_matrix__function__],
-            fips_enabled=fips_enabled_cluster,
         )
 
     # check ciphers only for Custom profile

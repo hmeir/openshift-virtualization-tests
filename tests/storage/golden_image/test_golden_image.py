@@ -4,11 +4,11 @@ import pytest
 from kubernetes.client.rest import ApiException
 from ocp_resources.datavolume import DataVolume
 from ocp_resources.persistent_volume_claim import PersistentVolumeClaim
-from ocp_utilities.infra import cluster_resource
 from pytest_testconfig import config as py_config
 
 from tests.os_params import RHEL_LATEST, RHEL_LATEST_LABELS
 from utilities.constants import TIMEOUT_20MIN
+from utilities.infra import cluster_resource
 from utilities.storage import ErrorMsg, create_dv, get_images_server_url
 from utilities.virt import wait_for_ssh_connectivity
 
@@ -82,7 +82,6 @@ def test_regular_user_cant_delete_dv_from_cloned_dv(
 
 
 @pytest.mark.sno
-@pytest.mark.gating
 @pytest.mark.parametrize(
     "golden_image_data_volume_multi_storage_scope_function,"
     "golden_image_vm_instance_from_template_multi_storage_scope_function",
@@ -170,7 +169,6 @@ def test_regular_user_cant_clone_dv_in_ns(
 
 
 @pytest.mark.sno
-@pytest.mark.gating
 @pytest.mark.polarion("CNV-5275")
 def test_regular_user_can_create_dv_in_ns_given_proper_rolebinding(
     golden_images_namespace,

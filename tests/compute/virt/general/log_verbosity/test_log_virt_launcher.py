@@ -4,12 +4,13 @@ import logging
 
 import pytest
 from ocp_resources.utils import TimeoutExpiredError, TimeoutSampler
-from ocp_utilities.infra import cluster_resource
 
+from tests.compute.virt.constants import MIGRATION_POLICY_VM_LABEL
 from tests.compute.virt.general.log_verbosity.constants import (
     VIRT_LOG_VERBOSITY_LEVEL_6,
 )
-from utilities.constants import MIGRATION_POLICY_VM_LABEL, TIMEOUT_30SEC
+from utilities.constants import TIMEOUT_30SEC
+from utilities.infra import cluster_resource
 from utilities.virt import (
     VirtualMachineForTests,
     fedora_vm_body,

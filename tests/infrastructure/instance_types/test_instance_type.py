@@ -2,9 +2,6 @@ import pytest
 from kubernetes.dynamic.exceptions import UnprocessibleEntityError
 
 
-pytestmark = pytest.mark.gating
-
-
 class TestInstanceTypes:
     @pytest.mark.parametrize(
         "common_instance_type_param_dict",
@@ -12,18 +9,20 @@ class TestInstanceTypes:
             pytest.param(
                 {
                     "name": "basic",
-                    "preferred_cpu_topology_value": 1,
+                    "cpu_cores": 1,
                     "memory_requests": "2Gi",
                 },
             ),
             pytest.param(
                 {
                     "name": "all-options-instance-type",
-                    "preferred_cpu_topology_value": 1,
+                    "cpu_cores": 1,
                     "memory_requests": "2Gi",
+                    "dedicated_cpu_placement": True,
                     "cpu_isolate_emulator_thread": False,
                     "cpu_model": "demi-cpu-model",
                     "cpu_numa": {"guestMappingPassthrough": {}},
+                    "cpu_realtime": {"mask": "demi-mask"},
                     "gpus_list": [
                         {
                             "deviceName": "demi-gpu-device-name",
@@ -63,7 +62,7 @@ class TestInstanceTypes:
             pytest.param(
                 {
                     "name": "only-cpu-instance-type",
-                    "preferred_cpu_topology_value": 1,
+                    "cpu_cores": 1,
                 },
             ),
             pytest.param(
@@ -91,18 +90,20 @@ class TestClusterInstanceTypes:
             pytest.param(
                 {
                     "name": "basic-cluster-instance-type",
-                    "preferred_cpu_topology_value": 1,
+                    "cpu_cores": 1,
                     "memory_requests": "2Gi",
                 },
             ),
             pytest.param(
                 {
                     "name": "all-options-cluster-instance-type",
-                    "preferred_cpu_topology_value": 1,
+                    "cpu_cores": 1,
                     "memory_requests": "2Gi",
+                    "dedicated_cpu_placement": True,
                     "cpu_isolate_emulator_thread": False,
                     "cpu_model": "demi-cpu-model",
                     "cpu_numa": {"guestMappingPassthrough": {}},
+                    "cpu_realtime": {"mask": "demi-mask"},
                     "gpus_list": [
                         {
                             "deviceName": "demi-gpu-device-name",
@@ -144,7 +145,7 @@ class TestClusterInstanceTypes:
             pytest.param(
                 {
                     "name": "only-cpu-cluster-instance-type",
-                    "preferred_cpu_topology_value": 1,
+                    "cpu_cores": 1,
                 },
             ),
             pytest.param(

@@ -35,9 +35,8 @@ from utilities.hco import (
 from utilities.ssp import verify_ssp_pod_is_running
 
 
-pytestmark = pytest.mark.post_upgrade
-
 LOGGER = logging.getLogger(__name__)
+pytestmark = [pytest.mark.post_upgrade, pytest.mark.sno]
 TLS_POLICIES_WITHOUT_CUSTOM_POLICY = {
     TLS_OLD_POLICY: None,
     TLS_INTERMEDIATE_POLICY: None,
@@ -46,12 +45,13 @@ TLS_POLICIES_WITHOUT_CUSTOM_POLICY = {
 
 
 def wait_for_resource_crypto_policy_update(
-    resource, expected_crypto_policy, resources_dict
+    admin_client, resource, expected_crypto_policy, resources_dict
 ):
     sampler = TimeoutSampler(
         wait_timeout=TIMEOUT_5MIN,
         sleep=TIMEOUT_10SEC,
         func=get_resources_crypto_policy_dict,
+        admin_client=admin_client,
         resources=[resource],
         resources_dict=resources_dict,
     )
@@ -156,10 +156,12 @@ def updated_cr_with_custom_crypto_policy(
     indirect=["updated_cr_with_custom_crypto_policy"],
 )
 def test_update_specific_component_crypto_policy(
+    admin_client,
     resources_dict,
     updated_cr_with_custom_crypto_policy,
 ):
     wait_for_resource_crypto_policy_update(
+        admin_client=admin_client,
         resource=updated_cr_with_custom_crypto_policy["resource"],
         expected_crypto_policy=updated_cr_with_custom_crypto_policy["tls_policy"],
         resources_dict=resources_dict,

@@ -183,15 +183,11 @@ def _pod_logfile_path(
 
 
 def pod_logfile(pod_name, container_name, previous, cnv_must_gather_path, namespace):
-    path = _pod_logfile_path(
-        pod_name=pod_name,
-        container_name=container_name,
-        previous=previous,
-        cnv_must_gather_path=cnv_must_gather_path,
-        namespace=namespace,
-    )
-    LOGGER.info(f"Checking log: {path}")
-    with open(path) as log_file:
+    with open(
+        _pod_logfile_path(
+            pod_name, container_name, previous, cnv_must_gather_path, namespace
+        )
+    ) as log_file:
         return log_file.read()
 
 
@@ -207,15 +203,12 @@ def pod_logfile_size(
 
 def filter_pods(running_hco_containers, labels):
     for pod, container in running_hco_containers:
-        if labels:
-            for k, v in labels.items():
-                if pod.labels.get(k) == v:
-                    yield pod, container
-        else:
-            yield pod, container
+        for k, v in labels.items():
+            if pod.labels.get(k) == v:
+                yield pod, container
 
 
-def check_logs(cnv_must_gather, running_hco_containers, namespace, label_selector=None):
+def check_logs(cnv_must_gather, running_hco_containers, label_selector, namespace):
     for pod, container in filter_pods(running_hco_containers, label_selector):
         container_name = container["name"]
         for is_previous in (True, False):
